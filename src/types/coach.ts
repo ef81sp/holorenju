@@ -6,7 +6,12 @@
 
 import type { EmotionId } from "./character";
 import type { Position } from "./game";
-import type { ForcedLossType, ForcedWinNode, ForcedWinType } from "./review";
+import type {
+  ForcedLossType,
+  ForcedWinNode,
+  ForcedWinType,
+  ProspectDiff,
+} from "./review";
 
 /**
  * 介入カテゴリ（docs/coach-mode/01 §2.4）。優先度は missedWin/allowedLoss（最高）
@@ -133,6 +138,9 @@ export interface CoachExplanation {
  * 今回は未使用（opts なしで動く）。
  */
 export interface CoachExplanationOptions {
-  /** 最善手と実手の prospect カテゴリ差分（Phase 4 で供給） */
-  prospectDiff?: unknown;
+  /**
+   * 最善手後・実手後の空点プロスペクト内訳（betterMove の深掘り解説用。Phase 4）。
+   * 未指定なら Phase 3 の PV ベース解説にフォールバックする。
+   */
+  prospectDiff?: ProspectDiff;
 }

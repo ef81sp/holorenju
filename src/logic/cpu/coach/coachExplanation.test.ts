@@ -6,7 +6,11 @@ import { describe, expect, test } from "vitest";
 
 import type { CoachIntervention } from "@/types/coach";
 import type { Position } from "@/types/game";
-import type { ForcedWinNode } from "@/types/review";
+import type {
+  ForcedWinNode,
+  ProspectDiff,
+  ProspectSummaryPoint,
+} from "@/types/review";
 
 import { formatMove } from "@/logic/gameRecordParser";
 
@@ -160,6 +164,107 @@ describe("buildExplanation", () => {
       const exp = buildExplanation(noPv, "fubuki");
       expect(joinText(exp.messages)).toContain(formatMove(BEST));
       expect(exp.messages.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("betterMove + prospect 内訳（Phase 4）", () => {
+    const GAIN: Position = { row: 9, col: 10 };
+    const OPP: Position = { row: 2, col: 11 };
+
+    function point(
+      position: Position,
+      selfCategory: string,
+      opponentCategory: string,
+      score: number,
+    ): ProspectSummaryPoint {
+      return { position, selfCategory, opponentCategory, score };
+    }
+
+    const intervention: CoachIntervention = {
+      category: "betterMove",
+      bestMove: BEST,
+      playedMove: PLAYED,
+      scoreDiff: 500,
+      principalVariation: [BEST, { row: 8, col: 8 }],
+    };
+
+    test("最善手で育つ自色の高カテゴリ点を用語+座標で語る", () => {
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [point(GAIN, "FOUR_THREE", "WEAK", 5000)],
+        },
+        played: {
+          perspective: "black",
+          points: [point(GAIN, "WEAK", "WEAK", 100)],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      expect(text).toContain("四三");
+      expect(text).toContain(formatMove(GAIN));
+    });
+
+    test("相手の高カテゴリ点を最善手が消せる場合に受けを語る", () => {
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [point(OPP, "WEAK", "WEAK", 100)],
+        },
+        played: {
+          perspective: "black",
+          points: [point(OPP, "WEAK", "FOUR_THREE", 4000)],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      expect(text).toContain("相手");
+      expect(text).toContain("四三");
+      expect(text).toContain(formatMove(OPP));
+    });
+
+    test("語れないカテゴリだけの差分は沈黙し PV にフォールバック", () => {
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [point(GAIN, "SOLO_B2", "SOLO_B2", 300)],
+        },
+        played: {
+          perspective: "black",
+          points: [],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      // 正準名や無理な用語化が漏れない
+      expect(text).not.toContain("SOLO_B2");
+      expect(text).not.toContain("四三");
+      // PV フォールバックが効いている
+      expect(text).toContain(formatMove(BEST));
+    });
+
+    test("実手が同等以上を持つ点は「育った」と見なさない（フォールバック）", () => {
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [point(GAIN, "SOLO_F3", "WEAK", 2000)],
+        },
+        played: {
+          perspective: "black",
+          points: [point(GAIN, "SOLO_F3", "WEAK", 2000)],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      expect(text).not.toContain("活三");
     });
   });
 

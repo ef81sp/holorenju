@@ -8,8 +8,8 @@
  * 文言の調整は `src/logic/cpu/coach/coachDialogues.ts` を編集してから再実行する。
  */
 
-import type { CoachIntervention } from "@/types/coach";
-import type { ForcedWinNode } from "@/types/review";
+import type { CoachExplanationOptions, CoachIntervention } from "@/types/coach";
+import type { ForcedWinNode, ProspectDiff } from "@/types/review";
 
 import { buildExplanation } from "@/logic/cpu/coach/coachExplanation";
 
@@ -34,7 +34,49 @@ const winTree: ForcedWinNode = {
   ],
 };
 
-const samples: { title: string; intervention: CoachIntervention }[] = [
+// betterMove の prospect 深掘りサンプル（最善手後に四三点が育ち、相手の活三点も消える）。
+const prospectDiff: ProspectDiff = {
+  best: {
+    perspective: "black",
+    points: [
+      {
+        position: { row: 9, col: 10 },
+        selfCategory: "FOUR_THREE",
+        opponentCategory: "WEAK",
+        score: 5200,
+      },
+      {
+        position: { row: 2, col: 11 },
+        selfCategory: "WEAK",
+        opponentCategory: "WEAK",
+        score: 120,
+      },
+    ],
+  },
+  played: {
+    perspective: "black",
+    points: [
+      {
+        position: { row: 9, col: 10 },
+        selfCategory: "WEAK",
+        opponentCategory: "WEAK",
+        score: 80,
+      },
+      {
+        position: { row: 2, col: 11 },
+        selfCategory: "WEAK",
+        opponentCategory: "SOLO_F3",
+        score: 1800,
+      },
+    ],
+  },
+};
+
+const samples: {
+  title: string;
+  intervention: CoachIntervention;
+  opts?: CoachExplanationOptions;
+}[] = [
   {
     title: "missedWin（四追い / vcf・手順あり）",
     intervention: {
@@ -100,6 +142,17 @@ const samples: { title: string; intervention: CoachIntervention }[] = [
       scoreDiff: 180,
     },
   },
+  {
+    title: "betterMove（prospect 深掘り: 四三点が育つ + 相手の活三を消す）",
+    intervention: {
+      category: "betterMove",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: 500,
+      principalVariation: [best, { row: 8, col: 8 }],
+    },
+    opts: { prospectDiff },
+  },
 ];
 
 const lines: string[] = [];
@@ -117,11 +170,11 @@ lines.push(
 );
 lines.push("");
 
-for (const { title, intervention } of samples) {
+for (const { title, intervention, opts } of samples) {
   lines.push(`## ${title}`);
   lines.push("");
   for (const character of ["fubuki", "miko"] as const) {
-    const exp = buildExplanation(intervention, character);
+    const exp = buildExplanation(intervention, character, opts);
     const name = character === "fubuki" ? "フブキ" : "みこ";
     lines.push(`### ${name}`);
     lines.push("");

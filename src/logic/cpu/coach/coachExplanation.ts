@@ -20,14 +20,18 @@ import type {
   ForcedLossType,
   ForcedWinNode,
   ForcedWinType,
+  ProspectDiff,
+  ProspectSummary,
 } from "@/types/review";
 
 import { formatMove } from "@/logic/gameRecordParser";
 
 import {
   buildDialogueMessages,
+  prospectCategoryTerm,
   type CoachCharacter,
   type CoachDialogueContext,
+  type ProspectMention,
 } from "./coachDialogues";
 
 /** 詰み種別 → 連珠用語（missedWin） */
@@ -58,6 +62,104 @@ const MAX_PV_MOVES = 4;
 
 /** 両ミセ標的のラベル */
 const TARGET_LABELS = ["A", "B"];
+
+/** 差分解説で語る自色の高カテゴリ点の上限 */
+const MAX_PROSPECT_GAINS = 2;
+
+/** 差分解説で語る相手の高カテゴリ点の上限 */
+const MAX_PROSPECT_REMOVALS = 1;
+
+/** 用語のおおまかな強さ（同座標での「より強い/弱い」比較用）。四三/達四=3 > 活三=2。 */
+function termRank(term: string): number {
+  return term === "活三" ? 2 : 3;
+}
+
+function positionKey(p: Position): string {
+  return `${p.row},${p.col}`;
+}
+
+/**
+ * サマリの各空点を「座標キー → 言語化可能カテゴリの最大ランク」に畳む。
+ * @param useOpponent true なら相手色カテゴリ、false なら自色カテゴリを見る。
+ */
+function rankMapByPosition(
+  summary: ProspectSummary,
+  useOpponent: boolean,
+): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const pt of summary.points) {
+    const term = prospectCategoryTerm(
+      useOpponent ? pt.opponentCategory : pt.selfCategory,
+    );
+    if (!term) {
+      continue;
+    }
+    const key = positionKey(pt.position);
+    const rank = termRank(term);
+    if ((map.get(key) ?? 0) < rank) {
+      map.set(key, rank);
+    }
+  }
+  return map;
+}
+
+/**
+ * 最善手後・実手後のサマリを比較し、差分の大きい高カテゴリ点を抽出する（純関数）。
+ *
+ * - selfGains: 最善手なら育つが実手では作れていない自色の高カテゴリ点
+ * - oppRemovals: 実手だと相手に許すが最善手なら消せる相手の高カテゴリ点
+ *
+ * どちらも言語化可能カテゴリ（`prospectCategoryTerm`）のみ対象。|score| 降順の上位。
+ */
+function analyzeProspectDiff(diff: ProspectDiff): {
+  selfGains: ProspectMention[];
+  oppRemovals: ProspectMention[];
+} {
+  const playedSelfRanks = rankMapByPosition(diff.played, false);
+  const gains = diff.best.points
+    .flatMap((pt) => {
+      const term = prospectCategoryTerm(pt.selfCategory);
+      if (!term) {
+        return [];
+      }
+      // 実手側が同座標で同等以上の強さを持つなら「育った」とは言えない。
+      if (
+        (playedSelfRanks.get(positionKey(pt.position)) ?? 0) >= termRank(term)
+      ) {
+        return [];
+      }
+      return [
+        { term, coord: formatMove(pt.position), score: Math.abs(pt.score) },
+      ];
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const bestOppRanks = rankMapByPosition(diff.best, true);
+  const removals = diff.played.points
+    .flatMap((pt) => {
+      const term = prospectCategoryTerm(pt.opponentCategory);
+      if (!term) {
+        return [];
+      }
+      // 最善手側でも相手に同等以上を許すなら「消せた」とは言えない。
+      if ((bestOppRanks.get(positionKey(pt.position)) ?? 0) >= termRank(term)) {
+        return [];
+      }
+      return [
+        { term, coord: formatMove(pt.position), score: Math.abs(pt.score) },
+      ];
+    })
+    .sort((a, b) => b.score - a.score);
+
+  return {
+    selfGains: gains
+      .slice(0, MAX_PROSPECT_GAINS)
+      .map(({ term, coord }) => ({ term, coord })),
+    oppRemovals: removals
+      .slice(0, MAX_PROSPECT_REMOVALS)
+      .map(({ term, coord }) => ({ term, coord })),
+  };
+}
 
 /**
  * 詰み木の主手順（`defenses[0]` 連鎖）を平坦化する。先頭 = ルートの攻め手。
@@ -121,12 +223,13 @@ function buildMarks(
 /**
  * 介入内容から解説（セリフ列・マーク・手順）を生成する。
  *
- * @param opts Phase 4 で prospect 内訳を受け取り betterMove を深掘りする拡張点。今回は未使用。
+ * @param opts betterMove のとき prospect 内訳（`prospectDiff`）を渡すと、空点カテゴリの
+ *   差分から深掘り解説を生成する。有意な差分が無い／未指定なら PV ベースにフォールバック。
  */
 export function buildExplanation(
   intervention: CoachIntervention,
   character: CharacterType,
-  _opts?: CoachExplanationOptions,
+  opts?: CoachExplanationOptions,
 ): CoachExplanation {
   const charKey = toCoachCharacter(character);
   const bestCoord = formatMove(intervention.bestMove);
@@ -138,6 +241,8 @@ export function buildExplanation(
   let targetCoords: string[] = [];
   let pvCoords: string[] = [];
   let targetPositions: Position[] = [];
+  let prospectGains: ProspectMention[] | undefined = undefined;
+  let prospectRemovals: ProspectMention[] | undefined = undefined;
 
   switch (intervention.category) {
     case "missedWin":
@@ -161,6 +266,14 @@ export function buildExplanation(
       pvCoords = (intervention.principalVariation ?? [])
         .slice(0, MAX_PV_MOVES)
         .map((p) => formatMove(p));
+      // prospect 内訳があれば差分を語る（有意な差分が無ければ PV へフォールバック）。
+      if (opts?.prospectDiff) {
+        const analysis = analyzeProspectDiff(opts.prospectDiff);
+        if (analysis.selfGains.length > 0 || analysis.oppRemovals.length > 0) {
+          prospectGains = analysis.selfGains;
+          prospectRemovals = analysis.oppRemovals;
+        }
+      }
       break;
     default:
       break;
@@ -175,6 +288,8 @@ export function buildExplanation(
     pvCoords,
     scoreDiff: intervention.scoreDiff,
     hasSequence: sequence !== undefined,
+    prospectGains,
+    prospectRemovals,
   };
 
   const messages = buildDialogueMessages(intervention.category, charKey, ctx);

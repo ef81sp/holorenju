@@ -16,7 +16,11 @@
 import { ref, type Ref } from "vue";
 
 import type { CharacterType } from "@/types/character";
-import type { CoachChoice, CoachIntervention } from "@/types/coach";
+import type {
+  CoachChoice,
+  CoachExplanation,
+  CoachIntervention,
+} from "@/types/coach";
 import type { Position } from "@/types/game";
 
 import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
@@ -115,7 +119,11 @@ export function useCoachGameFlow(
   const cpuGameStore = useCpuGameStore();
   const boardStore = useBoardStore();
   const preferencesStore = usePreferencesStore();
-  const { evaluateMove, cancel: cancelEval } = useCoachEvaluator();
+  const {
+    evaluateMove,
+    fetchProspectDiff,
+    cancel: cancelEval,
+  } = useCoachEvaluator();
 
   const isActive = ref(false);
 
@@ -126,6 +134,9 @@ export function useCoachGameFlow(
   let currentIntervention: CoachIntervention | null = null;
   let currentMoveIndex = -1;
   let currentPlayed: Position | null = null;
+  // prospect 深掘り（betterMove）用に現ライフサイクルの棋譜・手番を保持。
+  let currentMoveHistory = "";
+  let currentPlayerFirst = true;
   // 直前に提示した最善手（同じ手を打ち直したら評価スキップ用）。
   let pendingRedo: { moveIndex: number; bestMove: Position } | null = null;
 
@@ -170,21 +181,8 @@ export function useCoachGameFlow(
     }
   }
 
-  function showIntervention(intervention: CoachIntervention): void {
-    currentIntervention = intervention;
-
-    // カテゴリ別の解説（セリフ列 + マーク + 手順）をエンジン出力から組み立てる。
-    const explanation = buildExplanation(intervention, cpuCharacter.value);
-
-    boardStore.addMarks(
-      explanation.marks.map((mark) => ({
-        positions: mark.positions,
-        markType: mark.markType,
-        label: mark.label,
-      })),
-      COACH_MARK_DIALOGUE_INDEX,
-    );
-
+  /** 介入セリフを吹き出しへ流す（選択肢付き）。マークは呼び出し側で管理する。 */
+  function showExplanationMessage(explanation: CoachExplanation): void {
     // セリフ列は1つの吹き出しに改行連結し、選択肢を添える（DialogText は pre-wrap）。
     const text = explanation.messages.map((m) => m.text).join("\n");
     const lastEmotion =
@@ -197,6 +195,50 @@ export function useCoachGameFlow(
         { id: "proceed", text: "このまま進む" },
       ],
     });
+  }
+
+  function showIntervention(intervention: CoachIntervention): void {
+    currentIntervention = intervention;
+    const generation = activeGeneration;
+
+    // まず PV ベースの解説を即表示（prospect 取得で介入表示をブロックしない）。
+    const explanation = buildExplanation(intervention, cpuCharacter.value);
+    boardStore.addMarks(
+      explanation.marks.map((mark) => ({
+        positions: mark.positions,
+        markType: mark.markType,
+        label: mark.label,
+      })),
+      COACH_MARK_DIALOGUE_INDEX,
+    );
+    showExplanationMessage(explanation);
+
+    // betterMove は prospect 内訳を非同期取得し、有意な差分があればセリフを差し替える。
+    // マークは変えず、世代・フェーズが一致するときのみ更新（stale 破棄）。
+    if (intervention.category === "betterMove") {
+      fetchProspectDiff(
+        currentMoveHistory,
+        currentPlayerFirst,
+        intervention.bestMove,
+      )
+        .then((prospectDiff) => {
+          if (
+            !prospectDiff ||
+            generation !== activeGeneration ||
+            state.phase !== "intervening" ||
+            currentIntervention !== intervention
+          ) {
+            return;
+          }
+          const deep = buildExplanation(intervention, cpuCharacter.value, {
+            prospectDiff,
+          });
+          showExplanationMessage(deep);
+        })
+        .catch(() => {
+          // 取得失敗は現状の PV 解説のまま（指導が対局を壊さないこと優先）。
+        });
+    }
   }
 
   /** ライフサイクル終了の後始末。CPU 応手適用後・undo 後・打ち切り時に呼ぶ。 */
@@ -272,6 +314,9 @@ export function useCoachGameFlow(
 
     const moveHistory = historyString();
     const { playerFirst } = cpuGameStore;
+    // prospect 深掘り（betterMove の介入表示後に非同期取得）用に保持。
+    currentMoveHistory = moveHistory;
+    currentPlayerFirst = playerFirst;
 
     // 評価（介入判定は評価完了で即分岐）。
     const evalStartedAt = performance.now();

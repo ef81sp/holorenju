@@ -36,6 +36,32 @@ const EMOTION: Record<CoachCharacter, CoachEmotionSet> = {
 const STRONG_DIFF = 400;
 
 /**
+ * prospect 空点カテゴリの正準名 → 連珠用語（docs/coach-mode/04 §3.2）。
+ *
+ * **確信を持って言語化できるカテゴリだけ**を載せる。ここに無いカテゴリは
+ * 解説で沈黙する（無理な言語化をしない。00 §4.4 の用語規約）。正準名の SSoT は
+ * `prospect.zig` の `categoryNameSlice`。
+ */
+const PROSPECT_CATEGORY_TERM: Record<string, string> = {
+  FOUR_THREE: "四三", // 四と活三の複合（勝ちに直結）
+  SOLO_F4: "達四", // 止められない四
+  SOLO_F3: "活三", // 両端の開いた三
+  F3_F2: "活三", // 活三（＋活二）。活三を作る点であることは確実
+  F3_B3: "活三", // 活三（＋止め三）。活三を作る点であることは確実
+};
+
+/** prospect カテゴリ正準名を連珠用語へ。語れないカテゴリは undefined。 */
+export function prospectCategoryTerm(category: string): string | undefined {
+  return PROSPECT_CATEGORY_TERM[category];
+}
+
+/** 差分解説で言及する空点（用語 + 座標）。 */
+export interface ProspectMention {
+  term: string;
+  coord: string;
+}
+
+/**
  * テンプレートに差し込む文脈（座標・種別はすべて整形済み文字列）。
  */
 export interface CoachDialogueContext {
@@ -55,6 +81,15 @@ export interface CoachDialogueContext {
   scoreDiff: number;
   /** 詰み手順を盤に出したか（missedWin） */
   hasSequence: boolean;
+  /** 最善手で育つ自色の高カテゴリ点（betterMove の prospect 深掘り） */
+  prospectGains?: ProspectMention[];
+  /** 最善手が消せる相手の高カテゴリ点（betterMove の prospect 深掘り） */
+  prospectRemovals?: ProspectMention[];
+}
+
+/** 「四三（K10）」のような用語+座標の連結。 */
+function mentionText(m: ProspectMention): string {
+  return `${m.term}（${m.coord}）`;
 }
 
 type DialogueBuilder = (
@@ -152,7 +187,21 @@ const BUILDERS: Record<
       const messages: CoachExplanationMessage[] = [
         { text: lead, emotion: e.think },
       ];
-      if (ctx.pvCoords.length > 0) {
+      // 優先: prospect 内訳の深掘り → PV → lead のみ。
+      const gains = ctx.prospectGains ?? [];
+      const removals = ctx.prospectRemovals ?? [];
+      if (gains.length > 0 || removals.length > 0) {
+        let detail = "";
+        if (gains.length > 0) {
+          detail += `${ctx.bestCoord}なら${gains.map(mentionText).join("と")}を狙える点が育つんだ。今の手だとそこまで作れていないよ。`;
+          if (removals[0]) {
+            detail += `それに、相手の${mentionText(removals[0])}も消せるんだ。`;
+          }
+        } else if (removals[0]) {
+          detail += `${ctx.bestCoord}なら、相手の${mentionText(removals[0])}を消せるんだ。今の手はそれを許しちゃうよ。`;
+        }
+        messages.push({ text: detail, emotion: e.present });
+      } else if (ctx.pvCoords.length > 0) {
         messages.push({
           text: `この後 ${ctx.pvCoords.join("→")} と進むと、少し打ちやすくなるんだ。`,
           emotion: e.present,
@@ -168,7 +217,20 @@ const BUILDERS: Record<
       const messages: CoachExplanationMessage[] = [
         { text: lead, emotion: e.think },
       ];
-      if (ctx.pvCoords.length > 0) {
+      const gains = ctx.prospectGains ?? [];
+      const removals = ctx.prospectRemovals ?? [];
+      if (gains.length > 0 || removals.length > 0) {
+        let detail = "";
+        if (gains.length > 0) {
+          detail += `${ctx.bestCoord}なら${gains.map(mentionText).join("と")}が作れる点が伸びるんだよ！今の手だとそこがまだなんだ。`;
+          if (removals[0]) {
+            detail += `しかも相手の${mentionText(removals[0])}まで消せちゃう！`;
+          }
+        } else if (removals[0]) {
+          detail += `${ctx.bestCoord}なら相手の${mentionText(removals[0])}を消せるんだよ！今の手だと許しちゃうんだ。`;
+        }
+        messages.push({ text: detail, emotion: e.present });
+      } else if (ctx.pvCoords.length > 0) {
         messages.push({
           text: `${ctx.pvCoords.join("→")} って続けば、みこ的にはいい感じ！`,
           emotion: e.present,
