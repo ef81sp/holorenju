@@ -5,6 +5,7 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
+import type { CoachEvent } from "@/types/coach";
 import type { CpuDifficulty } from "@/types/cpu";
 import type { Position, StoneColor } from "@/types/game";
 
@@ -40,6 +41,10 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
   const isGameOver = ref(false);
   /** 勝者 */
   const winner = ref<StoneColor>(null);
+  /** 指導対局モードが有効か */
+  const coachEnabled = ref(false);
+  /** 指導イベントログ（1介入 = 1イベント。02 §2.5） */
+  const coachEvents = ref<CoachEvent[]>([]);
 
   // ========== Computed ==========
   /** 現在のターン（着手数から決定的に導出） */
@@ -94,6 +99,7 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
     diff: CpuDifficulty,
     first: boolean,
     opening?: OpeningOption,
+    coach = false,
   ): void {
     difficulty.value = diff;
     playerFirst.value = first;
@@ -101,6 +107,8 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
     isGameOver.value = false;
     winner.value = null;
     moveHistory.value = [];
+    coachEnabled.value = coach;
+    coachEvents.value = [];
     boardStore.resetAll();
 
     if (opening) {
@@ -172,7 +180,16 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
     moveHistory.value = [];
     openingMoveCount.value = 0;
     jushuName.value = null;
+    coachEnabled.value = false;
+    coachEvents.value = [];
     boardStore.resetAll();
+  }
+
+  /**
+   * 指導イベントを記録（1介入 = 1イベント）。
+   */
+  function addCoachEvent(event: CoachEvent): void {
+    coachEvents.value.push(event);
   }
 
   /**
@@ -193,6 +210,8 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
     isGameStarted,
     isGameOver,
     winner,
+    coachEnabled,
+    coachEvents,
     // Computed
     currentTurn,
     playerColor,
@@ -208,5 +227,6 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
     undoMoves,
     resetGame,
     endGame,
+    addCoachEvent,
   };
 });

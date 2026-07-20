@@ -6,7 +6,7 @@
 
 import { ref, type Ref } from "vue";
 
-import type { CharacterType, EmotionId } from "@/types/character";
+import type { CharacterType, DialogChoice, EmotionId } from "@/types/character";
 import type { CpuDifficulty } from "@/types/cpu";
 
 import { parseText } from "@/logic/textParser";
@@ -136,10 +136,27 @@ function generateDialogId(): string {
   return `cpu-dialog-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/**
+ * coach 用発話の指定（任意メッセージ + choices + 感情）。
+ *
+ * 定型状況キー専用の `showDialogue` とは別に、指導介入の任意セリフや
+ * 「打ち直す / このまま進む」の選択肢を出すための口（02 §2.3）。
+ */
+export interface CoachMessageOptions {
+  /** 本文（parseText でリッチテキスト化する） */
+  text: string;
+  /** 表情 ID（省略時は現在の表情を維持） */
+  emotion?: EmotionId;
+  /** 選択肢（「打ち直す / このまま進む」など） */
+  choices?: DialogChoice[];
+}
+
 export interface UseCpuDialogueReturn {
   cpuCharacter: Ref<CharacterType>;
   currentEmotion: Ref<EmotionId>;
   showDialogue: (situation: CpuDialogueSituation) => void;
+  /** coach 用発話口（任意メッセージ + choices + 感情） */
+  showCoachMessage: (options: CoachMessageOptions) => void;
   clearDialogue: () => void;
   initCharacter: (difficulty: CpuDifficulty) => void;
 }
@@ -190,6 +207,26 @@ export function useCpuDialogue(): UseCpuDialogueReturn {
   }
 
   /**
+   * coach 用の任意メッセージを表示（選択肢付き可）。
+   */
+  function showCoachMessage(options: CoachMessageOptions): void {
+    const character = cpuCharacter.value;
+    if (character === "narration") {
+      return;
+    }
+    if (options.emotion !== undefined) {
+      currentEmotion.value = options.emotion;
+    }
+    dialogStore.showMessage({
+      id: generateDialogId(),
+      character,
+      text: parseText(options.text),
+      emotion: currentEmotion.value,
+      choices: options.choices,
+    });
+  }
+
+  /**
    * セリフをクリア
    */
   function clearDialogue(): void {
@@ -200,6 +237,7 @@ export function useCpuDialogue(): UseCpuDialogueReturn {
     cpuCharacter,
     currentEmotion,
     showDialogue,
+    showCoachMessage,
     clearDialogue,
     initCharacter,
   };

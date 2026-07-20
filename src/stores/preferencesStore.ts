@@ -44,6 +44,7 @@ interface Preferences {
     lastJushu: string | null;
     lastFixedDirection: boolean;
     preciseAnalysis: boolean;
+    coachEnabled: boolean;
   };
   debug: {
     showCpuInfo: boolean;
@@ -81,6 +82,7 @@ const defaultPreferences: Preferences = {
     lastJushu: null,
     lastFixedDirection: true,
     preciseAnalysis: false,
+    coachEnabled: false,
   },
   debug: {
     showCpuInfo: false,
@@ -251,6 +253,11 @@ export const usePreferencesStore = defineStore("preferences", () => {
     set: (v) => (preferences.value.cpu.preciseAnalysis = v),
   });
 
+  const coachEnabled = computed({
+    get: () => preferences.value.cpu.coachEnabled,
+    set: (v) => (preferences.value.cpu.coachEnabled = v),
+  });
+
   const showCpuInfo = computed({
     get: () => preferences.value.debug.showCpuInfo,
     set: (v) => (preferences.value.debug.showCpuInfo = v),
@@ -380,6 +387,7 @@ export const usePreferencesStore = defineStore("preferences", () => {
     lastCpuJushu,
     lastCpuFixedDirection,
     preciseAnalysis,
+    coachEnabled,
     showCpuInfo,
     // Audio
     audioEnabled,

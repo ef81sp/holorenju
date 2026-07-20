@@ -41,11 +41,17 @@ const dialogStore = useDialogStore();
 const preferencesStore = usePreferencesStore();
 
 // CPU Player (Web Worker経由)
-const { isThinking, lastResponse, requestMove } = useCpuPlayer();
+const { isThinking, lastResponse, generation, requestMove } = useCpuPlayer();
 
 // セリフ・表情管理
-const { cpuCharacter, currentEmotion, showDialogue, initCharacter } =
-  useCpuDialogue();
+const {
+  cpuCharacter,
+  currentEmotion,
+  showDialogue,
+  showCoachMessage,
+  clearDialogue,
+  initCharacter,
+} = useCpuDialogue();
 
 // 禁手マーク表示
 const { showForbiddenMark, clearForbiddenMark } = useForbiddenMark();
@@ -87,19 +93,25 @@ const playerColor = computed(() => cpuGameStore.playerColor);
 let boardAnnouncer: ReturnType<typeof useBoardAnnouncer> | undefined =
   undefined;
 
-// 対局進行ロジック（着手・CPU応手・終局・待った・リマッチ）
+// 対局進行ロジック（着手・CPU応手・終局・待った・リマッチ・指導対局）
 const {
   isBoardDisabled,
   cutinType,
+  isCoachActive,
   startGame,
   handlePlaceStone,
   handleUndo,
   handleRematch,
   handleOpenReview,
+  selectCoachChoice,
+  cancelCoach,
 } = useCpuGameFlow({
   requestMove,
   isThinking,
+  cpuGeneration: generation,
   showDialogue,
+  showCoachMessage,
+  clearDialogue,
   initCharacter,
   showForbiddenMark,
   clearForbiddenMark,
@@ -175,8 +187,15 @@ function showBackConfirmDialog(): void {
 
 // 戻る確認
 function handleConfirmBack(): void {
+  // 進行中の指導評価があれば打ち切る（保留応手の破棄と worker 後始末）。
+  cancelCoach();
   cpuGameStore.resetGame();
   appStore.goToCpuSetup();
+}
+
+// 指導介入の選択（打ち直す / このまま進む）
+function handleCoachChoice(choiceId: string): void {
+  selectCoachChoice(choiceId);
 }
 
 // 盤面拡大確認ダイアログ
@@ -273,10 +292,25 @@ const gameEndMessage = computed(() => {
             :message="dialogStore.currentMessage"
           />
 
+          <!-- 指導介入の選択肢（打ち直す / このまま進む） -->
+          <div
+            v-if="isCoachActive && dialogStore.currentMessage?.choices?.length"
+            class="coach-choices"
+          >
+            <button
+              v-for="choice in dialogStore.currentMessage.choices"
+              :key="choice.id"
+              class="control-button coach-choice-button"
+              @click="handleCoachChoice(choice.id)"
+            >
+              {{ choice.text }}
+            </button>
+          </div>
+
           <div class="game-controls">
             <button
               class="control-button"
-              :disabled="!cpuGameStore.canUndo || isThinking"
+              :disabled="!cpuGameStore.canUndo || isThinking || isCoachActive"
               @click="handleUndo"
             >
               待った
@@ -436,6 +470,20 @@ const gameEndMessage = computed(() => {
   display: flex;
   flex-direction: column;
   gap: var(--size-8);
+}
+
+.coach-choices {
+  display: flex;
+  gap: var(--size-8);
+}
+
+.coach-choice-button {
+  flex: 1;
+}
+
+.coach-choice-button:first-child {
+  background: var(--gradient-button-primary);
+  border-color: transparent;
 }
 
 .endgame-controls {

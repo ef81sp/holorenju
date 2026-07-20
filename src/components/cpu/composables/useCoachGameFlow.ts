@@ -1,0 +1,339 @@
+/**
+ * 指導対局モードの対局フロー統合Composable
+ *
+ * docs/coach-mode/02-phase2-game-flow.md §2.2。
+ *
+ * プレイヤー着手直後に coach 評価と CPU 思考を**並列**に開始し、純粋状態機械
+ * （`coachFlowMachine.ts`）で合流させる。介入判定は評価完了で即分岐し、CPU 応手は
+ * 保留 → 解放/破棄する。副作用（応手適用・介入 UI・undo・後始末）はこの composable が担う。
+ *
+ * - 世代トークン（activeGeneration + useCpuPlayer.generation）で undo 後に遅延して
+ *   届いた応手・評価結果を破棄する
+ * - デッドライン（CPU 応手準備完了 +500ms）超過・評価エラーは介入なしで続行する
+ * - 珠型/ブック内・提示手と同じ手の打ち直しは評価をスキップする
+ */
+
+import { ref, type Ref } from "vue";
+
+import type {
+  CoachChoice,
+  CoachIntervention,
+  CoachInterventionCategory,
+} from "@/types/coach";
+import type { Position } from "@/types/game";
+
+import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
+import {
+  initialCoachFlowState,
+  onCpuResult,
+  onDeadline,
+  onEvalResult,
+  onProceed,
+  onRedo,
+  type CoachFlowEffect,
+  type CoachFlowResult,
+  type CoachFlowState,
+} from "@/logic/cpu/coach/coachFlowMachine";
+import { shouldSkipCoaching } from "@/logic/cpu/coach/coachSkip";
+import { formatMove } from "@/logic/gameRecordParser";
+import { useBoardStore } from "@/stores/boardStore";
+import { useCpuGameStore } from "@/stores/cpuGameStore";
+import { usePreferencesStore } from "@/stores/preferencesStore";
+
+import type { CoachMessageOptions } from "./useCpuDialogue";
+import type { UseCpuPlayerReturn } from "./useCpuPlayer";
+
+import { useCoachEvaluator } from "./useCoachEvaluator";
+
+/** 介入セリフに添えるカテゴリ名（仮文言。正式なセリフは Phase 3） */
+const CATEGORY_LABEL: Record<CoachInterventionCategory, string> = {
+  missedWin: "詰み筋",
+  allowedLoss: "受け",
+  missedDoubleMise: "両ミセ",
+  betterMove: "もっと良い手",
+};
+
+/** coach マーク用の dialogueIndex（禁手 -1・CPU 最終手 -2 と衝突させない） */
+const COACH_MARK_DIALOGUE_INDEX = -3;
+
+/** デッドライン（CPU 応手準備完了からの猶予、ミリ秒） */
+const DEFAULT_DEADLINE_MS = 500;
+
+export interface UseCoachGameFlowDeps {
+  /** CPU 着手リクエスト（useCpuPlayer） */
+  requestMove: UseCpuPlayerReturn["requestMove"];
+  /** useCpuPlayer の世代トークン（stale 応答破棄用） */
+  cpuGeneration: Ref<number>;
+  /** CPU 応手を盤へ適用し通常フローへ復帰する（useCpuGameFlow.applyCpuMove） */
+  applyCpuMove: (position: Position) => void;
+  /** 通常の CPU 着手（評価スキップ時に使う。useCpuGameFlow.cpuMove） */
+  plainCpuMove: () => Promise<void>;
+  /** 思考中/評価待ちの表示（showDialogue("cpuThinking")） */
+  showThinking: () => void;
+  /** coach 用発話口（useCpuDialogue.showCoachMessage） */
+  showCoachMessage: (options: CoachMessageOptions) => void;
+  /** セリフをクリア（useCpuDialogue.clearDialogue） */
+  clearDialogue: () => void;
+  /** デッドライン（テスト用に上書き可能） */
+  deadlineMs?: number;
+}
+
+export interface UseCoachGameFlowReturn {
+  /** coach が対局進行を握っているか（評価中/介入中）。盤面無効化・undo 抑止に使う */
+  isActive: Ref<boolean>;
+  /** プレイヤー着手後に評価と CPU 思考を並列開始する */
+  runCoachedMove: () => Promise<void>;
+  /** 介入 UI の選択（"redo" / "proceed"）を処理する */
+  selectCoachChoice: (choiceId: string) => void;
+  /** 進行中の指導を打ち切る（中断・リマッチ・勝敗確定時の後始末） */
+  cancel: () => void;
+}
+
+function isSamePosition(a: Position, b: Position): boolean {
+  return a.row === b.row && a.col === b.col;
+}
+
+export function useCoachGameFlow(
+  deps: UseCoachGameFlowDeps,
+): UseCoachGameFlowReturn {
+  const {
+    requestMove,
+    cpuGeneration,
+    applyCpuMove,
+    plainCpuMove,
+    showThinking,
+    showCoachMessage,
+    clearDialogue,
+  } = deps;
+  const deadlineMs = deps.deadlineMs ?? DEFAULT_DEADLINE_MS;
+
+  const cpuGameStore = useCpuGameStore();
+  const boardStore = useBoardStore();
+  const preferencesStore = usePreferencesStore();
+  const { evaluateMove, cancel: cancelEval } = useCoachEvaluator();
+
+  const isActive = ref(false);
+
+  // 現在のライフサイクルの状態機械と付随情報。
+  let state: CoachFlowState = initialCoachFlowState();
+  let activeGeneration = 0;
+  let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+  let currentIntervention: CoachIntervention | null = null;
+  let currentMoveIndex = -1;
+  let currentPlayed: Position | null = null;
+  // 直前に提示した最善手（同じ手を打ち直したら評価スキップ用）。
+  let pendingRedo: { moveIndex: number; bestMove: Position } | null = null;
+
+  function clearDeadline(): void {
+    if (deadlineTimer) {
+      clearTimeout(deadlineTimer);
+      deadlineTimer = null;
+    }
+  }
+
+  /** 状態機械の結果（新状態 + 副作用）を適用する。 */
+  function dispatch(generation: number, result: CoachFlowResult): void {
+    if (generation !== activeGeneration) {
+      return;
+    }
+    const [nextState, effects] = result;
+    state = nextState;
+    for (const effect of effects) {
+      runEffect(effect);
+    }
+  }
+
+  function runEffect(effect: CoachFlowEffect): void {
+    switch (effect.type) {
+      case "release":
+        clearDeadline();
+        applyCpuMove(effect.response.position);
+        break;
+      case "intervene":
+        showIntervention(effect.intervention);
+        break;
+      case "undo":
+        clearDialogue();
+        boardStore.clearMarks();
+        cpuGameStore.undoMoves(1);
+        break;
+      case "settle":
+        finish();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function showIntervention(intervention: CoachIntervention): void {
+    currentIntervention = intervention;
+    boardStore.addMarks(
+      [
+        {
+          positions: [intervention.bestMove],
+          markType: "circle",
+          label: "ここ！",
+        },
+        { positions: [intervention.playedMove], markType: "cross" },
+      ],
+      COACH_MARK_DIALOGUE_INDEX,
+    );
+    showCoachMessage({
+      text: `ここに打つ手があったよ！（${CATEGORY_LABEL[intervention.category]}）`,
+      choices: [
+        { id: "redo", text: "打ち直す" },
+        { id: "proceed", text: "このまま進む" },
+      ],
+    });
+  }
+
+  /** ライフサイクル終了の後始末。CPU 応手適用後・undo 後・打ち切り時に呼ぶ。 */
+  function finish(): void {
+    clearDeadline();
+    boardStore.clearMarks();
+    isActive.value = false;
+    currentIntervention = null;
+  }
+
+  function recordEvent(choice: CoachChoice): void {
+    if (!currentIntervention || !currentPlayed) {
+      return;
+    }
+    cpuGameStore.addCoachEvent({
+      moveIndex: currentMoveIndex,
+      category: currentIntervention.category,
+      bestMove: currentIntervention.bestMove,
+      playedMove: currentPlayed,
+      choice,
+    });
+  }
+
+  /** 現在の棋譜文字列（gameRecordParser 互換）。 */
+  function historyString(): string {
+    return cpuGameStore.moveHistory.map((pos) => formatMove(pos)).join(" ");
+  }
+
+  async function runCoachedMove(): Promise<void> {
+    if (cpuGameStore.isGameOver) {
+      return;
+    }
+
+    const moveIndex = cpuGameStore.moveCount - 1;
+    const playedMove = cpuGameStore.moveHistory[moveIndex] ?? null;
+
+    // 提示手と同じ手の打ち直し → 評価スキップ + 承認セリフ（結果が自明）。
+    if (
+      pendingRedo &&
+      playedMove &&
+      pendingRedo.moveIndex === moveIndex &&
+      isSamePosition(playedMove, pendingRedo.bestMove)
+    ) {
+      pendingRedo = null;
+      showCoachMessage({ text: "そう、その手だよ！" });
+      await plainCpuMove();
+      return;
+    }
+    pendingRedo = null;
+
+    // 珠型/ブック内はスキップ → 通常の CPU 応手。
+    if (shouldSkipCoaching(historyString(), moveIndex)) {
+      await plainCpuMove();
+      return;
+    }
+
+    // ── 評価と CPU 思考を並列開始 ──
+    const generation = ++activeGeneration;
+    state = initialCoachFlowState();
+    currentIntervention = null;
+    currentMoveIndex = moveIndex;
+    currentPlayed = playedMove;
+    isActive.value = true;
+    // 評価待ちの表示（fastCpuMove 併用時も評価時間が露出しないよう）。
+    showThinking();
+
+    const moveHistory = historyString();
+    const { playerFirst } = cpuGameStore;
+
+    // 評価（介入判定は評価完了で即分岐）。
+    evaluateMove(moveHistory, playerFirst)
+      .then((evaluated) => {
+        const intervention = evaluated ? decideIntervention(evaluated) : null;
+        dispatch(generation, onEvalResult(state, intervention));
+      })
+      .catch(() => {
+        // 評価エラーは介入なしで続行（指導が対局を壊さないこと最優先）。
+        dispatch(generation, onEvalResult(state, null));
+      });
+
+    // CPU 思考（並列）。
+    const cpuPromise = requestMove(
+      cpuGameStore.board,
+      cpuGameStore.currentTurn,
+      cpuGameStore.difficulty,
+      preferencesStore.fastCpuMove,
+    );
+    // requestMove は executor 内で同期的に generation を更新するため直後に読める。
+    const cpuGen = cpuGeneration.value;
+    cpuPromise.then((response) => {
+      // undo 等で新リクエストが出ていれば stale（この応手は古い盤面への手）。
+      if (cpuGen !== cpuGeneration.value) {
+        return;
+      }
+      dispatch(generation, onCpuResult(state, response));
+      // デッドラインは CPU 応手準備完了から測る。
+      startDeadline(generation);
+    });
+  }
+
+  function startDeadline(generation: number): void {
+    clearDeadline();
+    deadlineTimer = setTimeout(() => {
+      dispatch(generation, onDeadline(state));
+    }, deadlineMs);
+  }
+
+  function selectCoachChoice(choiceId: string): void {
+    if (!isActive.value || !currentIntervention) {
+      return;
+    }
+    const generation = activeGeneration;
+    if (choiceId === "redo") {
+      recordEvent("redo");
+      pendingRedo = {
+        moveIndex: currentMoveIndex,
+        bestMove: currentIntervention.bestMove,
+      };
+      dispatch(generation, onRedo(state));
+    } else if (choiceId === "proceed") {
+      recordEvent("proceed");
+      dispatch(generation, onProceed(state));
+      // CPU 応手が未着なら選択肢を消して待機表示へ（解放は到着時）。
+      if (state.phase === "awaitingRelease") {
+        showThinking();
+      }
+    }
+  }
+
+  function cancel(): void {
+    // 進行中の評価・CPU 応手コールバックを stale 化する。
+    activeGeneration++;
+    clearDeadline();
+    if (isActive.value) {
+      cancelEval();
+      boardStore.clearMarks();
+      clearDialogue();
+    }
+    isActive.value = false;
+    currentIntervention = null;
+    pendingRedo = null;
+    state = initialCoachFlowState();
+    state.phase = "settled";
+  }
+
+  return {
+    isActive,
+    runCoachedMove,
+    selectCoachChoice,
+    cancel,
+  };
+}

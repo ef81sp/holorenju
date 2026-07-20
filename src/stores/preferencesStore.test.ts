@@ -544,6 +544,7 @@ describe("preferencesStore", () => {
           lastJushu: null,
           lastFixedDirection: true,
           preciseAnalysis: false,
+          coachEnabled: false,
         },
         debug: {
           showCpuInfo: false,

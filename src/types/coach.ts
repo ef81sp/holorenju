@@ -60,3 +60,28 @@ export interface CoachDecisionContext {
   /** inaccuracy 帯でも betterMove として介入するか（既定 false） */
   interveneOnInaccuracy?: boolean;
 }
+
+/**
+ * プレイヤーが介入に対して下した選択（docs/coach-mode/02 §2.5）。
+ */
+export type CoachChoice = "redo" | "proceed";
+
+/**
+ * 指導イベント（1介入 = 1イベント）。
+ *
+ * 打ち直すと `moveHistory` から実手が消えるため、ここに実手を残さないと
+ * 対局後に「何を間違えたか」が失われる（02 §2.5）。対局記録へ保存し、
+ * 表示は Phase 4。
+ */
+export interface CoachEvent {
+  /** 介入対象の手のインデックス（0始まり） */
+  moveIndex: number;
+  /** 介入カテゴリ */
+  category: CoachInterventionCategory;
+  /** 提示した最善手 */
+  bestMove: Position;
+  /** プレイヤーが実際に打った手（打ち直しで盤面からは消える手を含む） */
+  playedMove: Position;
+  /** プレイヤーの選択（打ち直した / このまま進んだ） */
+  choice: CoachChoice;
+}

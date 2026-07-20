@@ -26,8 +26,13 @@ import { useCpuGameStore } from "@/stores/cpuGameStore";
 import { useCpuRecordStore } from "@/stores/cpuRecordStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 
-import type { CpuDialogueSituation } from "./useCpuDialogue";
+import type {
+  CoachMessageOptions,
+  CpuDialogueSituation,
+} from "./useCpuDialogue";
 import type { UseCpuPlayerReturn } from "./useCpuPlayer";
+
+import { useCoachGameFlow } from "./useCoachGameFlow";
 
 /**
  * useCpuGameFlow の依存注入
@@ -41,8 +46,14 @@ export interface UseCpuGameFlowDeps {
   requestMove: UseCpuPlayerReturn["requestMove"];
   /** CPU思考中フラグ（useCpuPlayer） */
   isThinking: Ref<boolean>;
+  /** useCpuPlayer の世代トークン（coach の stale 応答破棄用） */
+  cpuGeneration: Ref<number>;
   /** シチュエーション別セリフ表示（useCpuDialogue） */
   showDialogue: (situation: CpuDialogueSituation) => void;
+  /** coach 用発話口（useCpuDialogue） */
+  showCoachMessage: (options: CoachMessageOptions) => void;
+  /** セリフをクリア（useCpuDialogue） */
+  clearDialogue: () => void;
   /** 難易度に応じたキャラ初期化（useCpuDialogue） */
   initCharacter: (difficulty: CpuDifficulty) => void;
   /** 禁手マーク表示（useForbiddenMark） */
@@ -64,6 +75,8 @@ export interface UseCpuGameFlowReturn {
   isBoardDisabled: ComputedRef<boolean>;
   /** カットイン種別（勝敗演出。テンプレートの CutinOverlay に渡す） */
   cutinType: Ref<"win" | "draw" | "lose">;
+  /** coach が対局進行を握っているか（評価中/介入中） */
+  isCoachActive: Ref<boolean>;
   /** ゲームを開始（onMounted / リマッチ共通の中核処理） */
   startGame: () => void;
   /** プレイヤーの着手処理 */
@@ -76,6 +89,10 @@ export interface UseCpuGameFlowReturn {
   handleRematch: () => void;
   /** 振り返りを開く */
   handleOpenReview: () => void;
+  /** coach 介入 UI の選択（"redo" / "proceed"）を処理 */
+  selectCoachChoice: (choiceId: string) => void;
+  /** 進行中の指導を打ち切る（中断時の後始末。SFC の戻る確認から呼ぶ） */
+  cancelCoach: () => void;
 }
 
 /** CPUの思考開始を見せるための待機時間（ミリ秒） */
@@ -85,7 +102,10 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
   const {
     requestMove,
     isThinking,
+    cpuGeneration,
     showDialogue,
+    showCoachMessage,
+    clearDialogue,
     initCharacter,
     showForbiddenMark,
     clearForbiddenMark,
@@ -102,16 +122,29 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
   const preferencesStore = usePreferencesStore();
   const audioStore = useAudioStore();
 
+  // 指導対局フロー（評価と CPU 思考の並列制御・介入 UI）。
+  // applyCpuMove / cpuMove は関数宣言のため巻き上げられ、この時点で参照可能。
+  const coachFlow = useCoachGameFlow({
+    requestMove,
+    cpuGeneration,
+    applyCpuMove,
+    plainCpuMove: cpuMove,
+    showThinking: () => showDialogue("cpuThinking"),
+    showCoachMessage,
+    clearDialogue,
+  });
+
   // カットイン種別（勝敗演出）
   const cutinType = ref<"win" | "draw" | "lose">("win");
 
-  // 盤面無効化
+  // 盤面無効化（coach 評価中/介入中も入力を止める）
   const isBoardDisabled = computed(
     () =>
       cpuGameStore.isGameOver ||
       !cpuGameStore.isPlayerTurn ||
       isThinking.value ||
-      isCutinVisible.value,
+      isCutinVisible.value ||
+      coachFlow.isActive.value,
   );
 
   // 珠型オプションの構築
@@ -137,6 +170,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       appStore.cpuDifficulty,
       appStore.cpuPlayerFirst,
       opening,
+      preferencesStore.coachEnabled,
     );
 
     // キャラクター初期化とゲーム開始セリフ
@@ -178,8 +212,12 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       return;
     }
 
-    // CPUの手番
-    cpuMove();
+    // CPUの手番。指導対局なら評価と並列に進める（coach が CPU 応手を管理）。
+    if (cpuGameStore.coachEnabled) {
+      coachFlow.runCoachedMove();
+    } else {
+      cpuMove();
+    }
   }
 
   // CPUの着手処理（Web Worker経由）
@@ -248,7 +286,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       .map((pos) => formatMove(pos))
       .join(" ");
 
-    // 記録を保存
+    // 記録を保存（指導対局はイベントログと coached フラグを付ける。02 §2.5）
     cpuRecordStore.addRecord(
       cpuGameStore.difficulty,
       cpuGameStore.playerFirst,
@@ -256,6 +294,9 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       cpuGameStore.moveCount,
       moveHistoryStr,
       appStore.cpuJushu ?? undefined,
+      cpuGameStore.coachEnabled
+        ? { coached: true, events: [...cpuGameStore.coachEvents] }
+        : undefined,
     );
 
     // 勝敗結果を読み上げ
@@ -265,9 +306,9 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     showCutin(cutinType.value);
   }
 
-  // 待った機能（2手戻す）
+  // 待った機能（2手戻す）。coach 介入中は不可（介入の打ち直しを使う）。
   function handleUndo(): void {
-    if (!cpuGameStore.canUndo || isThinking.value) {
+    if (!cpuGameStore.canUndo || isThinking.value || coachFlow.isActive.value) {
       return;
     }
     hideCutin();
@@ -284,6 +325,8 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     if (!appStore.cpuDifficulty || appStore.cpuPlayerFirst === null) {
       return;
     }
+    // 進行中の指導があれば打ち切ってから再開する。
+    coachFlow.cancel();
     clearForbiddenMark();
     hideCutin();
     startGame();
@@ -300,11 +343,14 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
   return {
     isBoardDisabled,
     cutinType,
+    isCoachActive: coachFlow.isActive,
     startGame,
     handlePlaceStone,
     cpuMove,
     handleUndo,
     handleRematch,
     handleOpenReview,
+    selectCoachChoice: coachFlow.selectCoachChoice,
+    cancelCoach: coachFlow.cancel,
   };
 }
