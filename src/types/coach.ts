@@ -4,6 +4,7 @@
  * 設計: docs/coach-mode/00-overview.md, docs/coach-mode/01-phase1-evaluator.md
  */
 
+import type { EmotionId } from "./character";
 import type { Position } from "./game";
 import type { ForcedLossType, ForcedWinNode, ForcedWinType } from "./review";
 
@@ -48,6 +49,10 @@ export interface CoachIntervention {
   doubleMiseTargets?: Position[];
   /** 実手が相手に許した詰みの種類（allowedLoss 用） */
   opponentThreat?: ForcedLossType;
+  /** 実手が許した相手の詰み手順（allowedLoss 用の解説。EvaluatedMove.forcedLossSequence） */
+  opponentThreatSequence?: Position[];
+  /** 最善手からの予想手順（betterMove 用の解説。bestMove の principalVariation） */
+  principalVariation?: Position[];
 }
 
 /**
@@ -86,4 +91,48 @@ export interface CoachEvent {
   playedMove: Position;
   /** プレイヤーの選択（打ち直した / このまま進んだ） */
   choice: CoachChoice;
+}
+
+/**
+ * 解説の1発話（DialogMessage 互換の最小情報。docs/coach-mode/03 §2.1）。
+ */
+export interface CoachExplanationMessage {
+  /** 本文（parseText でリッチテキスト化される） */
+  text: string;
+  /** 表情 ID */
+  emotion: EmotionId;
+}
+
+/**
+ * 解説が指示する盤面マーク（boardStore.addMarks 互換）。
+ */
+export interface CoachMark {
+  positions: Position[];
+  markType: "circle" | "cross" | "arrow";
+  label?: string;
+}
+
+/**
+ * 介入カテゴリから生成した解説（純関数 `buildExplanation` の出力）。
+ *
+ * セリフ・マーク・盤上手順をエンジン出力のみを根拠に組み立てたもの（00 §4.4）。
+ */
+export interface CoachExplanation {
+  /** キャラのセリフ列（感情 ID 付き） */
+  messages: CoachExplanationMessage[];
+  /** 盤面マーク指示（bestMove circle・実手 cross・手順番号など） */
+  marks: CoachMark[];
+  /** 盤上で見せる手順（missedWin の詰み手順。先頭手 = bestMove） */
+  sequence?: Position[];
+}
+
+/**
+ * `buildExplanation` の追加入力（将来拡張用）。
+ *
+ * Phase 4 で prospect 評価の空点内訳を受け取り betterMove の解説を深掘りする。
+ * 今回は未使用（opts なしで動く）。
+ */
+export interface CoachExplanationOptions {
+  /** 最善手と実手の prospect カテゴリ差分（Phase 4 で供給） */
+  prospectDiff?: unknown;
 }

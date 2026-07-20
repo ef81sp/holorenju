@@ -84,6 +84,7 @@ export function decideIntervention(
       ...base,
       category: "allowedLoss",
       opponentThreat: move.forcedLossType,
+      opponentThreatSequence: move.forcedLossSequence,
     };
   }
 
@@ -106,7 +107,15 @@ export function decideIntervention(
     move.quality === "blunder" ||
     ((context.interveneOnInaccuracy ?? true) && move.quality === "inaccuracy");
   if (interveneAsBetter) {
-    return { ...base, category: "betterMove" };
+    // 最善手の予想手順を解説用に引き継ぐ（bestMove に対応する候補の PV）。
+    const bestCandidate = move.candidates.find((c) =>
+      isSamePosition(c.position, move.bestMove),
+    );
+    return {
+      ...base,
+      category: "betterMove",
+      principalVariation: bestCandidate?.principalVariation,
+    };
   }
 
   return null;

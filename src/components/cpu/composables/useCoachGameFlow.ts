@@ -15,14 +15,13 @@
 
 import { ref, type Ref } from "vue";
 
-import type {
-  CoachChoice,
-  CoachIntervention,
-  CoachInterventionCategory,
-} from "@/types/coach";
+import type { CharacterType } from "@/types/character";
+import type { CoachChoice, CoachIntervention } from "@/types/coach";
 import type { Position } from "@/types/game";
 
 import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
+import { buildApprovalMessage } from "@/logic/cpu/coach/coachDialogues";
+import { buildExplanation } from "@/logic/cpu/coach/coachExplanation";
 import {
   initialCoachFlowState,
   onCpuResult,
@@ -45,14 +44,6 @@ import type { UseCpuPlayerReturn } from "./useCpuPlayer";
 
 import { useCoachEvaluator } from "./useCoachEvaluator";
 
-/** 介入セリフに添えるカテゴリ名（仮文言。正式なセリフは Phase 3） */
-const CATEGORY_LABEL: Record<CoachInterventionCategory, string> = {
-  missedWin: "詰み筋",
-  allowedLoss: "受け",
-  missedDoubleMise: "両ミセ",
-  betterMove: "もっと良い手",
-};
-
 /** coach マーク用の dialogueIndex（禁手 -1・CPU 最終手 -2 と衝突させない） */
 const COACH_MARK_DIALOGUE_INDEX = -3;
 
@@ -61,6 +52,14 @@ const COACH_MARK_DIALOGUE_INDEX = -3;
 // 評価がほぼ常にデッドライン負けして介入が出ないため、指導を選んだプレイヤーは
 // 多少の待ちを許容するとみなして CPU 応手準備完了から 3 秒待つ。
 const DEFAULT_DEADLINE_MS = 3000;
+
+/** 正解打ち直しの承認セリフを見せてから CPU が着手するまでの間（ミリ秒） */
+const APPROVAL_LINGER_MS = 1200;
+
+/** coach 用キャラ（narration は指導役にならないため fubuki 既定）。 */
+function toCoachCharacter(character: CharacterType): "fubuki" | "miko" {
+  return character === "miko" ? "miko" : "fubuki";
+}
 
 export interface UseCoachGameFlowDeps {
   /** CPU 着手リクエスト（useCpuPlayer） */
@@ -77,6 +76,8 @@ export interface UseCoachGameFlowDeps {
   showCoachMessage: (options: CoachMessageOptions) => void;
   /** セリフをクリア（useCpuDialogue.clearDialogue） */
   clearDialogue: () => void;
+  /** 対局相手キャラ（解説の口調に使う。useCpuDialogue.cpuCharacter） */
+  cpuCharacter: Ref<CharacterType>;
   /** デッドライン（テスト用に上書き可能） */
   deadlineMs?: number;
 }
@@ -107,6 +108,7 @@ export function useCoachGameFlow(
     showThinking,
     showCoachMessage,
     clearDialogue,
+    cpuCharacter,
   } = deps;
   const deadlineMs = deps.deadlineMs ?? DEFAULT_DEADLINE_MS;
 
@@ -170,19 +172,26 @@ export function useCoachGameFlow(
 
   function showIntervention(intervention: CoachIntervention): void {
     currentIntervention = intervention;
+
+    // カテゴリ別の解説（セリフ列 + マーク + 手順）をエンジン出力から組み立てる。
+    const explanation = buildExplanation(intervention, cpuCharacter.value);
+
     boardStore.addMarks(
-      [
-        {
-          positions: [intervention.bestMove],
-          markType: "circle",
-          label: "ここ！",
-        },
-        { positions: [intervention.playedMove], markType: "cross" },
-      ],
+      explanation.marks.map((mark) => ({
+        positions: mark.positions,
+        markType: mark.markType,
+        label: mark.label,
+      })),
       COACH_MARK_DIALOGUE_INDEX,
     );
+
+    // セリフ列は1つの吹き出しに改行連結し、選択肢を添える（DialogText は pre-wrap）。
+    const text = explanation.messages.map((m) => m.text).join("\n");
+    const lastEmotion =
+      explanation.messages[explanation.messages.length - 1]?.emotion;
     showCoachMessage({
-      text: `ここに打つ手があったよ！（${CATEGORY_LABEL[intervention.category]}）`,
+      text,
+      emotion: lastEmotion,
       choices: [
         { id: "redo", text: "打ち直す" },
         { id: "proceed", text: "このまま進む" },
@@ -232,7 +241,14 @@ export function useCoachGameFlow(
       isSamePosition(playedMove, pendingRedo.bestMove)
     ) {
       pendingRedo = null;
-      showCoachMessage({ text: "そう、その手だよ！" });
+      const approval = buildApprovalMessage(
+        toCoachCharacter(cpuCharacter.value),
+      );
+      showCoachMessage({ text: approval.text, emotion: approval.emotion });
+      // 承認セリフを一定時間見せてから CPU が着手する（即上書きを防ぐ）。
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, APPROVAL_LINGER_MS);
+      });
       await plainCpuMove();
       return;
     }

@@ -112,6 +112,7 @@ const {
   showDialogue,
   showCoachMessage,
   clearDialogue,
+  cpuCharacter,
   initCharacter,
   showForbiddenMark,
   clearForbiddenMark,

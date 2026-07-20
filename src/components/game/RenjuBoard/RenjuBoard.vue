@@ -569,7 +569,8 @@ onBeforeUnmount(() => {
                 pointerAtEnding: true,
               }"
             />
-            <!-- Mark label (e.g. "A", "B") -->
+            <!-- Mark label (e.g. "A", "B", "ここ！") -->
+            <!-- 複数文字ラベルは幅に収まるようフォントを縮小（1文字時は従来サイズ維持） -->
             <v-text
               v-if="mark.label"
               :config="{
@@ -582,7 +583,11 @@ onBeforeUnmount(() => {
                 width: layout.STONE_RADIUS.value * 2,
                 height: layout.CELL_SIZE.value * 0.7,
                 text: mark.label,
-                fontSize: layout.CELL_SIZE.value * 0.7,
+                fontSize: Math.min(
+                  layout.CELL_SIZE.value * 0.7,
+                  (layout.STONE_RADIUS.value * 2 * 0.92) /
+                    Math.max(1, mark.label.length * 0.6),
+                ),
                 fontFamily: 'sans-serif',
                 fontStyle: '900',
                 fill: BOARD_COLORS.markAccent,

@@ -14,6 +14,7 @@ import { computed, ref, type ComputedRef, type Ref } from "vue";
 
 import type { CutinType } from "@/components/common/CutinOverlay.vue";
 import type { useBoardAnnouncer } from "@/composables/useBoardAnnouncer";
+import type { CharacterType } from "@/types/character";
 import type { BattleResult, CpuDifficulty } from "@/types/cpu";
 import type { Position } from "@/types/game";
 
@@ -54,6 +55,8 @@ export interface UseCpuGameFlowDeps {
   showCoachMessage: (options: CoachMessageOptions) => void;
   /** セリフをクリア（useCpuDialogue） */
   clearDialogue: () => void;
+  /** 対局相手キャラ（coach 解説の口調に使う。useCpuDialogue） */
+  cpuCharacter: Ref<CharacterType>;
   /** 難易度に応じたキャラ初期化（useCpuDialogue） */
   initCharacter: (difficulty: CpuDifficulty) => void;
   /** 禁手マーク表示（useForbiddenMark） */
@@ -106,6 +109,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     showDialogue,
     showCoachMessage,
     clearDialogue,
+    cpuCharacter,
     initCharacter,
     showForbiddenMark,
     clearForbiddenMark,
@@ -132,6 +136,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     showThinking: () => showDialogue("cpuThinking"),
     showCoachMessage,
     clearDialogue,
+    cpuCharacter,
   });
 
   // カットイン種別（勝敗演出）
