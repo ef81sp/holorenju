@@ -57,6 +57,30 @@ export const REVIEW_PROFILE_PRECISE = {
   evalOptionsOverride: undefined as number | undefined,
 };
 
+/**
+ * 指導対局モード（coach）プロファイル（docs/coach-mode/01 §2.1）。
+ *
+ * FAST をベースに、対局中の単発評価としてウォールタイムを抑える調整を加える:
+ * - minimax timeLimit は **FAST と同じ 5,000ms を維持**（しきい値 150/400/2500 は
+ *   FAST で較正済み。短縮は較正前提を崩すため行わない）
+ * - `clearTT: false`: 同一対局の連続局面評価なので TT 持ち越しが効く
+ *   （決定論性の要求は振り返りより弱い）
+ * - `verifyCandidatesBudget`: 小さい固定値。候補検証は allowedLoss の回避可能性
+ *   判定（安全な bestMove の再計算）に必要なので 0 にはせず、時間だけ抑える
+ *
+ * 詰み検出サブパスの上限は VCT リトライ側（COACH_VCT_RETRY_OPTIONS）で対処する。
+ */
+export const COACH_PROFILE = {
+  maxNodes: 2_000_000,
+  timeLimit: 5_000 as number | undefined,
+  absoluteTimeLimit: 10_000 as number | undefined,
+  aspirationWidths: undefined as number[] | undefined,
+  verifyCandidatesBudget: 2_000 as "dynamic" | number,
+  enablePVVerification: false,
+  clearTT: false,
+  evalOptionsOverride: undefined as number | undefined,
+};
+
 /** 振り返り用VCT探索パラメータ（forcedWin表示用、分岐収集あり） */
 export const REVIEW_VCT_OPTIONS_WITH_BRANCHES: VCTSearchOptions = {
   maxDepth: 6,
@@ -66,4 +90,23 @@ export const REVIEW_VCT_OPTIONS_WITH_BRANCHES: VCTSearchOptions = {
     maxDepth: 16,
   },
   collectBranches: true,
+};
+
+/**
+ * 指導対局モード（coach）用の自分の追い詰め（VCT）リトライ探索パラメータ。
+ *
+ * REVIEW_VCT_OPTIONS_WITH_BRANCHES との違い（docs/coach-mode/01 §2.1）:
+ * - `collectBranches: false`: 詰み手順の分岐収集は介入判定には不要。手順表示
+ *   （Phase 3）が必要になった介入確定後に遅延実行する
+ * - `timeLimit` を有限化（Infinity → 5,000ms）: 単発評価のテールを抑える
+ * - `maxNodes` を縮小（500K → 200K）
+ */
+export const COACH_VCT_RETRY_OPTIONS: VCTSearchOptions = {
+  maxDepth: 6,
+  timeLimit: 5_000,
+  maxNodes: 200_000,
+  vcfOptions: {
+    maxDepth: 16,
+  },
+  collectBranches: false,
 };

@@ -212,6 +212,23 @@ export interface ReviewEvalRequest {
   candidatePosition?: Position;
   /** PV事後検証を実行するか */
   preciseAnalysis?: boolean;
+  /**
+   * 指導対局モード（coach）の fullEval を使うか（docs/coach-mode/01 §2.1）。
+   * 詰み検出サブパスの上限化・collectBranches オフ・TT 持ち越しで単発評価の
+   * ウォールタイムを抑える。review のバッチ解析では使わない。
+   */
+  coach?: boolean;
+  /**
+   * warmup リクエスト（docs/coach-mode/01 §2.2）。WASM・thin wasm・ブックの
+   * preload のみ実行し、探索はしない。初回評価にロードコストを乗せないため。
+   */
+  warmup?: boolean;
+  /**
+   * 世代トークン（着手 ID）。応答にそのままエコーされる。coach の単発評価で
+   * stale な応答（打ち直し前の局面への評価結果）を捨てるために使う。
+   * review のバッチ解析では未設定（応答では undefined のまま）。
+   */
+  requestId?: number;
 }
 
 /**
@@ -220,6 +237,18 @@ export interface ReviewEvalRequest {
 interface ReviewWorkerResultBase {
   /** 手のインデックス */
   moveIndex: number;
+  /** リクエストの世代トークンのエコー（coach 単発評価用。review では undefined） */
+  requestId?: number;
+}
+
+/**
+ * warmup 完了通知（docs/coach-mode/01 §2.2）。ReviewWorkerResult 判別共用体には
+ * 含めない（review のバッチ解析ハンドラに影響させないため）。
+ */
+export interface WarmupResult {
+  mode: "warmup";
+  /** リクエストの世代トークンのエコー */
+  requestId?: number;
 }
 
 /**

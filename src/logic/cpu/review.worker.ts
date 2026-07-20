@@ -12,6 +12,7 @@ import type {
   LightEvalResult,
   ReviewEvalRequest,
   VCTCheckResult,
+  WarmupResult,
 } from "@/types/review";
 
 import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
@@ -57,7 +58,24 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     skipStoneThreshold,
     candidatePosition,
     preciseAnalysis,
+    coach,
+    warmup,
+    requestId,
   } = event.data;
+
+  // warmup（docs/coach-mode/01 §2.2）: WASM・thin wasm・ブックを preload するだけ。
+  // 探索はせず、初回評価にロードコストが乗らないようにする。
+  if (warmup) {
+    try {
+      await getWasmModule();
+      await preloadOpeningBook();
+    } catch (error) {
+      console.error("Review Worker warmup error:", error);
+    }
+    const response: WarmupResult = { mode: "warmup", requestId };
+    self.postMessage(response);
+    return;
+  }
 
   try {
     const wasm = await getWasmModule();
@@ -96,6 +114,7 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
       const response: VCTCheckResult = {
         mode: "vctCheck",
         moveIndex,
+        requestId,
         forcedLossType: loss?.type,
         forcedLossSequence: loss?.sequence,
         forcedLossTree: loss?.tree,
@@ -127,6 +146,7 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
       const response: LightEvalResult = {
         mode: "lightEval",
         moveIndex,
+        requestId,
         bestMove: forcedWin?.firstMove ??
           doubleMiseBestMove ?? { row: 7, col: 7 },
         forcedWinType,
@@ -140,6 +160,7 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
       moveHistory,
       moveIndex,
       preciseAnalysis,
+      coach,
       wasmSearchEngine: searchEngine,
     });
 
@@ -160,6 +181,7 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     const { timings: _timings, ...response } = result;
     self.postMessage({
       ...response,
+      requestId,
       isBookMove: isBookMoveAnnotation,
     } as FullEvalResult);
   } catch (error) {
@@ -168,6 +190,7 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     const response: FullEvalResult = {
       mode: "fullEval",
       moveIndex,
+      requestId,
       bestMove: { row: 7, col: 7 },
       bestScore: 0,
       playedScore: 0,

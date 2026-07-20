@@ -40,9 +40,15 @@ export function isOpeningMove(moveIndex: number): boolean {
  * 94.4%が真にblunder級でない）が確認されたため、グリッドサーチ（FP2倍重み付け
  * loss最小化）の結果を丸めて採用。
  */
-const QUALITY_THRESHOLD_GOOD = 150;
-const QUALITY_THRESHOLD_INACCURACY = 400;
-const QUALITY_THRESHOLD_MISTAKE = 2500;
+/**
+ * スコア差の品質境界。
+ *
+ * 指導対局モード（coach）も同一のしきい値で介入判定するため export する
+ * （coach 側に同値の別定数を作らない = SSoT。docs/coach-mode/01 §2.3）。
+ */
+export const QUALITY_THRESHOLD_GOOD = 150;
+export const QUALITY_THRESHOLD_INACCURACY = 400;
+export const QUALITY_THRESHOLD_MISTAKE = 2500;
 
 /**
  * スコア差に基づく品質分類

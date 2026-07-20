@@ -52,6 +52,8 @@ import {
 import { detectForcedWin, type ForcedWinInfo } from "./forcedWinDetection";
 import { verifyCandidatePVs } from "./pvVerification";
 import {
+  COACH_PROFILE,
+  COACH_VCT_RETRY_OPTIONS,
   REVIEW_PROFILE_FAST,
   REVIEW_PROFILE_PRECISE,
   REVIEW_REDUCED_NODES,
@@ -171,6 +173,12 @@ export interface FullEvalParams {
   moveIndex: number;
   /** 精密モードを使用するか */
   preciseAnalysis?: boolean;
+  /**
+   * 指導対局モード（coach）プロファイルを使うか（docs/coach-mode/01 §2.1）。
+   * preciseAnalysis より優先。詰み検出サブパスの上限化・TT 持ち越しで単発評価の
+   * ウォールタイムを抑える。
+   */
+  coach?: boolean;
   /** WASM 探索エンジン */
   wasmSearchEngine: WasmSearchEngine;
 }
@@ -344,6 +352,17 @@ function attachPVFromWasm(
   }
 }
 
+/** 評価プロファイルを選ぶ（coach > precise > fast）。 */
+function selectProfile(
+  coach: boolean | undefined,
+  preciseAnalysis: boolean | undefined,
+): ReviewProfile {
+  if (coach) {
+    return COACH_PROFILE;
+  }
+  return preciseAnalysis ? REVIEW_PROFILE_PRECISE : REVIEW_PROFILE_FAST;
+}
+
 // ─── メイン処理 ───────────────────────────────────────
 
 /**
@@ -355,11 +374,10 @@ function attachPVFromWasm(
 export function executeFullEval(
   params: FullEvalParams,
 ): FullEvalResultWithTimings {
-  const { moveHistory, moveIndex, preciseAnalysis, wasmSearchEngine } = params;
+  const { moveHistory, moveIndex, preciseAnalysis, coach, wasmSearchEngine } =
+    params;
 
-  const profile = preciseAnalysis
-    ? REVIEW_PROFILE_PRECISE
-    : REVIEW_PROFILE_FAST;
+  const profile = selectProfile(coach, preciseAnalysis);
 
   const timings: FullEvalTimings = {
     forcedWinDetection: 0,
@@ -468,7 +486,8 @@ export function executeFullEval(
       wasmSearchEngine,
       board,
       color,
-      REVIEW_VCT_OPTIONS_WITH_BRANCHES,
+      // coach は分岐収集オフ・有限 timeLimit の縮小版でテールを抑える（01 §2.1）。
+      coach ? COACH_VCT_RETRY_OPTIONS : REVIEW_VCT_OPTIONS_WITH_BRANCHES,
     );
     if (vctRetry) {
       forcedWin = vctRetry;
