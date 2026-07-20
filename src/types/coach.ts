@@ -53,11 +53,13 @@ export interface CoachIntervention {
 /**
  * 介入判定の調整可能なパラメータ（01 §2.4）。
  *
- * inaccuracy 帯（150〜400）の介入は初期リリースでは無効（頻発による鬱陶しさ回避）。
- * 定数ではなく context として渡し、後で難易度連動などに調整できる余地を残す。
+ * ボス方針（2026-07-20）: 最善以外は全部指摘してよい → inaccuracy 帯
+ * （150〜400）も既定で介入する。good 域（<150）は探索ノイズと区別できない
+ * ため常に同等扱い。定数ではなく context として渡し、難易度連動などに
+ * 調整できる余地を残す。
  */
 export interface CoachDecisionContext {
-  /** inaccuracy 帯でも betterMove として介入するか（既定 false） */
+  /** inaccuracy 帯でも betterMove として介入するか（既定 true） */
   interveneOnInaccuracy?: boolean;
 }
 

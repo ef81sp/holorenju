@@ -96,13 +96,15 @@ export function decideIntervention(
     };
   }
 
-  // ── 4. betterMove（通常）: quality が mistake 以上 ──
+  // ── 4. betterMove（通常）: quality が inaccuracy 以上 ──
   // しきい値の再実装をせず reviewLogic の品質分類（SSoT）に従う。
-  // inaccuracy 帯は既定で介入しない（context で切り替え可能）。
+  // ボス方針（2026-07-20）: 最善以外は全部指摘してよい。ただし good 域
+  // （scoreDiff < 150）は探索ノイズと区別できず「本当に良い」と保証できない
+  // ため同等扱いとし介入しない。inaccuracy 帯の介入は context で無効化可能。
   const interveneAsBetter =
     move.quality === "mistake" ||
     move.quality === "blunder" ||
-    (context.interveneOnInaccuracy && move.quality === "inaccuracy");
+    ((context.interveneOnInaccuracy ?? true) && move.quality === "inaccuracy");
   if (interveneAsBetter) {
     return { ...base, category: "betterMove" };
   }

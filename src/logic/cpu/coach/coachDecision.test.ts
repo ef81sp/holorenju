@@ -120,7 +120,7 @@ describe("decideIntervention", () => {
     expect(result?.scoreDiff).toBe(700);
   });
 
-  test("scoreDiff 400 未満（inaccuracy）→ 既定では null", () => {
+  test("inaccuracy → 既定で介入（betterMove。最善以外は全部指摘の方針）", () => {
     const move = makeMove({
       position: { row: 3, col: 3 },
       bestMove: { row: 7, col: 7 },
@@ -129,10 +129,11 @@ describe("decideIntervention", () => {
       scoreDiff: 200,
       quality: "inaccuracy",
     });
-    expect(decideIntervention(move)).toBeNull();
+    const result = decideIntervention(move);
+    expect(result?.category).toBe("betterMove");
   });
 
-  test("inaccuracy でも interveneOnInaccuracy で介入 → betterMove", () => {
+  test("inaccuracy は interveneOnInaccuracy: false で介入を抑止できる", () => {
     const move = makeMove({
       position: { row: 3, col: 3 },
       bestMove: { row: 7, col: 7 },
@@ -141,8 +142,21 @@ describe("decideIntervention", () => {
       scoreDiff: 200,
       quality: "inaccuracy",
     });
-    const result = decideIntervention(move, { interveneOnInaccuracy: true });
-    expect(result?.category).toBe("betterMove");
+    expect(
+      decideIntervention(move, { interveneOnInaccuracy: false }),
+    ).toBeNull();
+  });
+
+  test("good 域（scoreDiff < 150）はノイズ扱いで介入しない", () => {
+    const move = makeMove({
+      position: { row: 3, col: 3 },
+      bestMove: { row: 7, col: 7 },
+      bestScore: 200,
+      playedScore: 100,
+      scoreDiff: 100,
+      quality: "good",
+    });
+    expect(decideIntervention(move)).toBeNull();
   });
 
   test("実手 = 補正後 bestMove → null", () => {
