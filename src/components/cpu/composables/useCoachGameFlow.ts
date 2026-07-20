@@ -9,7 +9,7 @@
  *
  * - 世代トークン（activeGeneration + useCpuPlayer.generation）で undo 後に遅延して
  *   届いた応手・評価結果を破棄する
- * - デッドライン（CPU 応手準備完了 +500ms）超過・評価エラーは介入なしで続行する
+ * - デッドライン（CPU 応手準備完了 +DEFAULT_DEADLINE_MS）超過・評価エラーは介入なしで続行する
  * - 珠型/ブック内・提示手と同じ手の打ち直しは評価をスキップする
  */
 
@@ -57,7 +57,10 @@ const CATEGORY_LABEL: Record<CoachInterventionCategory, string> = {
 const COACH_MARK_DIALOGUE_INDEX = -3;
 
 /** デッドライン（CPU 応手準備完了からの猶予、ミリ秒） */
-const DEFAULT_DEADLINE_MS = 500;
+// 実測: 序盤の fullEval は ~3 秒（easy CPU の応手準備は ~2 秒）。500ms では
+// 評価がほぼ常にデッドライン負けして介入が出ないため、指導を選んだプレイヤーは
+// 多少の待ちを許容するとみなして CPU 応手準備完了から 3 秒待つ。
+const DEFAULT_DEADLINE_MS = 3000;
 
 export interface UseCoachGameFlowDeps {
   /** CPU 着手リクエスト（useCpuPlayer） */
@@ -255,9 +258,21 @@ export function useCoachGameFlow(
     const { playerFirst } = cpuGameStore;
 
     // 評価（介入判定は評価完了で即分岐）。
+    const evalStartedAt = performance.now();
     evaluateMove(moveHistory, playerFirst)
       .then((evaluated) => {
         const intervention = evaluated ? decideIntervention(evaluated) : null;
+        if (import.meta.env.DEV) {
+          console.warn(
+            `[coach] eval done in ${Math.round(performance.now() - evalStartedAt)}ms`,
+            {
+              quality: evaluated?.quality,
+              scoreDiff: evaluated?.scoreDiff,
+              category: intervention?.category,
+              phase: state.phase,
+            },
+          );
+        }
         dispatch(generation, onEvalResult(state, intervention));
       })
       .catch(() => {
@@ -288,6 +303,11 @@ export function useCoachGameFlow(
   function startDeadline(generation: number): void {
     clearDeadline();
     deadlineTimer = setTimeout(() => {
+      if (import.meta.env.DEV && state.phase === "evaluating") {
+        console.warn(
+          "[coach] deadline exceeded, releasing without intervention",
+        );
+      }
       dispatch(generation, onDeadline(state));
     }, deadlineMs);
   }
