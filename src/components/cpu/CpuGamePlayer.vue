@@ -24,28 +24,21 @@ import CpuDebugInfo from "./CpuDebugInfo.vue";
 import { useCpuPlayer } from "./composables/useCpuPlayer";
 import { useCpuDialogue } from "./composables/useCpuDialogue";
 import { useForbiddenMark } from "./composables/useForbiddenMark";
+import { useCpuGameFlow } from "./composables/useCpuGameFlow";
 import { useBoardAnnouncer } from "@/composables/useBoardAnnouncer";
 import { useCutinDisplay } from "@/composables/useCutinDisplay";
 import { useKeyboardNavigation } from "@/composables/useKeyboardNavigation";
 import { useAppStore } from "@/stores/appStore";
 import { useCpuGameStore } from "@/stores/cpuGameStore";
-import { useCpuRecordStore } from "@/stores/cpuRecordStore";
 import { useBoardStore, type Mark } from "@/stores/boardStore";
 import { useDialogStore } from "@/stores/dialogStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
-import { useAudioStore } from "@/stores/audioStore";
-import { isForbiddenForBlack } from "@/logic/cpu/wasm/forbiddenAdapter";
-import { formatMove } from "@/logic/gameRecordParser";
-import type { BattleResult } from "@/types/cpu";
-import type { Position } from "@/types/game";
 
 const appStore = useAppStore();
 const cpuGameStore = useCpuGameStore();
-const cpuRecordStore = useCpuRecordStore();
 const boardStore = useBoardStore();
 const dialogStore = useDialogStore();
 const preferencesStore = usePreferencesStore();
-const audioStore = useAudioStore();
 
 // CPU Player (Web Worker経由)
 const { isThinking, lastResponse, requestMove } = useCpuPlayer();
@@ -81,7 +74,6 @@ const layoutRef = ref<InstanceType<typeof GamePlayerLayout> | null>(null);
 
 // カットイン
 const cutinRef = ref<InstanceType<typeof CutinOverlay> | null>(null);
-const cutinType = ref<"win" | "draw" | "lose">("win");
 const { isCutinVisible, showCutin, hideCutin } = useCutinDisplay(cutinRef);
 
 // 戻る確認ダイアログ
@@ -90,19 +82,34 @@ const confirmDialogRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 // プレイヤーの石色
 const playerColor = computed(() => cpuGameStore.playerColor);
 
-// 盤面無効化
-const isBoardDisabled = computed(
-  () =>
-    cpuGameStore.isGameOver ||
-    !cpuGameStore.isPlayerTurn ||
-    isThinking.value ||
-    isCutinVisible.value,
-);
-
-// キーボード操作（WASD + Space/Enter で石配置）
-
+// 盤面読み上げ（初期化順の都合で keyboardNav の後に生成する。
+// 対局フロー composable へは getter 経由で遅延注入する）
 let boardAnnouncer: ReturnType<typeof useBoardAnnouncer> | undefined =
   undefined;
+
+// 対局進行ロジック（着手・CPU応手・終局・待った・リマッチ）
+const {
+  isBoardDisabled,
+  cutinType,
+  startGame,
+  handlePlaceStone,
+  handleUndo,
+  handleRematch,
+  handleOpenReview,
+} = useCpuGameFlow({
+  requestMove,
+  isThinking,
+  showDialogue,
+  initCharacter,
+  showForbiddenMark,
+  clearForbiddenMark,
+  showCutin,
+  hideCutin,
+  isCutinVisible,
+  getBoardAnnouncer: () => boardAnnouncer,
+});
+
+// キーボード操作（WASD + Space/Enter で石配置）
 const keyboardNav = useKeyboardNavigation(
   () => handlePlaceStone({ ...keyboardNav.cursorPosition.value }),
   undefined,
@@ -128,37 +135,9 @@ function handleEscapeKey(event: KeyboardEvent): void {
   }
 }
 
-// 珠型オプションの構築
-function buildOpeningOption():
-  | { jushu: string; fixedDirection: boolean }
-  | undefined {
-  return appStore.cpuJushu
-    ? {
-        jushu: appStore.cpuJushu,
-        fixedDirection: appStore.cpuFixedDirection ?? true,
-      }
-    : undefined;
-}
-
 // ゲーム開始
 onMounted(async () => {
-  if (appStore.cpuDifficulty && appStore.cpuPlayerFirst !== null) {
-    const opening = buildOpeningOption();
-    cpuGameStore.startGame(
-      appStore.cpuDifficulty,
-      appStore.cpuPlayerFirst,
-      opening,
-    );
-
-    // キャラクター初期化とゲーム開始セリフ
-    initCharacter(appStore.cpuDifficulty);
-    showDialogue("gameStart");
-
-    // CPUのターンなら打つ（珠型固定で3手目以降も含む）
-    if (!cpuGameStore.isPlayerTurn) {
-      cpuMove();
-    }
-  }
+  startGame();
 
   await nextTick();
   const boardElement = layoutRef.value?.boardFrameRef;
@@ -183,162 +162,6 @@ onUnmounted(() => {
   // セリフをクリア
   dialogStore.reset();
 });
-
-// プレイヤーの着手処理
-function handlePlaceStone(position: Position): void {
-  if (isBoardDisabled.value) {
-    return;
-  }
-
-  // 黒番の場合は禁手チェック（Zig 単一ソースの thin wasm 経由。#37 P1）
-  if (cpuGameStore.currentTurn === "black") {
-    if (isForbiddenForBlack(boardStore.board, position.row, position.col)) {
-      // 禁手位置にcrossマークを表示
-      showForbiddenMark(position);
-      return;
-    }
-  }
-
-  // 禁手マークをクリア
-  clearForbiddenMark();
-
-  // 石を配置
-  cpuGameStore.addMove(position, cpuGameStore.currentTurn);
-  audioStore.playSfx("stone-place");
-  boardAnnouncer?.announcePlayerMove(position);
-
-  // 勝敗判定
-  if (cpuGameStore.isGameOver) {
-    handleGameEnd();
-    return;
-  }
-
-  // CPUの手番
-  cpuMove();
-}
-
-// CPUの着手処理（Web Worker経由）
-async function cpuMove(): Promise<void> {
-  if (cpuGameStore.isGameOver) {
-    return;
-  }
-
-  // 思考中セリフを表示
-  showDialogue("cpuThinking");
-
-  // 少し待ってからUI更新（思考開始を見せる）
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 100);
-  });
-
-  // Worker経由でAIに着手をリクエスト
-  const response = await requestMove(
-    boardStore.board,
-    cpuGameStore.currentTurn,
-    cpuGameStore.difficulty,
-    preferencesStore.fastCpuMove,
-  );
-
-  // 石を配置
-  cpuGameStore.addMove(response.position, cpuGameStore.currentTurn);
-  audioStore.playSfx("stone-place");
-  boardAnnouncer?.announceCpuMove(response.position);
-
-  // 勝敗判定
-  if (cpuGameStore.isGameOver) {
-    handleGameEnd();
-  } else {
-    // CPUが着手した後、プレイヤーの番
-    showDialogue("cpuAdvantage");
-  }
-}
-
-// ゲーム終了処理
-function handleGameEnd(): void {
-  const { winner } = cpuGameStore;
-  let result: BattleResult = "draw";
-
-  if (winner === null) {
-    result = "draw";
-    cutinType.value = "draw";
-  } else if (winner === cpuGameStore.playerColor) {
-    result = "win";
-    cutinType.value = "win";
-    showDialogue("playerWin");
-    audioStore.playSfx("clear");
-  } else {
-    result = "lose";
-    cutinType.value = "lose";
-    showDialogue("cpuWin");
-    audioStore.playSfx("incorrect");
-  }
-
-  // 棋譜を文字列化
-  const moveHistoryStr = cpuGameStore.moveHistory
-    .map((pos) => formatMove(pos))
-    .join(" ");
-
-  // 記録を保存
-  cpuRecordStore.addRecord(
-    cpuGameStore.difficulty,
-    cpuGameStore.playerFirst,
-    result,
-    cpuGameStore.moveCount,
-    moveHistoryStr,
-    appStore.cpuJushu ?? undefined,
-  );
-
-  // 勝敗結果を読み上げ
-  boardAnnouncer?.announceGameResult(result);
-
-  // カットイン表示（自動消滅タイマー付き）
-  showCutin(cutinType.value);
-}
-
-// 待った機能（2手戻す）
-function handleUndo(): void {
-  if (!cpuGameStore.canUndo || isThinking.value) {
-    return;
-  }
-  hideCutin();
-  cpuGameStore.undoMoves(2);
-  clearForbiddenMark();
-
-  if (!cpuGameStore.isPlayerTurn) {
-    cpuMove();
-  }
-}
-
-// もう一度
-function handleRematch(): void {
-  if (appStore.cpuDifficulty && appStore.cpuPlayerFirst !== null) {
-    const opening = buildOpeningOption();
-    cpuGameStore.startGame(
-      appStore.cpuDifficulty,
-      appStore.cpuPlayerFirst,
-      opening,
-    );
-    clearForbiddenMark();
-    hideCutin();
-
-    // キャラクター初期化とゲーム開始セリフ
-    initCharacter(appStore.cpuDifficulty);
-    showDialogue("gameStart");
-
-    // CPUのターンなら打つ
-    if (!cpuGameStore.isPlayerTurn) {
-      cpuMove();
-    }
-  }
-}
-
-// 振り返りを開く
-function handleOpenReview(): void {
-  const [latestRecord] = cpuRecordStore.records;
-  if (latestRecord?.moveHistory) {
-    appStore.openCpuReview(latestRecord.id);
-  }
-}
 
 // 戻る確認ダイアログを表示
 function showBackConfirmDialog(): void {
