@@ -224,6 +224,15 @@ export interface ReviewEvalRequest {
    */
   warmup?: boolean;
   /**
+   * 空点プロスペクト内訳サマリのみ取得する（docs/coach-mode/04 §3.1）。探索なし。
+   * 盤面は vctCheckOnly と同じ規約で構築する（moves[0..moveIndex] に
+   * candidatePosition があればそれを、なければ moves[moveIndex] を置いた局面）。
+   * 視点は moveIndex の手番色、stm は「相手手番」（着手直後は相手番のため）。
+   */
+  prospectSummaryOnly?: boolean;
+  /** prospectSummaryOnly の取得上限点数（未指定時は worker 既定）。 */
+  prospectMaxPoints?: number;
+  /**
    * 世代トークン（着手 ID）。応答にそのままエコーされる。coach の単発評価で
    * stale な応答（打ち直し前の局面への評価結果）を捨てるために使う。
    * review のバッチ解析では未設定（応答では undefined のまま）。
@@ -249,6 +258,52 @@ export interface WarmupResult {
   mode: "warmup";
   /** リクエストの世代トークンのエコー */
   requestId?: number;
+}
+
+/**
+ * 空点プロスペクト内訳サマリの1点（指導対局モード=coach 用。docs/coach-mode/04 §3.1）。
+ *
+ * カテゴリ名は Zig の正準名テーブル（getProspectCategoryName）由来の文字列
+ * （例 "FOUR_THREE"）。TS 側に名前の重複定義を作らない（SSoT は prospect.zig）。
+ */
+export interface ProspectSummaryPoint {
+  position: Position;
+  /** perspective 色の空点カテゴリ正準名 */
+  selfCategory: string;
+  /** 相手色の空点カテゴリ正準名 */
+  opponentCategory: string;
+  /** この空点の perspective 視点スコア寄与 */
+  score: number;
+}
+
+/**
+ * 1局面の空点プロスペクト内訳サマリ。
+ */
+export interface ProspectSummary {
+  /** 視点（この色の立場でカテゴリ・スコアを算出した） */
+  perspective: "black" | "white";
+  /** |スコア寄与| 降順の上位空点 */
+  points: ProspectSummaryPoint[];
+}
+
+/**
+ * 最善手後・実手後の2局面分サマリ（betterMove 解説の差分入力。Phase 3/4 が使う）。
+ */
+export interface ProspectDiff {
+  /** 最善手を打った後の盤面のサマリ */
+  best: ProspectSummary;
+  /** 実手を打った後の盤面のサマリ */
+  played: ProspectSummary;
+}
+
+/**
+ * prospectSummaryOnly リクエストの Worker 応答（docs/coach-mode/04 §3.1）。
+ * ReviewWorkerResult 判別共用体には含めない（review ハンドラに影響させない）。
+ */
+export interface ProspectSummaryResult extends ReviewWorkerResultBase {
+  mode: "prospectSummary";
+  perspective: "black" | "white";
+  points: ProspectSummaryPoint[];
 }
 
 /**

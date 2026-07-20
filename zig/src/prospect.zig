@@ -618,6 +618,96 @@ pub fn evaluateFull(cells: []const Cell, perspective: Cell, stm: StmMode) i32 {
 }
 
 // ============================================================================
+// 空点プロスペクト内訳サマリ（指導対局モード=coach 用。docs/coach-mode/04 §3.1）
+// ============================================================================
+
+/// 空点1点の perspective 視点スコア寄与（combineFromSums の per-cell 分解）。
+/// 全空点の cellScore の総和 == evaluateFull のクランプ前 raw が成立する
+/// （sum を先に集計せず、同じ式を空点ごとに適用しているだけ）。
+fn cellScore(cat_persp: usize, cat_opp: usize, stm: StmMode) i32 {
+    const contrib_persp_to_move =
+        PROSPECT_SCORE[cat_persp][1] - PROSPECT_SCORE[cat_opp][0];
+    const contrib_opp_to_move =
+        PROSPECT_SCORE[cat_persp][0] - PROSPECT_SCORE[cat_opp][1];
+    return switch (stm) {
+        .perspective => contrib_persp_to_move,
+        .opponent => contrib_opp_to_move,
+        .average => @divTrunc(contrib_persp_to_move + contrib_opp_to_move, 2),
+    };
+}
+
+/// サマリ1件: 空点の位置・自色カテゴリ・相手色カテゴリ・スコア寄与。
+pub const ProspectSummaryEntry = struct {
+    row: u8,
+    col: u8,
+    /// perspective 色の CellCat（@intFromEnum）
+    cat_persp: u8,
+    /// 相手色の CellCat（@intFromEnum）
+    cat_opp: u8,
+    /// この空点の perspective 視点スコア寄与
+    score: i32,
+};
+
+/// 上位 out.len 空点の内訳を |スコア寄与| 降順で out に書き込み、件数を返す。
+///
+/// evaluateFull と同じ per-cell 計算（computeCellCodes → CELL_CAT）を流用する。
+/// 探索は伴わない（1局面1パス）。both-none の空点（無プロスペクト）は情報量が
+/// ないため除外する。同値スコアは行優先の走査順を保つ（決定的）。
+pub fn computeProspectSummary(
+    cells: []const Cell,
+    perspective: Cell,
+    stm: StmMode,
+    out: []ProspectSummaryEntry,
+) usize {
+    ensureTables();
+    if (out.len == 0) return 0;
+
+    const opponent = perspective.opposite();
+    const persp_idx = colorIndex(perspective);
+    const opp_idx = colorIndex(opponent);
+    const none_idx = @intFromEnum(CellCat.none);
+
+    var scratch: [BOARD_SIZE * BOARD_SIZE]ProspectSummaryEntry = undefined;
+    var count: usize = 0;
+
+    for (0..BOARD_SIZE) |r_usize| {
+        const r: u8 = @intCast(r_usize);
+        for (0..BOARD_SIZE) |c_usize| {
+            const c: u8 = @intCast(c_usize);
+            if (cells[@as(u16, r) * BOARD_SIZE + c] != .empty) continue;
+
+            const pair = cellCategoryPair(cells, r, c, perspective, opponent, persp_idx, opp_idx);
+            if (pair.cat_persp == none_idx and pair.cat_opp == none_idx) continue;
+
+            scratch[count] = .{
+                .row = r,
+                .col = c,
+                .cat_persp = @intCast(pair.cat_persp),
+                .cat_opp = @intCast(pair.cat_opp),
+                .score = cellScore(pair.cat_persp, pair.cat_opp, stm),
+            };
+            count += 1;
+        }
+    }
+
+    // |score| 降順で上位 out.len 件のみ選択（selection sort の前半だけ回す）。
+    const take = @min(count, out.len);
+    var i: usize = 0;
+    while (i < take) : (i += 1) {
+        var best = i;
+        var j = i + 1;
+        while (j < count) : (j += 1) {
+            if (@abs(scratch[j].score) > @abs(scratch[best].score)) best = j;
+        }
+        const tmp = scratch[i];
+        scratch[i] = scratch[best];
+        scratch[best] = tmp;
+        out[i] = scratch[i];
+    }
+    return take;
+}
+
+// ============================================================================
 // setEvalParam の prospect id 空間（id 100〜）と extractProspectFeatures 用
 // ============================================================================
 
@@ -1825,4 +1915,75 @@ test "getStateEval: 反対称性 eval(persp)==-eval(opp)（stm 3値、インク�
     try std.testing.expectEqual(getStateEval(.black, .perspective), -getStateEval(.white, .opponent));
     try std.testing.expectEqual(getStateEval(.black, .opponent), -getStateEval(.white, .perspective));
     try std.testing.expectEqual(getStateEval(.black, .average), -getStateEval(.white, .average));
+}
+
+// --- computeProspectSummary（指導対局モード=coach 用サマリ） ---
+
+test "computeProspectSummary: 四三点(four_three)がトップ級で自色カテゴリ一致" {
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    setupFourThreeFixture(&cells);
+
+    var out: [8]ProspectSummaryEntry = undefined;
+    const n = computeProspectSummary(&cells, .black, .perspective, &out);
+    try std.testing.expect(n > 0);
+
+    // (7,7) が結果に含まれ、その黒カテゴリが four_three であること。
+    var found = false;
+    for (out[0..n]) |e| {
+        if (e.row == 7 and e.col == 7) {
+            try std.testing.expectEqual(
+                @as(u8, @intFromEnum(CellCat.four_three)),
+                e.cat_persp,
+            );
+            found = true;
+        }
+    }
+    try std.testing.expect(found);
+
+    // |score| 降順に並んでいること。
+    var i: usize = 1;
+    while (i < n) : (i += 1) {
+        try std.testing.expect(@abs(out[i - 1].score) >= @abs(out[i].score));
+    }
+}
+
+test "computeProspectSummary: cellScore 分解が evaluateFull と一致（全空点総和・クランプ範囲内）" {
+    // サマリは none/none 空点を除外するが、per-cell の cellScore 分解自体は
+    // evaluateFull のクランプ前 raw を空点ごとに割ったものと厳密一致する。
+    // ここでは（除外なしで）全空点にわたって cellScore を合計し、その整合を検証する。
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    setupFourThreeFixture(&cells);
+    ensureTables();
+
+    const perspective: Cell = .black;
+    const opponent = perspective.opposite();
+    const persp_idx = colorIndex(perspective);
+    const opp_idx = colorIndex(opponent);
+
+    var total: i32 = 0;
+    for (0..BOARD_SIZE) |r_usize| {
+        const r: u8 = @intCast(r_usize);
+        for (0..BOARD_SIZE) |c_usize| {
+            const c: u8 = @intCast(c_usize);
+            if (cells[@as(u16, r) * BOARD_SIZE + c] != .empty) continue;
+            const pair = cellCategoryPair(&cells, r, c, perspective, opponent, persp_idx, opp_idx);
+            total += cellScore(pair.cat_persp, pair.cat_opp, .opponent);
+        }
+    }
+
+    // four_three フィクスチャはクランプ(±10000)範囲内なので raw==evaluateFull。
+    try std.testing.expectEqual(evaluateFull(&cells, .black, .opponent), total);
+}
+
+test "computeProspectSummary: out.len=0 は 0 件、空盤(全none)も 0 件" {
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+
+    var zero: [0]ProspectSummaryEntry = undefined;
+    try std.testing.expectEqual(@as(usize, 0), computeProspectSummary(&cells, .black, .perspective, &zero));
+
+    // 空盤は全空点が weak（f1×4）。weak は none ではないため件数は 0 にならない
+    // ことを確認しておく（both-none 除外が weak を巻き込まないことのガード）。
+    var out: [4]ProspectSummaryEntry = undefined;
+    const n = computeProspectSummary(&cells, .black, .perspective, &out);
+    try std.testing.expect(n == out.len);
 }

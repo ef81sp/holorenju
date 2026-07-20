@@ -10,6 +10,7 @@
 import type {
   FullEvalResult,
   LightEvalResult,
+  ProspectSummaryResult,
   ReviewEvalRequest,
   VCTCheckResult,
   WarmupResult,
@@ -37,6 +38,9 @@ import { detectOpponentThreats, preloadThreatWasm } from "./wasm/threatAdapter";
 /** WASM モジュール（初回ロード後にキャッシュ） */
 let cachedWasm: WasmModuleContext | null = null;
 
+/** prospectSummaryOnly の既定取得点数（docs/coach-mode/04 §3.1）。 */
+const DEFAULT_PROSPECT_MAX_POINTS = 16;
+
 async function getWasmModule(): Promise<WasmModuleContext> {
   if (cachedWasm) {
     return cachedWasm;
@@ -61,6 +65,8 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     coach,
     warmup,
     requestId,
+    prospectSummaryOnly,
+    prospectMaxPoints,
   } = event.data;
 
   // warmup（docs/coach-mode/01 §2.2）: WASM・thin wasm・ブックを preload するだけ。
@@ -81,6 +87,38 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     const wasm = await getWasmModule();
     const searchEngine = new WasmSearchEngine(wasm);
     const moves = moveHistory.trim().split(/\s+/);
+
+    // Phase 4: 空点プロスペクト内訳サマリのみ取得（docs/coach-mode/04 §3.1）。探索なし。
+    if (prospectSummaryOnly) {
+      // candidatePosition 指定時は実手の代わりにその手を置いた盤面（= 最善手後の局面）。
+      const boardRecord = candidatePosition
+        ? moves.slice(0, moveIndex).join(" ")
+        : moves.slice(0, moveIndex + 1).join(" ");
+      const { board: boardAfter } = createBoardFromRecord(boardRecord);
+      const color = moveIndex % 2 === 0 ? "black" : "white";
+      if (candidatePosition) {
+        const row = boardAfter[candidatePosition.row];
+        if (row) {
+          row[candidatePosition.col] = color;
+        }
+      }
+      // 着手直後は相手手番のため stm=opponent。視点は着手した色。
+      const points = searchEngine.getProspectSummary(
+        boardAfter,
+        color,
+        "opponent",
+        prospectMaxPoints ?? DEFAULT_PROSPECT_MAX_POINTS,
+      );
+      const response: ProspectSummaryResult = {
+        mode: "prospectSummary",
+        moveIndex,
+        requestId,
+        perspective: color,
+        points,
+      };
+      self.postMessage(response);
+      return;
+    }
 
     // Phase 2/3: VCTチェックのみ実行
     if (vctCheckOnly) {

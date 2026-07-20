@@ -6,6 +6,7 @@
  */
 
 import type { BoardState, Position } from "@/types/game";
+import type { ProspectSummaryPoint } from "@/types/review";
 
 import { DIFFICULTY_PARAMS, type CpuDifficulty } from "@/types/cpu";
 
@@ -19,6 +20,18 @@ import {
   type WireDefense,
   type WireNode,
 } from "./forcedWinTreeWire";
+
+/** prospect サマリの手番モード → Zig の stm コード（getProspectSummary 引数）。 */
+const PROSPECT_STM_CODE = {
+  perspective: 0,
+  opponent: 1,
+  average: 2,
+} as const;
+
+/** prospect サマリ1件のバイト長（row, col, catPersp, catOpp, score の 5×i32 LE）。 */
+const PROSPECT_SUMMARY_ENTRY_BYTES = 20;
+
+export type ProspectStmMode = keyof typeof PROSPECT_STM_CODE;
 
 /* eslint-disable no-bitwise -- WASM オプションビットフィールドエンコード */
 
@@ -102,6 +115,9 @@ export interface WasmSearchResultWithCandidates extends WasmSearchResult {
 
 export class WasmSearchEngine {
   private readonly wasm: WasmModuleContext;
+
+  /** CellCat インデックス → 正準名のキャッシュ（初回取得時に構築）。 */
+  private categoryNames: string[] | null = null;
 
   constructor(wasm: WasmModuleContext) {
     this.wasm = wasm;
@@ -563,5 +579,67 @@ export class WasmSearchEngine {
     }
 
     return { position: { row, col }, score, completedDepth, candidates };
+  }
+
+  /**
+   * 空点プロスペクト内訳サマリを取得する（指導対局モード=coach 用。docs/coach-mode/04 §3.1）。
+   *
+   * 盤面を WASM に流し込み、|スコア寄与| 降順の上位 maxPoints 空点の
+   * (位置, 自色カテゴリ名, 相手色カテゴリ名, スコア寄与) を返す。探索は伴わない。
+   */
+  getProspectSummary(
+    board: BoardState,
+    perspective: "black" | "white",
+    stm: ProspectStmMode,
+    maxPoints: number,
+  ): ProspectSummaryPoint[] {
+    boardStateToWasm(this.wasm, board);
+    const count = this.wasm.getProspectSummary(
+      colorToWasm(perspective),
+      PROSPECT_STM_CODE[stm],
+      maxPoints,
+    );
+
+    const ptr = this.wasm.getProspectSummaryBuffer();
+    const view = new DataView(this.wasm.memory.buffer);
+    const points: ProspectSummaryPoint[] = [];
+    for (let i = 0; i < count; i++) {
+      const base = ptr + i * PROSPECT_SUMMARY_ENTRY_BYTES;
+      points.push({
+        position: {
+          row: view.getInt32(base, true),
+          col: view.getInt32(base + 4, true),
+        },
+        selfCategory: this.prospectCategoryName(view.getInt32(base + 8, true)),
+        opponentCategory: this.prospectCategoryName(
+          view.getInt32(base + 12, true),
+        ),
+        score: view.getInt32(base + 16, true),
+      });
+    }
+    return points;
+  }
+
+  /** CellCat インデックス → 正準名。初回に全カテゴリ名をキャッシュする（SSoT: prospect.zig）。 */
+  private prospectCategoryName(cat: number): string {
+    if (!this.categoryNames) {
+      const count = this.wasm.getProspectCategoryCount();
+      const names: string[] = [];
+      for (let i = 0; i < count; i++) {
+        names.push(this.readCString(this.wasm.getProspectCategoryName(i)));
+      }
+      this.categoryNames = names;
+    }
+    return this.categoryNames[cat] ?? "";
+  }
+
+  /** WASM メモリの null 終端 UTF-8 文字列を読む。 */
+  private readCString(ptr: number): string {
+    const bytes = new Uint8Array(this.wasm.memory.buffer);
+    let end = ptr;
+    while (bytes[end] !== 0) {
+      end++;
+    }
+    return new TextDecoder().decode(bytes.subarray(ptr, end));
   }
 }

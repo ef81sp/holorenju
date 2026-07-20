@@ -17,7 +17,14 @@
 
 import { onUnmounted } from "vue";
 
-import type { EvaluatedMove, ReviewEvalRequest } from "@/types/review";
+import type { Position } from "@/types/game";
+import type {
+  EvaluatedMove,
+  ProspectDiff,
+  ProspectSummary,
+  ProspectSummaryResult,
+  ReviewEvalRequest,
+} from "@/types/review";
 
 import ReviewWorker from "@/logic/cpu/review.worker?worker";
 import { buildEvaluatedMove } from "@/logic/reviewLogic";
@@ -53,6 +60,29 @@ export function buildWarmupRequest(): ReviewEvalRequest {
 }
 
 /**
+ * prospect 内訳サマリのリクエストを構築する（テスト可能な純関数）。
+ *
+ * candidatePosition を渡すと moveIndex の実手の代わりにその手を置いた局面
+ * （= 最善手後の盤面）のサマリを取る。省略時は moveIndex の実手を置いた局面。
+ */
+export function buildProspectRequest(
+  moveHistory: string,
+  moveIndex: number,
+  playerFirst: boolean,
+  requestId: number,
+  candidatePosition?: Position,
+): ReviewEvalRequest {
+  return {
+    moveHistory,
+    moveIndex,
+    playerFirst,
+    prospectSummaryOnly: true,
+    requestId,
+    candidatePosition,
+  };
+}
+
+/**
  * 応答が stale（現世代と一致しない）かどうか（テスト可能な純関数）。
  *
  * requestId が undefined（coach 以外の応答）も stale 扱いにする。
@@ -78,6 +108,16 @@ export interface UseCoachEvaluatorReturn {
     moveHistory: string,
     playerFirst: boolean,
   ) => Promise<EvaluatedMove | null>;
+  /**
+   * betterMove 解説用（Phase 3/4）。最善手を打った後の盤面と実手を打った後の
+   * 盤面それぞれの空点プロスペクト内訳サマリを取得して返す（解説生成はしない）。
+   * cancel/worker 破棄で応答が得られない場合は null を解決する。
+   */
+  fetchProspectDiff: (
+    moveHistory: string,
+    playerFirst: boolean,
+    bestMove: Position,
+  ) => Promise<ProspectDiff | null>;
   /** 進行中の評価を破棄する（terminate + 再生成 + warmup）。 */
   cancel: () => void;
 }
@@ -94,6 +134,11 @@ export function useCoachEvaluator(): UseCoachEvaluatorReturn {
     moveHistory: string;
     playerFirst: boolean;
   } | null = null;
+  // prospect サマリ応答を requestId で相関する（fetchProspectDiff は2件並走する）。
+  const prospectPending = new Map<
+    number,
+    (summary: ProspectSummary | null) => void
+  >();
 
   function handleMessage(data: unknown): void {
     if (!data || typeof data !== "object" || !("mode" in data)) {
@@ -102,6 +147,23 @@ export function useCoachEvaluator(): UseCoachEvaluatorReturn {
     const message = data as { mode: string; requestId?: number };
     // warmup 応答は評価結果ではないため無視する。
     if (message.mode === "warmup") {
+      return;
+    }
+    // prospect サマリ応答は requestId で相関して解決する。
+    if (message.mode === "prospectSummary") {
+      const { requestId } = message;
+      if (requestId === undefined) {
+        return;
+      }
+      const resolve = prospectPending.get(requestId);
+      if (resolve) {
+        prospectPending.delete(requestId);
+        const result = message as ProspectSummaryResult;
+        resolve({
+          perspective: result.perspective,
+          points: result.points,
+        });
+      }
       return;
     }
     if (!pending || isStaleResponse(message.requestId, pending.id)) {
@@ -158,6 +220,54 @@ export function useCoachEvaluator(): UseCoachEvaluatorReturn {
     });
   }
 
+  /** 1局面分の prospect サマリを取得する。worker 破棄時は null。 */
+  function requestProspectSummary(
+    moveHistory: string,
+    moveIndex: number,
+    playerFirst: boolean,
+    candidatePosition?: Position,
+  ): Promise<ProspectSummary | null> {
+    const id = ++generation;
+    const w = ensureWorker();
+    return new Promise<ProspectSummary | null>((resolve) => {
+      prospectPending.set(id, resolve);
+      w.postMessage(
+        buildProspectRequest(
+          moveHistory,
+          moveIndex,
+          playerFirst,
+          id,
+          candidatePosition,
+        ),
+      );
+    });
+  }
+
+  async function fetchProspectDiff(
+    moveHistory: string,
+    playerFirst: boolean,
+    bestMove: Position,
+  ): Promise<ProspectDiff | null> {
+    const moveIndex = lastMoveIndex(moveHistory);
+    // 最善手後（candidatePosition=bestMove）と実手後（candidatePosition 省略）の2局面。
+    const [best, played] = await Promise.all([
+      requestProspectSummary(moveHistory, moveIndex, playerFirst, bestMove),
+      requestProspectSummary(moveHistory, moveIndex, playerFirst),
+    ]);
+    if (!best || !played) {
+      return null;
+    }
+    return { best, played };
+  }
+
+  /** prospect の未解決リクエストを null で解決してクリアする。 */
+  function flushProspectPending(): void {
+    for (const resolve of prospectPending.values()) {
+      resolve(null);
+    }
+    prospectPending.clear();
+  }
+
   function cancel(): void {
     // 進行中の評価を stale 化して破棄する。
     generation++;
@@ -165,6 +275,7 @@ export function useCoachEvaluator(): UseCoachEvaluatorReturn {
       pending.resolve(null);
       pending = null;
     }
+    flushProspectPending();
     // 同期 WASM 探索はメッセージで止められないため terminate + 再生成する。
     worker?.terminate();
     worker = null;
@@ -179,12 +290,14 @@ export function useCoachEvaluator(): UseCoachEvaluatorReturn {
       pending.resolve(null);
       pending = null;
     }
+    flushProspectPending();
     worker?.terminate();
     worker = null;
   });
 
   return {
     evaluateMove,
+    fetchProspectDiff,
     cancel,
   };
 }

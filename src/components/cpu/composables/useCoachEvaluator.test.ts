@@ -9,6 +9,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   buildCoachEvalRequest,
+  buildProspectRequest,
   buildWarmupRequest,
   isStaleResponse,
 } from "./useCoachEvaluator";
@@ -33,6 +34,29 @@ describe("buildWarmupRequest", () => {
     expect(req.warmup).toBe(true);
     expect(req.coach).toBeUndefined();
     expect(req.requestId).toBeUndefined();
+  });
+});
+
+describe("buildProspectRequest", () => {
+  test("candidatePosition 省略時は実手後の局面（prospectSummaryOnly）", () => {
+    const req = buildProspectRequest("H8 H9 I8", 2, false, 9);
+    expect(req).toEqual({
+      moveHistory: "H8 H9 I8",
+      moveIndex: 2,
+      playerFirst: false,
+      prospectSummaryOnly: true,
+      requestId: 9,
+      candidatePosition: undefined,
+    });
+    expect(req.coach).toBeUndefined();
+  });
+
+  test("candidatePosition 指定時は最善手後の局面を構築する", () => {
+    const best = { row: 7, col: 7 };
+    const req = buildProspectRequest("H8 H9 I8", 2, true, 10, best);
+    expect(req.prospectSummaryOnly).toBe(true);
+    expect(req.candidatePosition).toEqual(best);
+    expect(req.requestId).toBe(10);
   });
 });
 

@@ -53,6 +53,20 @@ export interface WasmModuleContext {
   ) => number;
   getProspectFeatureBuffer: () => number;
 
+  // 空点プロスペクト内訳サマリ（指導対局モード=coach 用。docs/coach-mode/04 §3.1）。
+  // getProspectSummary は現在の board_cells を計算し getProspectSummaryBuffer に
+  // 1件=5×i32 LE（row, col, catPersp, catOpp, score）で書き込み、件数を返す。
+  // perspective: 1=black/2=white、stm: 0=perspective手番/1=相手手番/2=平均。
+  getProspectSummary: (
+    perspective: number,
+    stm: number,
+    maxPoints: number,
+  ) => number;
+  getProspectSummaryBuffer: () => number;
+  // CellCat（@intFromEnum）→ 正準名（[*:0]const u8 ポインタ）。SSoT: prospect.zig。
+  getProspectCategoryName: (cat: number) => number;
+  getProspectCategoryCount: () => number;
+
   // Search
   findBestMove: (
     color: number,

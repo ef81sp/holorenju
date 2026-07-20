@@ -109,6 +109,74 @@ export fn extractProspectFeatures(perspective: u8, stm_is_perspective: u8) u32 {
     }
     return prospect.PROSPECT_PARAM_COUNT;
 }
+
+// --- 空点プロスペクト内訳サマリ（指導対局モード=coach 用。docs/coach-mode/04 §3.1） ---
+
+/// サマリ最大件数。1件 = 5×i32 LE（row, col, catPersp, catOpp, score）。
+const PROSPECT_SUMMARY_MAX: u32 = 32;
+const PROSPECT_SUMMARY_FIELDS: u32 = 5;
+var prospect_summary_buffer: [PROSPECT_SUMMARY_MAX * PROSPECT_SUMMARY_FIELDS * 4]u8 =
+    .{0} ** (PROSPECT_SUMMARY_MAX * PROSPECT_SUMMARY_FIELDS * 4);
+
+/// サマリバッファのポインタを返す（JS側からメモリ読み取り用）。
+export fn getProspectSummaryBuffer() [*]u8 {
+    return &prospect_summary_buffer;
+}
+
+/// 現在の盤面(board_cells)の空点プロスペクト内訳サマリを計算し、
+/// getProspectSummaryBuffer() に 1件=5×i32 LE（row, col, catPersp, catOpp, score）で
+/// 書き込む。返り値は書き込んだ件数。探索は伴わない（1局面1パス）。
+///
+/// perspective: 1=black, 2=white。stm: 0=perspective手番 / 1=相手手番 / 2=平均。
+/// max_points: 取得する上位件数（PROSPECT_SUMMARY_MAX で上限クランプ）。
+export fn getProspectSummary(perspective: u8, stm: u8, max_points: u32) u32 {
+    const persp: board.Cell = switch (perspective) {
+        1 => .black,
+        2 => .white,
+        else => return 0,
+    };
+    const stm_mode: prospect.StmMode = switch (stm) {
+        0 => .perspective,
+        1 => .opponent,
+        else => .average,
+    };
+    const cap: usize = @min(@as(usize, max_points), PROSPECT_SUMMARY_MAX);
+
+    var entries: [PROSPECT_SUMMARY_MAX]prospect.ProspectSummaryEntry = undefined;
+    const n = prospect.computeProspectSummary(
+        &board.board_cells,
+        persp,
+        stm_mode,
+        entries[0..cap],
+    );
+
+    for (entries[0..n], 0..) |e, i| {
+        const base = i * PROSPECT_SUMMARY_FIELDS * 4;
+        writeI32LE(&prospect_summary_buffer, base + 0, e.row);
+        writeI32LE(&prospect_summary_buffer, base + 4, e.col);
+        writeI32LE(&prospect_summary_buffer, base + 8, e.cat_persp);
+        writeI32LE(&prospect_summary_buffer, base + 12, e.cat_opp);
+        writeI32LE(&prospect_summary_buffer, base + 16, e.score);
+    }
+    return @intCast(n);
+}
+
+fn writeI32LE(buf: []u8, offset: usize, value: i32) void {
+    std.mem.writeInt(i32, buf[offset..][0..4], value, .little);
+}
+
+/// CellCat の総数（TS 側でカテゴリ名テーブルを構築する際のループ上限）。
+export fn getProspectCategoryCount() u32 {
+    return @intCast(prospect.CAT_COUNT);
+}
+
+/// CellCat（@intFromEnum）の正準名（null終端）。範囲外は空文字列。
+/// SSoT: prospect.getProspectCategoryName（TS 側に名前を重複定義しない）。
+export fn getProspectCategoryName(cat: u32) [*:0]const u8 {
+    if (cat >= prospect.CAT_COUNT) return "";
+    return prospect.getProspectCategoryName(@enumFromInt(cat));
+}
+
 export fn wasmGetPatternType(count: u8, end1: u8, end2: u8) u8 {
     return patterns.wasmGetPatternType(count, end1, end2);
 }
