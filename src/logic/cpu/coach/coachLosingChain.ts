@@ -1,0 +1,75 @@
+/**
+ * 敗着の特定（純関数）
+ *
+ * docs/coach-mode/05-phase5-losing-position.md §3。
+ *
+ * coach は毎手 `allCandidatesLose`（着手前の局面で全候補が負けか）を評価済みなので、
+ * その履歴を残すだけで敗着が分かる。新しい探索は要らない。
+ */
+
+import type { Position } from "@/types/game";
+
+/** 1手ぶんの評価記録（敗着の特定に必要な分だけ）。 */
+export interface CoachMoveRecord {
+  /** 手のインデックス（0始まり） */
+  moveIndex: number;
+  /** 着手前の局面で、どの候補を選んでも負けだったか */
+  allCandidatesLose: boolean;
+  /** その局面での（補正済み）最善手 */
+  bestMove: Position;
+  /** 実際に打たれた手 */
+  playedMove: Position;
+}
+
+/** 敗着とその局面での代替手。 */
+export interface LosingMoveInfo {
+  moveIndex: number;
+  bestMove: Position;
+  playedMove: Position;
+}
+
+function isSamePosition(a: Position, b: Position): boolean {
+  return a.row === b.row && a.col === b.col;
+}
+
+/**
+ * 敗勢に至る分かれ目（敗着）を返す。
+ *
+ * `allCandidatesLose` が false だった最後の手番 = そこでは回避できたのに、打った
+ * 結果として敗勢になった手。見つからなければ null（＝対局のごく序盤から敗勢など。
+ * 言えることが無いので何も言わない）。
+ *
+ * 実手が最善手そのものだった手番は敗着にしない。そこは正しく打っているので
+ * 「あそこで別の手を打っていれば」と言えず、言うと「A4 が分かれ目、あそこで A4 に
+ * 打っていれば」という壊れた文になる（2026-07-25 の実プレイで発生）。その場合は
+ * さらに前の手番へ遡る。
+ *
+ * @param records これまでの評価記録（順不同でよい）
+ * @param currentMoveIndex 今まさに評価している手のインデックス。これ以降の記録は
+ *   打ち直しで無効になった古い記録なので見ない。
+ */
+export function findLosingMove(
+  records: readonly CoachMoveRecord[],
+  currentMoveIndex: number,
+): LosingMoveInfo | null {
+  let found: CoachMoveRecord | null = null;
+  for (const record of records) {
+    if (record.moveIndex >= currentMoveIndex || record.allCandidatesLose) {
+      continue;
+    }
+    if (isSamePosition(record.bestMove, record.playedMove)) {
+      continue;
+    }
+    if (!found || record.moveIndex > found.moveIndex) {
+      found = record;
+    }
+  }
+  if (!found) {
+    return null;
+  }
+  return {
+    moveIndex: found.moveIndex,
+    bestMove: found.bestMove,
+    playedMove: found.playedMove,
+  };
+}

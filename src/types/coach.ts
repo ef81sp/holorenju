@@ -15,14 +15,16 @@ import type {
 
 /**
  * 介入カテゴリ（docs/coach-mode/01 §2.4）。優先度は missedFive（最高。探索前の
- * 即時判定）→ missedWin/allowedLoss → missedDoubleMise（高）→ betterMove（通常）。
+ * 即時判定）→ missedWin/allowedLoss → missedDoubleMise（高）→ betterMove（通常）
+ * → lostPosition（最低。他が成立しない「もう何をしても負け」の局面。05）。
  */
 export type CoachInterventionCategory =
   | "missedFive"
   | "missedWin"
   | "allowedLoss"
   | "missedDoubleMise"
-  | "betterMove";
+  | "betterMove"
+  | "lostPosition";
 
 /**
  * 1着手に対する介入判定結果。
@@ -59,6 +61,13 @@ export interface CoachIntervention {
   opponentThreatSequence?: Position[];
   /** 最善手からの予想手順（betterMove 用の解説。bestMove の principalVariation） */
   principalVariation?: Position[];
+  /**
+   * 敗着の手数（lostPosition 用。0始まりの moveIndex）。
+   *
+   * `bestMove` / `playedMove` はこの手番のもの（現在の手ではない）。巻き戻し先の
+   * 手番でもある（docs/coach-mode/05 §4）。
+   */
+  losingMoveIndex?: number;
 }
 
 /**
@@ -75,9 +84,12 @@ export interface CoachDecisionContext {
 }
 
 /**
- * プレイヤーが介入に対して下した選択（docs/coach-mode/02 §2.5）。
+ * プレイヤーが介入に対して下した選択。
+ *
+ * `redo` / `proceed` は通常の介入（02 §2.5）、`rewind` / `continue` は敗勢の
+ * 提示に対する選択（05 §4）。
  */
-export type CoachChoice = "redo" | "proceed";
+export type CoachChoice = "redo" | "proceed" | "rewind" | "continue";
 
 /**
  * 指導イベント（1介入 = 1イベント）。

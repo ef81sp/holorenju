@@ -22,6 +22,7 @@ import type {
   CoachIntervention,
 } from "@/types/coach";
 import type { BoardState, Position, StoneColor } from "@/types/game";
+import type { EvaluatedMove } from "@/types/review";
 
 import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
 import {
@@ -39,14 +40,20 @@ import {
   onEvalResult,
   onProceed,
   onRedo,
+  onRewind,
   type CoachFlowEffect,
   type CoachFlowResult,
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
 import { findMissedImmediateWin } from "@/logic/cpu/coach/coachImmediateWin";
+import {
+  findLosingMove,
+  type CoachMoveRecord,
+} from "@/logic/cpu/coach/coachLosingChain";
 import { shouldSkipCoaching } from "@/logic/cpu/coach/coachSkip";
 import { PATTERN_SCORES } from "@/logic/cpu/evaluation/patternScores";
 import { formatMove } from "@/logic/gameRecordParser";
+import { allCandidatesLose } from "@/logic/reviewLogic";
 import { useBoardStore } from "@/stores/boardStore";
 import { useCpuGameStore } from "@/stores/cpuGameStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
@@ -148,6 +155,10 @@ export function useCoachGameFlow(
   let currentPlayerFirst = true;
   // 直前に提示した最善手（同じ手を打ち直したら評価スキップ用）。
   let pendingRedo: { moveIndex: number; bestMove: Position } | null = null;
+  // 敗着の特定用の評価記録（05 §3）。探索は増やさず、評価済みの情報を残すだけ。
+  let moveRecords: CoachMoveRecord[] = [];
+  // 敗勢の提示は1局に1回だけ（毎手言われるとうるさく、敗勢は解消しない）。
+  let lostPositionNotified = false;
 
   function clearDeadline(): void {
     if (deadlineTimer) {
@@ -180,7 +191,7 @@ export function useCoachGameFlow(
       case "undo":
         clearDialogue();
         boardStore.clearMarks();
-        cpuGameStore.undoMoves(1);
+        cpuGameStore.undoMoves(effect.count);
         break;
       case "settle":
         finish();
@@ -191,19 +202,26 @@ export function useCoachGameFlow(
   }
 
   /** 介入セリフを吹き出しへ流す（選択肢付き）。マークは呼び出し側で管理する。 */
-  function showExplanationMessage(explanation: CoachExplanation): void {
+  function showExplanationMessage(
+    explanation: CoachExplanation,
+    category: CoachIntervention["category"],
+  ): void {
     // セリフ列は1つの吹き出しに改行連結し、選択肢を添える（DialogText は pre-wrap）。
     const text = explanation.messages.map((m) => m.text).join("\n");
     const lastEmotion =
       explanation.messages[explanation.messages.length - 1]?.emotion;
-    showCoachMessage({
-      text,
-      emotion: lastEmotion,
-      choices: [
-        { id: "redo", text: "打ち直す" },
-        { id: "proceed", text: "このまま進む" },
-      ],
-    });
+    // 敗勢は「今の手を打ち直す」ではなく「敗着まで戻る」を選ばせる（05 §4）。
+    const choices =
+      category === "lostPosition"
+        ? [
+            { id: "rewind", text: "その手まで戻る" },
+            { id: "continue", text: "このまま続ける" },
+          ]
+        : [
+            { id: "redo", text: "打ち直す" },
+            { id: "proceed", text: "このまま進む" },
+          ];
+    showCoachMessage({ text, emotion: lastEmotion, choices });
   }
 
   function showIntervention(intervention: CoachIntervention): void {
@@ -220,7 +238,7 @@ export function useCoachGameFlow(
       })),
       COACH_MARK_DIALOGUE_INDEX,
     );
-    showExplanationMessage(explanation);
+    showExplanationMessage(explanation, intervention.category);
 
     // betterMove は prospect 内訳を非同期取得し、有意な差分があればセリフを差し替える。
     // マークは変えず、世代・フェーズが一致するときのみ更新（stale 破棄）。
@@ -242,12 +260,54 @@ export function useCoachGameFlow(
           const deep = buildExplanation(intervention, cpuCharacter.value, {
             prospectDiff,
           });
-          showExplanationMessage(deep);
+          showExplanationMessage(deep, intervention.category);
         })
         .catch(() => {
           // 取得失敗は現状の PV 解説のまま（指導が対局を壊さないこと優先）。
         });
     }
+  }
+
+  /**
+   * 敗着の特定用に評価結果を残す（05 §3）。打ち直しで同じ手番を打ち直したら
+   * 上書きする（moveIndex が鍵）。
+   */
+  function recordEvaluation(moveIndex: number, evaluated: EvaluatedMove): void {
+    const record: CoachMoveRecord = {
+      moveIndex,
+      allCandidatesLose: allCandidatesLose(evaluated),
+      bestMove: evaluated.bestMove,
+      playedMove: evaluated.position,
+    };
+    moveRecords = [
+      ...moveRecords.filter((r) => r.moveIndex !== moveIndex),
+      record,
+    ];
+  }
+
+  /**
+   * 着手前から敗勢が確定している局面の提示（05）。
+   *
+   * 他の介入が成立しないときだけ呼ぶ（もう何をしても負けなので詰み逃しも
+   * 点差の指摘も成立しない）。敗着が特定できないときは何も言わない。
+   */
+  function buildLostPosition(
+    evaluated: EvaluatedMove,
+  ): CoachIntervention | null {
+    if (lostPositionNotified || !allCandidatesLose(evaluated)) {
+      return null;
+    }
+    const losing = findLosingMove(moveRecords, currentMoveIndex);
+    if (!losing) {
+      return null;
+    }
+    return {
+      category: "lostPosition",
+      bestMove: losing.bestMove,
+      playedMove: losing.playedMove,
+      losingMoveIndex: losing.moveIndex,
+      scoreDiff: evaluated.scoreDiff,
+    };
   }
 
   /** 打ち直し待ちの間、提示手のマークとガイドセリフを盤に残す。 */
@@ -377,7 +437,12 @@ export function useCoachGameFlow(
     const evalStartedAt = performance.now();
     evaluateMove(moveHistory, playerFirst)
       .then((evaluated) => {
-        const intervention = evaluated ? decideIntervention(evaluated) : null;
+        if (evaluated) {
+          recordEvaluation(moveIndex, evaluated);
+        }
+        const intervention = evaluated
+          ? (decideIntervention(evaluated) ?? buildLostPosition(evaluated))
+          : null;
         if (import.meta.env.DEV) {
           console.warn(
             `[coach] eval done in ${Math.round(performance.now() - evalStartedAt)}ms`,
@@ -462,6 +527,27 @@ export function useCoachGameFlow(
       // undo/settle でマークとセリフが消えたあとに提示手のガイドを残す
       // （消えたままだと提示手を覚えていないと打ち直せない）。
       showRedoGuide(bestMove);
+    } else if (choiceId === "rewind") {
+      // 敗着の手番までまとめて戻す。戻り先はその手番を「まだ打っていない」状態。
+      const { losingMoveIndex, bestMove } = currentIntervention;
+      if (losingMoveIndex === undefined) {
+        return;
+      }
+      lostPositionNotified = true;
+      recordEvent("rewind");
+      const count = cpuGameStore.moveHistory.length - losingMoveIndex;
+      // 巻き戻した手番の記録は無効になる（打ち直しで別の手を打つため）。
+      moveRecords = moveRecords.filter((r) => r.moveIndex < losingMoveIndex);
+      pendingRedo = { moveIndex: losingMoveIndex, bestMove };
+      dispatch(generation, onRewind(state, count));
+      showRedoGuide(bestMove);
+    } else if (choiceId === "continue") {
+      lostPositionNotified = true;
+      recordEvent("continue");
+      dispatch(generation, onProceed(state));
+      if (state.phase === "awaitingRelease") {
+        showThinking();
+      }
     } else if (choiceId === "proceed") {
       recordEvent("proceed");
       dispatch(generation, onProceed(state));
@@ -484,6 +570,9 @@ export function useCoachGameFlow(
     isActive.value = false;
     currentIntervention = null;
     pendingRedo = null;
+    // 対局の区切り（中断・リマッチ・勝敗確定）なので敗着の記録も捨てる。
+    moveRecords = [];
+    lostPositionNotified = false;
     state = initialCoachFlowState();
     state.phase = "settled";
   }

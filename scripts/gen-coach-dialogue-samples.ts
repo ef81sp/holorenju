@@ -210,6 +210,16 @@ const samples: {
     },
     opts: { prospectDiff: defensiveProspectDiff },
   },
+  {
+    title: "lostPosition（着手前から敗勢。敗着まで戻す提案）",
+    intervention: {
+      category: "lostPosition",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: -100000,
+      losingMoveIndex: 8,
+    },
+  },
 ];
 
 const lines: string[] = [];

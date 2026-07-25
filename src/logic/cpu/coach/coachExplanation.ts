@@ -283,6 +283,8 @@ export function buildExplanation(
   let winTypeLabel = "";
   let threatLabel = "";
   let threatCoords: string[] = [];
+  // lostPosition は「敗着の手番」を 1 始まりで見せる（内部は 0 始まり）。
+  const losingMoveNumber = (intervention.losingMoveIndex ?? 0) + 1;
   let targetCoords: string[] = [];
   let pvCoords: string[] = [];
   let targetPositions: Position[] = [];
@@ -345,6 +347,7 @@ export function buildExplanation(
     pvCoords,
     scoreDiff: intervention.scoreDiff,
     hasSequence: sequence !== undefined,
+    losingMoveNumber,
     prospectGains,
     prospectRemovals,
     prospectDefenseFirst,

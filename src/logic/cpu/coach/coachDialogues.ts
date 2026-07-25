@@ -114,6 +114,8 @@ export interface CoachDialogueContext {
   scoreDiff: number;
   /** 詰み手順を盤に出したか（missedWin） */
   hasSequence: boolean;
+  /** 敗着の手数表示（lostPosition。1始まりの「N手目」） */
+  losingMoveNumber: number;
   /** 最善手で育つ自色の高カテゴリ点（betterMove の prospect 深掘り） */
   prospectGains?: ProspectMention[];
   /** 最善手が消せる相手の高カテゴリ点（betterMove の prospect 深掘り） */
@@ -337,6 +339,30 @@ const BUILDERS: Record<
       }
       return messages;
     },
+  },
+  // 着手前から敗勢が確定した局面（05）。負けを告げるだけで終わらせず、
+  // どこが分かれ目だったかと、そこで打つべきだった手をセットで示す。
+  lostPosition: {
+    fubuki: (ctx, e) => [
+      {
+        text: "うーん、この形はもう受けが無いんだ…。",
+        emotion: e.think,
+      },
+      {
+        text: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目だったよ。あそこで${ctx.bestCoord}に打っていればまだ戦えたんだ。そこまで戻ってみる？`,
+        emotion: e.present,
+      },
+    ],
+    miko: (ctx, e) => [
+      {
+        text: "あー…これ、もう受けが無いのだ…",
+        emotion: e.think,
+      },
+      {
+        text: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目だったよ！${ctx.bestCoord}に打ってれば違ったのに〜。そこまで戻る？`,
+        emotion: e.present,
+      },
+    ],
   },
 };
 
