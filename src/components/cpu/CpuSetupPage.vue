@@ -181,36 +181,39 @@ const handleBack = (): void => {
           </div>
         </fieldset>
 
-        <!-- 珠型選択 -->
-        <fieldset class="setup-section">
-          <legend class="section-title">珠型（オプション）</legend>
-          <button
-            type="button"
-            class="jushu-select-button"
-            @click="jushuDialogRef?.showModal()"
-          >
-            <span class="jushu-label">{{ jushuDisplayLabel }}</span>
-            <span class="jushu-arrow">▼</span>
-          </button>
-        </fieldset>
+        <!-- 任意設定（珠型・指導対局）は横に並べて縦を詰める -->
+        <div class="option-row">
+          <!-- 珠型選択 -->
+          <fieldset class="setup-section">
+            <legend class="section-title">珠型（オプション）</legend>
+            <button
+              type="button"
+              class="jushu-select-button"
+              @click="jushuDialogRef?.showModal()"
+            >
+              <span class="jushu-label">{{ jushuDisplayLabel }}</span>
+              <span class="jushu-arrow">▼</span>
+            </button>
+          </fieldset>
 
-        <!-- 指導対局トグル -->
-        <fieldset class="setup-section">
-          <legend class="section-title">指導対局（オプション）</legend>
-          <label class="coach-toggle">
-            <input
-              v-model="coachEnabled"
-              type="checkbox"
-              class="coach-toggle-input"
-            />
-            <span class="coach-toggle-text">
-              <span class="coach-toggle-label">より良い手を教えてもらう</span>
-              <span class="coach-toggle-description">
-                悪手のとき最善手を提示し、打ち直せます
+          <!-- 指導対局トグル -->
+          <fieldset class="setup-section">
+            <legend class="section-title">指導対局（オプション）</legend>
+            <label class="coach-toggle">
+              <input
+                v-model="coachEnabled"
+                type="checkbox"
+                class="coach-toggle-input"
+              />
+              <span class="coach-toggle-text">
+                <span class="coach-toggle-label">より良い手を教えてもらう</span>
+                <span class="coach-toggle-description">
+                  悪手のとき最善手を提示し、打ち直せます
+                </span>
               </span>
-            </span>
-          </label>
-        </fieldset>
+            </label>
+          </fieldset>
+        </div>
 
         <!-- ボタン群 -->
         <div class="action-buttons">
@@ -290,6 +293,14 @@ const handleBack = (): void => {
   border: none;
   padding: 0;
   margin: 0;
+}
+
+/* 任意設定を2列に並べる（縦に積むと 960x540 でスクロールが必要になる）。 */
+.option-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--size-16);
+  align-items: start;
 }
 
 .section-title {
