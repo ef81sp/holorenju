@@ -300,7 +300,12 @@ const handleBack = (): void => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--size-16);
-  align-items: start;
+  align-items: stretch;
+}
+
+/* 珠型のドロップダウンを指導対局のトグルと同じ高さまで広げる。 */
+.option-row .jushu-select-button {
+  flex: 1;
 }
 
 .section-title {
