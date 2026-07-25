@@ -230,6 +230,24 @@ describe("buildExplanation", () => {
       expect(text).not.toContain("→");
     });
 
+    test("相手の攻め手が提示手と同じ1点なら座標を繰り返さない", () => {
+      const text = joinText(
+        buildExplanation(
+          {
+            category: "allowedLoss",
+            bestMove: BEST,
+            playedMove: PLAYED,
+            scoreDiff: 5000,
+            opponentThreat: "vcf",
+            opponentThreatSequence: [BEST],
+          },
+          "fubuki",
+        ).messages,
+      );
+      expect(text).toContain(`${formatMove(BEST)}に受けておけば`);
+      expect(text).not.toContain(`${formatMove(BEST)}を打たれると`);
+    });
+
     test("手順が無ければ受けの案内だけを出す", () => {
       const text = joinText(
         buildExplanation(
@@ -376,6 +394,56 @@ describe("buildExplanation", () => {
       );
       expect(text).toContain(formatMove(GAIN));
       expect(text).not.toContain(`（${formatMove(PLAYED)}）`);
+    });
+
+    test("単独の四・五は攻めとして語らない（受けられて終わる形）", () => {
+      // 2026-07-25 の実機で「F8ならE8の五とD8の四を狙えるんだ」と出た。
+      // 連珠で単独の四を引いても相手が受けて終わりなので、攻めの利点として
+      // 数えてはいけない（四三・達四・活三だけが攻めの継続になる）。
+      const FOUR: Position = { row: 7, col: 3 };
+      const FIVE: Position = { row: 7, col: 4 };
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [
+            point(FIVE, "WIN", "WEAK", 100000),
+            point(FOUR, "SOLO_B4", "WEAK", 2000),
+          ],
+        },
+        played: {
+          perspective: "black",
+          points: [
+            point(FIVE, "WEAK", "WEAK", 100),
+            point(FOUR, "WEAK", "WEAK", 100),
+          ],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      expect(text).not.toContain("五");
+      expect(text).not.toContain(formatMove(FIVE));
+      expect(text).not.toContain(formatMove(FOUR));
+    });
+
+    test("活三・四三は攻めとして語る（受けさせながら攻めが続く形）", () => {
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [point(GAIN, "FOUR_THREE", "WEAK", 5000)],
+        },
+        played: {
+          perspective: "black",
+          points: [point(GAIN, "WEAK", "WEAK", 100)],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      expect(text).toContain("四三");
+      expect(text).toContain(formatMove(GAIN));
     });
 
     test("止め四を作られる点も受けとして語れる", () => {

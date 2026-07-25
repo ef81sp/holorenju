@@ -84,7 +84,7 @@ function positionKey(p: Position): string {
 
 /**
  * サマリの各空点を「座標キー → 言語化可能カテゴリの最大ランク」に畳む。
- * @param useOpponent true なら相手色カテゴリ、false なら自色カテゴリを見る。
+ * @param useOpponent true なら相手色カテゴリ（受け）、false なら自色カテゴリ（攻め）。
  */
 function rankMapByPosition(
   summary: ProspectSummary,
@@ -94,6 +94,7 @@ function rankMapByPosition(
   for (const pt of summary.points) {
     const term = prospectCategoryTerm(
       useOpponent ? pt.opponentCategory : pt.selfCategory,
+      useOpponent ? "defense" : "offense",
     );
     if (!term) {
       continue;
@@ -132,7 +133,7 @@ function analyzeProspectDiff(
       if (positionKey(pt.position) === playedKey) {
         return [];
       }
-      const term = prospectCategoryTerm(pt.selfCategory);
+      const term = prospectCategoryTerm(pt.selfCategory, "offense");
       if (!term) {
         return [];
       }
@@ -154,7 +155,7 @@ function analyzeProspectDiff(
       if (positionKey(pt.position) === playedKey) {
         return [];
       }
-      const term = prospectCategoryTerm(pt.opponentCategory);
+      const term = prospectCategoryTerm(pt.opponentCategory, "defense");
       if (!term) {
         return [];
       }

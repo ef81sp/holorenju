@@ -53,18 +53,45 @@ const STRONG_DIFF = 400;
  * **確信を持って言語化できるカテゴリだけ**を載せる。ここに無いカテゴリは
  * 解説で沈黙する（無理な言語化をしない。00 §4.4 の用語規約）。正準名の SSoT は
  * `prospect.zig` の `categoryNameSlice`。
+ *
+ * 攻め（自分が育てる点）と受け（相手に許さない点）で語れる範囲が違う。
+ * 相手に止められて終わる形は「狙える」と言ってはいけない一方、相手がそれを
+ * 打ってくる筋は止める価値があるため、2つのテーブルに分ける。
  */
-const PROSPECT_CATEGORY_TERM: Record<string, string> = {
-  WIN: "五", // 打てば五連（勝ち）
+
+/**
+ * 受け（相手の点を消す）として語れるカテゴリ。相手が打ってきたら受けを
+ * 強いられる形・負ける形をすべて含む。
+ */
+const DEFENSIVE_CATEGORY_TERM: Record<string, string> = {
+  WIN: "五", // 打たれたら五連（負け）
   FOUR_THREE: "四三", // 四と活三の複合（勝ちに直結）
   SOLO_F4: "達四", // 止められない四
   DOUBLE_FOUR_WHITE: "四四", // 白の四四（白に禁手はない）
   DOUBLE_THREE_WHITE: "三三", // 白の三三（白に禁手はない）
-  SOLO_B4: "四", // 止め四。受けを強要する点であることは確実
-  B4_F2: "四", // 止め四（＋活二）。四を作る点であることは確実
+  SOLO_B4: "四", // 止め四。受けを強要される
+  B4_F2: "四", // 止め四（＋活二）
   SOLO_F3: "活三", // 両端の開いた三
-  F3_F2: "活三", // 活三（＋活二）。活三を作る点であることは確実
-  F3_B3: "活三", // 活三（＋止め三）。活三を作る点であることは確実
+  F3_F2: "活三", // 活三（＋活二）
+  F3_B3: "活三", // 活三（＋止め三）
+};
+
+/**
+ * 攻め（自分が育てる点）として語れるカテゴリ。
+ *
+ * **単独の四・五は攻めとして語らない**。連珠では単独の四は相手が受けて終わり
+ * （引き分けの四を引いて相手の見逃しを待つのは初心者の手）で、攻めが続くのは
+ * 四三・達四・四四か、その布石になる活三だから。受け側のテーブルには残す
+ * （相手に四を打たれれば受けを強いられるのは事実）。
+ */
+const OFFENSIVE_CATEGORY_TERM: Record<string, string> = {
+  FOUR_THREE: "四三", // 四と活三の複合（受けきれない＝勝ち）
+  SOLO_F4: "達四", // 両端が空いた四（止められない）
+  DOUBLE_FOUR_WHITE: "四四", // 片方を止めてももう片方で五
+  DOUBLE_THREE_WHITE: "三三", // 白の三三（攻めが続く）
+  SOLO_F3: "活三", // 受けさせながら四三を狙える
+  F3_F2: "活三",
+  F3_B3: "活三",
 };
 // DOUBLE_THREE_BLACK_RISK は黒の三三（禁手）で「作れる点」と言うと誤解を招くため
 // 意図的に載せない。
@@ -83,9 +110,18 @@ const TERM_RANK: Record<string, number> = {
   四: 2,
 };
 
-/** prospect カテゴリ正準名を連珠用語へ。語れないカテゴリは undefined。 */
-export function prospectCategoryTerm(category: string): string | undefined {
-  return PROSPECT_CATEGORY_TERM[category];
+/**
+ * prospect カテゴリ正準名を連珠用語へ。語れないカテゴリは undefined。
+ *
+ * @param role 攻め（自分が育てる点）か受け（相手に許さない点）か。
+ */
+export function prospectCategoryTerm(
+  category: string,
+  role: "offense" | "defense",
+): string | undefined {
+  const table =
+    role === "offense" ? OFFENSIVE_CATEGORY_TERM : DEFENSIVE_CATEGORY_TERM;
+  return table[category];
 }
 
 /** 連珠用語のおおまかな強さ（未知の用語は最弱扱い）。 */
@@ -171,9 +207,18 @@ function removalText(m: ProspectMention, bestCoord: string): string {
  * 相手の攻め手を示す一文（allowedLoss）。手が1つだけなら「追われる」は
  * 大げさなので、その1点を打たれる形で言う。
  */
-function threatLine(threatCoords: string[], character: CoachCharacter): string {
+function threatLine(
+  threatCoords: string[],
+  character: CoachCharacter,
+  bestCoord: string,
+): string {
   const [first, ...rest] = threatCoords;
   if (!first) {
+    return "";
+  }
+  // 相手の攻め手が提示手と同じ1点だけなら、直前の「◯◯に受けておけば」と
+  // 同じ座標を繰り返すだけになるので出さない。
+  if (rest.length === 0 && first === bestCoord) {
     return "";
   }
   if (rest.length === 0) {
@@ -262,7 +307,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.bestCoord}に受けておけば消せたんだ。${threatLine(ctx.threatCoords, "fubuki")}`,
+        text: `${ctx.bestCoord}に受けておけば消せたんだ。${threatLine(ctx.threatCoords, "fubuki", ctx.bestCoord)}`,
         emotion: e.present,
       },
     ],
@@ -272,7 +317,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.bestCoord}で受けとけば大丈夫だったのに〜。${threatLine(ctx.threatCoords, "miko")}`,
+        text: `${ctx.bestCoord}で受けとけば大丈夫だったのに〜。${threatLine(ctx.threatCoords, "miko", ctx.bestCoord)}`,
         emotion: e.present,
       },
     ],
