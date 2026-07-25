@@ -172,6 +172,69 @@ describe("buildExplanation", () => {
     });
   });
 
+  describe("allowedLoss の詰み手順", () => {
+    test("相手の攻め手だけをセリフで示す（sequence は攻撃・防御の交互列）", () => {
+      // [攻撃1, 防御1, 攻撃2]。防御1 は自分が打つ手なので相手の攻めとして
+      // 並べると「相手がそこにも打つ」と読めてしまう。
+      const attack1: Position = { row: 5, col: 5 };
+      const defense1: Position = { row: 6, col: 6 };
+      const attack2: Position = { row: 4, col: 4 };
+      const explanation = buildExplanation(
+        {
+          category: "allowedLoss",
+          bestMove: BEST,
+          playedMove: PLAYED,
+          scoreDiff: 5000,
+          opponentThreat: "vcf",
+          opponentThreatSequence: [attack1, defense1, attack2],
+        },
+        "fubuki",
+      );
+      const text = joinText(explanation.messages);
+      expect(text).toContain(formatMove(attack1));
+      expect(text).toContain(formatMove(attack2));
+      expect(text).not.toContain(formatMove(defense1));
+      // 盤に番号を振ると自分が打つ手と混同するため手順マークは出さない。
+      expect(explanation.sequence).toBeUndefined();
+    });
+
+    test("攻め手が1つだけなら「追われる」ではなくその点を打たれる形で言う", () => {
+      const spot: Position = { row: 5, col: 5 };
+      const text = joinText(
+        buildExplanation(
+          {
+            category: "allowedLoss",
+            bestMove: BEST,
+            playedMove: PLAYED,
+            scoreDiff: 5000,
+            opponentThreat: "double-three",
+            opponentThreatSequence: [spot],
+          },
+          "fubuki",
+        ).messages,
+      );
+      expect(text).toContain(`${formatMove(spot)}に打たれると`);
+      expect(text).not.toContain("→");
+    });
+
+    test("手順が無ければ受けの案内だけを出す", () => {
+      const text = joinText(
+        buildExplanation(
+          {
+            category: "allowedLoss",
+            bestMove: BEST,
+            playedMove: PLAYED,
+            scoreDiff: 5000,
+            opponentThreat: "vcf",
+          },
+          "fubuki",
+        ).messages,
+      );
+      expect(text).toContain(formatMove(BEST));
+      expect(text).not.toContain("→");
+    });
+  });
+
   describe("allowedLoss の語の重複", () => {
     test("「禁手を突く筋」に「の筋」を足して二重にしない", () => {
       const text = joinText(

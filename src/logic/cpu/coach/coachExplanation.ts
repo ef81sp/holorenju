@@ -61,6 +61,9 @@ const MAX_SEQUENCE_MARKS = 6;
 /** betterMove の予想手順で示す手数の上限 */
 const MAX_PV_MOVES = 4;
 
+/** allowedLoss でセリフに出す相手の攻め手の上限（長いと読めない） */
+const MAX_THREAT_MOVES = 4;
+
 /** 両ミセ標的のラベル */
 const TARGET_LABELS = ["A", "B"];
 
@@ -275,6 +278,7 @@ export function buildExplanation(
   let sequence: Position[] | undefined = undefined;
   let winTypeLabel = "";
   let threatLabel = "";
+  let threatCoords: string[] = [];
   let targetCoords: string[] = [];
   let pvCoords: string[] = [];
   let targetPositions: Position[] = [];
@@ -295,6 +299,12 @@ export function buildExplanation(
       threatLabel = intervention.opponentThreat
         ? THREAT_LABEL[intervention.opponentThreat]
         : "詰み";
+      // sequence は [攻撃1, 防御1, 攻撃2, …] の交互列（search/types.ts）。
+      // 全部並べると相手が受け手まで打つように読めるので攻め手だけを取る。
+      threatCoords = (intervention.opponentThreatSequence ?? [])
+        .filter((_, i) => i % 2 === 0)
+        .slice(0, MAX_THREAT_MOVES)
+        .map((p) => formatMove(p));
       break;
     case "missedDoubleMise":
       targetPositions = (intervention.doubleMiseTargets ?? []).slice(0, 2);
@@ -326,6 +336,7 @@ export function buildExplanation(
     playedCoord,
     winTypeLabel,
     threatLabel,
+    threatCoords,
     targetCoords,
     pvCoords,
     scoreDiff: intervention.scoreDiff,

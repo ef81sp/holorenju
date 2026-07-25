@@ -99,6 +99,13 @@ export interface CoachDialogueContext {
   winTypeLabel: string;
   /** 相手の詰み筋の連珠用語（allowedLoss） */
   threatLabel: string;
+  /**
+   * 相手の攻め手の座標列（allowedLoss。受け手は含まない）。
+   *
+   * 「四追いを許す」とだけ言われても、どこから追われるのかが分からないと
+   * 学べない。盤に番号を振ると「自分が打つ手」と混同するためセリフで示す。
+   */
+  threatCoords: string[];
   /** 両ミセの2標的座標（missedDoubleMise） */
   targetCoords: string[];
   /** 最善手からの予想手順の座標列（betterMove） */
@@ -130,6 +137,26 @@ function mentionText(m: ProspectMention): string {
  */
 function removalText(m: ProspectMention, bestCoord: string): string {
   return m.coord === bestCoord ? `相手の${m.term}` : `相手の${mentionText(m)}`;
+}
+
+/**
+ * 相手の攻め手を示す一文（allowedLoss）。手が1つだけなら「追われる」は
+ * 大げさなので、その1点を打たれる形で言う。
+ */
+function threatLine(threatCoords: string[], character: CoachCharacter): string {
+  const [first, ...rest] = threatCoords;
+  if (!first) {
+    return "";
+  }
+  if (rest.length === 0) {
+    return character === "fubuki"
+      ? `${first}に打たれると受けが無くなるんだよ。`
+      : `${first}を打たれたらもう止まらないよ！`;
+  }
+  const line = [first, ...rest].join("→");
+  return character === "fubuki"
+    ? `このあと ${line} と攻められると受けが無くなるんだよ。`
+    : `${line} って攻められたらもう止まらないんだよ！`;
 }
 
 type DialogueBuilder = (
@@ -183,7 +210,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.bestCoord}に受けておけば、その筋をちゃんと消せたんだ。`,
+        text: `${threatLine(ctx.threatCoords, "fubuki")}${ctx.bestCoord}に受けておけば、その筋をちゃんと消せたんだ。`,
         emotion: e.present,
       },
     ],
@@ -193,7 +220,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.bestCoord}で受けとけば大丈夫だったのに〜。`,
+        text: `${threatLine(ctx.threatCoords, "miko")}${ctx.bestCoord}で受けとけば大丈夫だったのに〜。`,
         emotion: e.present,
       },
     ],

@@ -139,7 +139,12 @@ const samples: {
       playedMove: played,
       scoreDiff: -100000,
       opponentThreat: "vcf",
-      opponentThreatSequence: [{ row: 4, col: 4 }],
+      // [攻撃1, 防御1, 攻撃2, …] の交互列。セリフに出るのは攻め手だけ。
+      opponentThreatSequence: [
+        { row: 4, col: 4 },
+        { row: 5, col: 5 },
+        { row: 3, col: 6 },
+      ],
     },
   },
   {
