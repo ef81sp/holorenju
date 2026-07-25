@@ -61,8 +61,8 @@ const MAX_SEQUENCE_MARKS = 6;
 /** betterMove の予想手順で示す手数の上限 */
 const MAX_PV_MOVES = 4;
 
-/** allowedLoss でセリフに出す相手の攻め手の上限（長いと読めない） */
-const MAX_THREAT_MOVES = 4;
+/** allowedLoss でセリフに出す相手の攻め手の上限（吹き出しは 3 行で溢れる） */
+const MAX_THREAT_MOVES = 3;
 
 /** 両ミセ標的のラベル */
 const TARGET_LABELS = ["A", "B"];

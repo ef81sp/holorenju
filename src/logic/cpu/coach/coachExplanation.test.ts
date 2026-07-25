@@ -226,7 +226,7 @@ describe("buildExplanation", () => {
           "fubuki",
         ).messages,
       );
-      expect(text).toContain(`${formatMove(spot)}に打たれると`);
+      expect(text).toContain(`${formatMove(spot)}を打たれると`);
       expect(text).not.toContain("→");
     });
 

@@ -129,16 +129,30 @@ export interface CoachDialogueContext {
   prospectDefenseFirst?: boolean;
 }
 
-/** 「四三（K10）」のような用語+座標の連結。 */
-function mentionText(m: ProspectMention): string {
-  return `${m.term}（${m.coord}）`;
+/**
+ * 言及点の文字列化。
+ *
+ * 吹き出しは 3 行しか入らないので詰める。同じ用語が並ぶときは
+ * 「F11とJ7の活三」とまとめる（「活三（F11）と活三（J7）」より 7 文字短い）。
+ */
+function mentionsText(mentions: ProspectMention[]): string {
+  const [first, ...rest] = mentions;
+  if (!first) {
+    return "";
+  }
+  if (rest.every((m) => m.term === first.term)) {
+    return `${mentions.map((m) => m.coord).join("と")}の${first.term}`;
+  }
+  return mentions.map((m) => `${m.coord}の${m.term}`).join("と");
 }
 
 /**
  * 受けの言い回し。消す点が提示手そのものなら座標の重複を避ける。
  */
 function removalText(m: ProspectMention, bestCoord: string): string {
-  return m.coord === bestCoord ? `相手の${m.term}` : `相手の${mentionText(m)}`;
+  return m.coord === bestCoord
+    ? `相手の${m.term}`
+    : `相手の${m.coord}の${m.term}`;
 }
 
 /**
@@ -152,13 +166,13 @@ function threatLine(threatCoords: string[], character: CoachCharacter): string {
   }
   if (rest.length === 0) {
     return character === "fubuki"
-      ? `${first}に打たれると受けが無くなるんだよ。`
-      : `${first}を打たれたらもう止まらないよ！`;
+      ? `${first}を打たれると受けが無いんだ。`
+      : `${first}を打たれたら止まらないよ！`;
   }
   const line = [first, ...rest].join("→");
   return character === "fubuki"
-    ? `このあと ${line} と攻められると受けが無くなるんだよ。`
-    : `${line} って攻められたらもう止まらないんだよ！`;
+    ? `${line} と攻められると受けが無いんだ。`
+    : `${line} って攻められたら止まらないよ！`;
 }
 
 type DialogueBuilder = (
@@ -184,7 +198,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.playedCoord}に打つ前に、自分の石が4つ並んでいないか見てみてね。`,
+        text: "打つ前に、自分の石が4つ並んでいないか見てみてね。",
         emotion: e.present,
       },
     ],
@@ -194,7 +208,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.playedCoord}の前に、自分の4つ並びを探すのだ！`,
+        text: "打つ前に自分の4つ並びを探すのだ！",
         emotion: e.present,
       },
     ],
@@ -208,7 +222,7 @@ const BUILDERS: Record<
       {
         text: `そこからは${ctx.winTypeLabel}で、相手に受けが無いんだ。${sequenceHint(
           ctx.hasSequence,
-          "盤に手順を出したから、なぞって確かめてみてね。",
+          "盤の番号が手順だよ。",
         )}`,
         emotion: e.present,
       },
@@ -221,7 +235,7 @@ const BUILDERS: Record<
       {
         text: `${ctx.playedCoord}じゃもったいないよ〜。${sequenceHint(
           ctx.hasSequence,
-          "ほら、この手順ならぜったい受けられないんだから！",
+          "盤の番号どおりに打てば受けられないよ！",
         )}`,
         emotion: e.present,
       },
@@ -232,21 +246,21 @@ const BUILDERS: Record<
       {
         // 「の筋」を足さない: threatLabel 側が既に「禁手を突く筋」のような
         // 筋を含む語を持つため（"…筋の筋" になる）。
-        text: `あっ、その${ctx.playedCoord}だと、相手に${ctx.threatLabel}を許しちゃうよ。`,
+        text: `あっ、${ctx.playedCoord}だと相手に${ctx.threatLabel}を許しちゃうよ。`,
         emotion: e.think,
       },
       {
-        text: `${threatLine(ctx.threatCoords, "fubuki")}${ctx.bestCoord}に受けておけば、その筋をちゃんと消せたんだ。`,
+        text: `${ctx.bestCoord}に受けておけば消せたんだ。${threatLine(ctx.threatCoords, "fubuki")}`,
         emotion: e.present,
       },
     ],
     miko: (ctx, e) => [
       {
-        text: `まって！${ctx.playedCoord}は危ないよ、相手の${ctx.threatLabel}が決まっちゃう！`,
+        text: `まって！${ctx.playedCoord}は相手の${ctx.threatLabel}が決まっちゃう！`,
         emotion: e.think,
       },
       {
-        text: `${threatLine(ctx.threatCoords, "miko")}${ctx.bestCoord}で受けとけば大丈夫だったのに〜。`,
+        text: `${ctx.bestCoord}で受けとけば大丈夫だったのに〜。${threatLine(ctx.threatCoords, "miko")}`,
         emotion: e.present,
       },
     ],
@@ -258,7 +272,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.targetCoords[0] ?? ""}と${ctx.targetCoords[1] ?? ""}、両方のミセ手を同時に狙える一石二鳥の手だったんだよ。片方受けられても、もう片方で四三が作れるんだ。`,
+        text: `${ctx.targetCoords[0] ?? ""}と${ctx.targetCoords[1] ?? ""}の両方を狙う手なんだ。片方受けられても、もう片方で四三が作れるよ。`,
         emotion: e.present,
       },
     ],
@@ -288,14 +302,14 @@ const BUILDERS: Record<
       if (gains.length > 0 || removals.length > 0) {
         let detail = "";
         if (removals[0] && (ctx.prospectDefenseFirst || gains.length === 0)) {
-          detail += `${ctx.bestCoord}なら、${removalText(removals[0], ctx.bestCoord)}を止められるんだ。今の手だとそこを許しちゃうよ。`;
+          detail += `${ctx.bestCoord}なら${removalText(removals[0], ctx.bestCoord)}を止められるんだ。`;
           if (gains.length > 0) {
-            detail += `そのうえで${gains.map(mentionText).join("と")}も狙えるんだよ。`;
+            detail += `そのうえで${mentionsText(gains)}も狙えるよ。`;
           }
         } else {
-          detail += `${ctx.bestCoord}なら${gains.map(mentionText).join("と")}を狙える点が育つんだ。今の手だとそこまで作れていないよ。`;
+          detail += `${ctx.bestCoord}なら${mentionsText(gains)}を狙えるんだ。`;
           if (removals[0]) {
-            detail += `それに、${removalText(removals[0], ctx.bestCoord)}も消せるんだ。`;
+            detail += `${removalText(removals[0], ctx.bestCoord)}も消せるよ。`;
           }
         }
         messages.push({ text: detail, emotion: e.present });
@@ -320,12 +334,12 @@ const BUILDERS: Record<
       if (gains.length > 0 || removals.length > 0) {
         let detail = "";
         if (removals[0] && (ctx.prospectDefenseFirst || gains.length === 0)) {
-          detail += `${ctx.bestCoord}なら${removalText(removals[0], ctx.bestCoord)}を止められるんだよ！今の手だと許しちゃうんだ。`;
+          detail += `${ctx.bestCoord}なら${removalText(removals[0], ctx.bestCoord)}を止められるんだよ！`;
           if (gains.length > 0) {
-            detail += `そのうえ${gains.map(mentionText).join("と")}まで狙えちゃう！`;
+            detail += `そのうえ${mentionsText(gains)}まで狙えちゃう！`;
           }
         } else {
-          detail += `${ctx.bestCoord}なら${gains.map(mentionText).join("と")}が作れる点が伸びるんだよ！今の手だとそこがまだなんだ。`;
+          detail += `${ctx.bestCoord}なら${mentionsText(gains)}が作れるんだよ！`;
           if (removals[0]) {
             detail += `しかも${removalText(removals[0], ctx.bestCoord)}まで消せちゃう！`;
           }
@@ -349,7 +363,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目だったよ。あそこで${ctx.bestCoord}に打っていればまだ戦えたんだ。そこまで戻ってみる？`,
+        text: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目。${ctx.bestCoord}に打っていれば戦えたんだ。そこまで戻ってみる？`,
         emotion: e.present,
       },
     ],
@@ -359,7 +373,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目だったよ！${ctx.bestCoord}に打ってれば違ったのに〜。そこまで戻る？`,
+        text: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目！${ctx.bestCoord}なら違ったのに〜。そこまで戻る？`,
         emotion: e.present,
       },
     ],
