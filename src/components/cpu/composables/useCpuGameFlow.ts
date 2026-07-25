@@ -80,6 +80,10 @@ export interface UseCpuGameFlowReturn {
   cutinType: Ref<"win" | "draw" | "lose">;
   /** coach が対局進行を握っているか（評価中/介入中） */
   isCoachActive: Ref<boolean>;
+  /** 解説の続きが残っているか（吹き出しの送りインジケータ用） */
+  isCoachAwaitingContinue: Ref<boolean>;
+  /** 解説の続きへ送る */
+  advanceCoachMessage: () => void;
   /** ゲームを開始（onMounted / リマッチ共通の中核処理） */
   startGame: () => void;
   /** プレイヤーの着手処理 */
@@ -356,6 +360,8 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     isBoardDisabled,
     cutinType,
     isCoachActive: coachFlow.isActive,
+    isCoachAwaitingContinue: coachFlow.isAwaitingContinue,
+    advanceCoachMessage: coachFlow.advanceMessage,
     startGame,
     handlePlaceStone,
     cpuMove,

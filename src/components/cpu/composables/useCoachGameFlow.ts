@@ -105,6 +105,10 @@ export interface UseCoachGameFlowDeps {
 export interface UseCoachGameFlowReturn {
   /** coach が対局進行を握っているか（評価中/介入中）。盤面無効化・undo 抑止に使う */
   isActive: Ref<boolean>;
+  /** 解説の続きが残っているか（吹き出しに送りインジケータを出す） */
+  isAwaitingContinue: Ref<boolean>;
+  /** 続きのセリフへ送る */
+  advanceMessage: () => void;
   /** プレイヤー着手後に評価と CPU 思考を並列開始する */
   runCoachedMove: () => Promise<void>;
   /** 介入 UI の選択（"redo" / "proceed"）を処理する */
@@ -142,6 +146,12 @@ export function useCoachGameFlow(
   } = useCoachEvaluator();
 
   const isActive = ref(false);
+  /** 解説の続きが残っているか（吹き出しに送りインジケータを出す） */
+  const isAwaitingContinue = ref(false);
+  /** 未表示の解説メッセージ（1つずつ見せる） */
+  let messageQueue: CoachExplanation["messages"] = [];
+  /** 最後のメッセージに添える選択肢 */
+  let pendingChoices: { id: string; text: string }[] | null = null;
 
   // 現在のライフサイクルの状態機械と付随情報。
   let state: CoachFlowState = initialCoachFlowState();
@@ -201,17 +211,19 @@ export function useCoachGameFlow(
     }
   }
 
-  /** 介入セリフを吹き出しへ流す（選択肢付き）。マークは呼び出し側で管理する。 */
+  /**
+   * 介入セリフを吹き出しへ流す。マークは呼び出し側で管理する。
+   *
+   * 吹き出しは実質 2〜3 行しか入らないため、解説を1つに連結すると溢れて
+   * スクロールしないと読めない。1メッセージずつ見せ、最後のメッセージに
+   * 選択肢を添える（送りは `advanceMessage`）。
+   */
   function showExplanationMessage(
     explanation: CoachExplanation,
     category: CoachIntervention["category"],
   ): void {
-    // セリフ列は1つの吹き出しに改行連結し、選択肢を添える（DialogText は pre-wrap）。
-    const text = explanation.messages.map((m) => m.text).join("\n");
-    const lastEmotion =
-      explanation.messages[explanation.messages.length - 1]?.emotion;
     // 敗勢は「今の手を打ち直す」ではなく「敗着まで戻る」を選ばせる（05 §4）。
-    const choices =
+    pendingChoices =
       category === "lostPosition"
         ? [
             { id: "rewind", text: "その手まで戻る" },
@@ -221,7 +233,31 @@ export function useCoachGameFlow(
             { id: "redo", text: "打ち直す" },
             { id: "proceed", text: "このまま進む" },
           ];
-    showCoachMessage({ text, emotion: lastEmotion, choices });
+    messageQueue = [...explanation.messages];
+    showNextExplanationMessage();
+  }
+
+  /** キューの先頭を表示する。最後の1つには選択肢を添える。 */
+  function showNextExplanationMessage(): void {
+    const next = messageQueue.shift();
+    if (!next) {
+      return;
+    }
+    const isLast = messageQueue.length === 0;
+    showCoachMessage({
+      text: next.text,
+      emotion: next.emotion,
+      choices: isLast ? (pendingChoices ?? undefined) : undefined,
+    });
+    isAwaitingContinue.value = !isLast;
+  }
+
+  /** 続きのセリフへ送る（吹き出しのクリック / キー入力から呼ぶ）。 */
+  function advanceMessage(): void {
+    if (!isAwaitingContinue.value) {
+      return;
+    }
+    showNextExplanationMessage();
   }
 
   function showIntervention(intervention: CoachIntervention): void {
@@ -260,7 +296,16 @@ export function useCoachGameFlow(
           const deep = buildExplanation(intervention, cpuCharacter.value, {
             prospectDiff,
           });
-          showExplanationMessage(deep, intervention.category);
+          // 既に読み進めた分は出し直さない。未表示分だけ深掘り版に差し替える
+          // （lead は prospect の有無で変わらないので先頭が食い違うことはない）。
+          const shownCount = deep.messages.length - messageQueue.length;
+          messageQueue = deep.messages.slice(shownCount);
+          if (isAwaitingContinue.value) {
+            return;
+          }
+          // 最後まで表示済みなら、その1つを深掘り版に差し替える。
+          messageQueue = deep.messages.slice(-1);
+          showNextExplanationMessage();
         })
         .catch(() => {
           // 取得失敗は現状の PV 解説のまま（指導が対局を壊さないこと優先）。
@@ -332,6 +377,9 @@ export function useCoachGameFlow(
     clearDeadline();
     boardStore.clearMarks();
     isActive.value = false;
+    isAwaitingContinue.value = false;
+    messageQueue = [];
+    pendingChoices = null;
     currentIntervention = null;
   }
 
@@ -568,6 +616,9 @@ export function useCoachGameFlow(
       clearDialogue();
     }
     isActive.value = false;
+    isAwaitingContinue.value = false;
+    messageQueue = [];
+    pendingChoices = null;
     currentIntervention = null;
     pendingRedo = null;
     // 対局の区切り（中断・リマッチ・勝敗確定）なので敗着の記録も捨てる。
@@ -579,6 +630,8 @@ export function useCoachGameFlow(
 
   return {
     isActive,
+    isAwaitingContinue,
+    advanceMessage,
     runCoachedMove,
     selectCoachChoice,
     cancel,

@@ -98,6 +98,8 @@ const {
   isBoardDisabled,
   cutinType,
   isCoachActive,
+  isCoachAwaitingContinue,
+  advanceCoachMessage,
   startGame,
   handlePlaceStone,
   handleUndo,
@@ -148,6 +150,21 @@ function handleEscapeKey(event: KeyboardEvent): void {
   }
 }
 
+/**
+ * 指導の解説は1メッセージずつ見せる（吹き出しに 2〜3 行しか入らないため）。
+ * 続きがあるときは Space / Enter でも送れるようにする（盤は介入中 disabled
+ * なので着手キーとは競合しない）。
+ */
+function handleCoachAdvanceKey(event: KeyboardEvent): void {
+  if (!isCoachAwaitingContinue.value || isCutinVisible.value) {
+    return;
+  }
+  if (event.key === " " || event.key === "Enter") {
+    event.preventDefault();
+    advanceCoachMessage();
+  }
+}
+
 // ゲーム開始
 onMounted(async () => {
   startGame();
@@ -159,6 +176,7 @@ onMounted(async () => {
     boardElement.focus({ focusVisible: false } as FocusOptions);
   }
   window.addEventListener("keydown", handleEscapeKey);
+  window.addEventListener("keydown", handleCoachAdvanceKey);
 
   // 盤面拡大確認ダイアログ
   if (
@@ -172,6 +190,7 @@ onMounted(async () => {
 onUnmounted(() => {
   keyboardNav.detachKeyListener();
   window.removeEventListener("keydown", handleEscapeKey);
+  window.removeEventListener("keydown", handleCoachAdvanceKey);
   // セリフをクリア
   dialogStore.reset();
 });
@@ -373,12 +392,14 @@ const gameEndMessage = computed(() => {
           </div>
           <div
             class="dialog-bubble"
+            :class="{ 'is-clickable': isCoachAwaitingContinue }"
             :style="{
               borderColor:
                 cpuCharacter === 'fubuki'
                   ? 'var(--color-fubuki-primary)'
                   : 'var(--color-miko-primary)',
             }"
+            @click="advanceCoachMessage"
           >
             <div
               class="dialog-character-name"
@@ -393,6 +414,13 @@ const gameEndMessage = computed(() => {
             </div>
             <div class="dialog-text-wrapper">
               <DialogText :nodes="dialogStore.currentMessage.text" />
+            </div>
+            <!-- 指導の解説に続きがあるときの送りインジケータ -->
+            <div
+              v-if="isCoachAwaitingContinue"
+              class="dialog-continue"
+            >
+              ▼
             </div>
           </div>
         </div>
@@ -609,6 +637,30 @@ const gameEndMessage = computed(() => {
 .dialog-character-name {
   font-weight: 500;
   font-size: var(--size-14);
+}
+
+.dialog-bubble.is-clickable {
+  cursor: pointer;
+}
+
+/* 続きがあることを示す三角。押し下げずに右下へ重ねる。 */
+.dialog-continue {
+  position: absolute;
+  right: var(--size-8);
+  bottom: var(--size-4);
+  font-size: var(--size-12);
+  color: var(--color-text-secondary);
+  animation: coach-continue-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes coach-continue-blink {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .dialog-text-wrapper {
