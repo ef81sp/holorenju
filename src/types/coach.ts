@@ -14,10 +14,11 @@ import type {
 } from "./review";
 
 /**
- * 介入カテゴリ（docs/coach-mode/01 §2.4）。優先度は missedWin/allowedLoss（最高）
- * → missedDoubleMise（高）→ betterMove（通常）。
+ * 介入カテゴリ（docs/coach-mode/01 §2.4）。優先度は missedFive（最高。探索前の
+ * 即時判定）→ missedWin/allowedLoss → missedDoubleMise（高）→ betterMove（通常）。
  */
 export type CoachInterventionCategory =
+  | "missedFive"
   | "missedWin"
   | "allowedLoss"
   | "missedDoubleMise"

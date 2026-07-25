@@ -55,7 +55,7 @@ const THREAT_LABEL: Record<ForcedLossType, string> = {
   "double-four": "四四",
 };
 
-/** 盤に出す手順マークの上限（見づらさ回避） */
+/** 盤に出す手順マークの上限（見づらさ回避。自分の攻め手を数える） */
 const MAX_SEQUENCE_MARKS = 6;
 
 /** betterMove の予想手順で示す手数の上限 */
@@ -236,9 +236,13 @@ function buildMarks(
   ];
 
   if (sequence) {
-    const limit = Math.min(sequence.length, MAX_SEQUENCE_MARKS);
+    // sequence は [攻め1, 受け1, 攻め2, …] の交互列。相手の受け手まで同じ丸で
+    // 並べると「①②③と自分が順に打つ」ように見えるため、自分の攻め手だけに
+    // 番号を振る（先頭 = bestMove は上で "1" 済み）。
+    const attacks = sequence.filter((_, i) => i % 2 === 0);
+    const limit = Math.min(attacks.length, MAX_SEQUENCE_MARKS);
     for (let i = 1; i < limit; i++) {
-      const pos = sequence[i];
+      const pos = attacks[i];
       if (pos) {
         marks.push({
           positions: [pos],

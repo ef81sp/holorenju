@@ -73,6 +73,19 @@ describe("buildExplanation", () => {
       expect(bestMark).toBeDefined();
     });
 
+    test("盤の番号マークは自分の攻め手だけ（相手の受け手には振らない）", () => {
+      const exp = buildExplanation(intervention, "fubuki");
+      const numbered = exp.marks.filter(
+        (m) => m.markType === "circle" && m.label && /^\d+$/.test(m.label),
+      );
+      // 手順 [攻め BEST, 受け(8,8), 攻め(9,9)] → 番号は BEST=1 と (9,9)=2 のみ。
+      expect(numbered.map((m) => m.label)).toEqual(["1", "2"]);
+      expect(numbered[1]?.positions[0]).toEqual({ row: 9, col: 9 });
+      expect(
+        exp.marks.some((m) => m.positions[0]?.row === 8 && m.label === "2"),
+      ).toBe(false);
+    });
+
     test("VCF などの内部名はセリフに出さない", () => {
       const exp = buildExplanation(intervention, "fubuki");
       const text = joinText(exp.messages).toLowerCase();

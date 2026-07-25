@@ -132,6 +132,15 @@ const samples: {
     },
   },
   {
+    title: "missedFive（五の見逃し。探索前の即時判定）",
+    intervention: {
+      category: "missedFive",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: 100000,
+    },
+  },
+  {
     title: "allowedLoss（相手の四追いを許した / vcf）",
     intervention: {
       category: "allowedLoss",

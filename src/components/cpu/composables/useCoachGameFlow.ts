@@ -21,7 +21,7 @@ import type {
   CoachExplanation,
   CoachIntervention,
 } from "@/types/coach";
-import type { Position } from "@/types/game";
+import type { BoardState, Position, StoneColor } from "@/types/game";
 
 import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
 import {
@@ -43,7 +43,9 @@ import {
   type CoachFlowResult,
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
+import { findMissedImmediateWin } from "@/logic/cpu/coach/coachImmediateWin";
 import { shouldSkipCoaching } from "@/logic/cpu/coach/coachSkip";
+import { PATTERN_SCORES } from "@/logic/cpu/evaluation/patternScores";
 import { formatMove } from "@/logic/gameRecordParser";
 import { useBoardStore } from "@/stores/boardStore";
 import { useCpuGameStore } from "@/stores/cpuGameStore";
@@ -345,6 +347,32 @@ export function useCoachGameFlow(
     currentMoveHistory = moveHistory;
     currentPlayerFirst = playerFirst;
 
+    // ── 探索前の即時チェック: 五の見逃し ──
+    // fullEval は詰み検出サブパスのテールが長く、実測で 10〜18 秒かかる局面が
+    // ある。デッドラインを超えると介入は破棄されるため、一番わかりやすい
+    // 「そこに打てば五だった」がそのまま流れていた（2026-07-25 の実プレイ）。
+    // 盤1枚の全走査で分かる判定なので、探索を待たずにここで済ませる。
+    const missedFive = playedMove
+      ? findMissedImmediateWin(
+          boardWithoutMove(playedMove),
+          playerColor(),
+          playedMove,
+        )
+      : null;
+    if (missedFive && playedMove) {
+      dispatch(
+        generation,
+        onEvalResult(state, {
+          category: "missedFive",
+          bestMove: missedFive,
+          playedMove,
+          scoreDiff: PATTERN_SCORES.FIVE,
+        }),
+      );
+      startCpuThinking(generation);
+      return;
+    }
+
     // 評価（介入判定は評価完了で即分岐）。
     const evalStartedAt = performance.now();
     evaluateMove(moveHistory, playerFirst)
@@ -368,7 +396,11 @@ export function useCoachGameFlow(
         dispatch(generation, onEvalResult(state, null));
       });
 
-    // CPU 思考（並列）。
+    startCpuThinking(generation);
+  }
+
+  /** CPU 思考を並列に走らせ、応手到着で状態機械へ流す。 */
+  function startCpuThinking(generation: number): void {
     const cpuPromise = requestMove(
       cpuGameStore.board,
       cpuGameStore.currentTurn,
@@ -386,6 +418,20 @@ export function useCoachGameFlow(
       // デッドラインは CPU 応手準備完了から測る。
       startDeadline(generation);
     });
+  }
+
+  /** プレイヤーの石色。 */
+  function playerColor(): StoneColor {
+    return cpuGameStore.playerFirst ? "black" : "white";
+  }
+
+  /** 実手を取り除いた盤面のコピー（着手前の局面）。 */
+  function boardWithoutMove(playedMove: Position): BoardState {
+    return cpuGameStore.board.map((line, row) =>
+      line.map((cell, col) =>
+        row === playedMove.row && col === playedMove.col ? null : cell,
+      ),
+    );
   }
 
   function startDeadline(generation: number): void {

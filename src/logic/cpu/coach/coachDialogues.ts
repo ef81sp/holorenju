@@ -173,6 +173,30 @@ const BUILDERS: Record<
   CoachInterventionCategory,
   Record<CoachCharacter, DialogueBuilder>
 > = {
+  // 探索を待たずに判定する「五の見逃し」。一番わかりやすい勝ち逃しなので
+  // 理屈をこねず、そこに打てば勝ちだったことだけを伝える。
+  missedFive: {
+    fubuki: (ctx, e) => [
+      {
+        text: `あっ、${ctx.bestCoord}だよ！そこに打てば五が並んで勝ちだったんだ。`,
+        emotion: e.think,
+      },
+      {
+        text: `${ctx.playedCoord}に打つ前に、自分の石が4つ並んでいないか見てみてね。`,
+        emotion: e.present,
+      },
+    ],
+    miko: (ctx, e) => [
+      {
+        text: `${ctx.bestCoord}！そこに打ってれば五で勝ちだったのに〜！`,
+        emotion: e.think,
+      },
+      {
+        text: `${ctx.playedCoord}の前に、自分の4つ並びを探すのだ！`,
+        emotion: e.present,
+      },
+    ],
+  },
   missedWin: {
     fubuki: (ctx, e) => [
       {
