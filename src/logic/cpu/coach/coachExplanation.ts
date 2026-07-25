@@ -29,6 +29,7 @@ import { formatMove } from "@/logic/gameRecordParser";
 import {
   buildDialogueMessages,
   prospectCategoryTerm,
+  prospectTermRank,
   type CoachCharacter,
   type CoachDialogueContext,
   type ProspectMention,
@@ -69,9 +70,9 @@ const MAX_PROSPECT_GAINS = 2;
 /** 差分解説で語る相手の高カテゴリ点の上限 */
 const MAX_PROSPECT_REMOVALS = 1;
 
-/** 用語のおおまかな強さ（同座標での「より強い/弱い」比較用）。四三/達四=3 > 活三=2。 */
+/** 用語のおおまかな強さ（SSoT は coachDialogues の TERM_RANK）。 */
 function termRank(term: string): number {
-  return term === "活三" ? 2 : 3;
+  return prospectTermRank(term);
 }
 
 function positionKey(p: Position): string {
@@ -110,14 +111,24 @@ function rankMapByPosition(
  * - oppRemovals: 実手だと相手に許すが最善手なら消せる相手の高カテゴリ点
  *
  * どちらも言語化可能カテゴリ（`prospectCategoryTerm`）のみ対象。|score| 降順の上位。
+ * 実手の座標は除外する（打ち直せば空くので最善手後のサマリには載るが、「その手より
+ * 提示手が良い」と言った直後に実手を「狙える点」として挙げると矛盾して聞こえる）。
  */
-function analyzeProspectDiff(diff: ProspectDiff): {
+function analyzeProspectDiff(
+  diff: ProspectDiff,
+  playedMove: Position,
+): {
   selfGains: ProspectMention[];
   oppRemovals: ProspectMention[];
+  defenseFirst: boolean;
 } {
+  const playedKey = positionKey(playedMove);
   const playedSelfRanks = rankMapByPosition(diff.played, false);
   const gains = diff.best.points
     .flatMap((pt) => {
+      if (positionKey(pt.position) === playedKey) {
+        return [];
+      }
       const term = prospectCategoryTerm(pt.selfCategory);
       if (!term) {
         return [];
@@ -137,6 +148,9 @@ function analyzeProspectDiff(diff: ProspectDiff): {
   const bestOppRanks = rankMapByPosition(diff.best, true);
   const removals = diff.played.points
     .flatMap((pt) => {
+      if (positionKey(pt.position) === playedKey) {
+        return [];
+      }
       const term = prospectCategoryTerm(pt.opponentCategory);
       if (!term) {
         return [];
@@ -151,13 +165,17 @@ function analyzeProspectDiff(diff: ProspectDiff): {
     })
     .sort((a, b) => b.score - a.score);
 
+  const selfGains = gains.slice(0, MAX_PROSPECT_GAINS);
+  const oppRemovals = removals.slice(0, MAX_PROSPECT_REMOVALS);
+  // 消せる点のほうが強ければ受けを主文にする（相手の五・四を止める必須の受けを
+  // 「自分の活三が育つ」と攻めの言葉で説明すると手の意味を取り違えさせるため）。
+  const topGainRank = selfGains[0] ? termRank(selfGains[0].term) : 0;
+  const topRemovalRank = oppRemovals[0] ? termRank(oppRemovals[0].term) : 0;
+
   return {
-    selfGains: gains
-      .slice(0, MAX_PROSPECT_GAINS)
-      .map(({ term, coord }) => ({ term, coord })),
-    oppRemovals: removals
-      .slice(0, MAX_PROSPECT_REMOVALS)
-      .map(({ term, coord }) => ({ term, coord })),
+    selfGains: selfGains.map(({ term, coord }) => ({ term, coord })),
+    oppRemovals: oppRemovals.map(({ term, coord }) => ({ term, coord })),
+    defenseFirst: topRemovalRank >= topGainRank && topRemovalRank > 0,
   };
 }
 
@@ -179,6 +197,25 @@ function toCoachCharacter(character: CharacterType): CoachCharacter {
   return character === "miko" ? "miko" : "fubuki";
 }
 
+/** 提示手マークのラベル（打ち直し待ちのガイドでも同じ見た目を使う） */
+export const BEST_MOVE_MARK_LABEL = "ここ！";
+
+/**
+ * 「打ち直す」を選んだあと、着手までの間だけ盤に残す提示手マーク（02 §2.5）。
+ *
+ * 打ち直すと解説の吹き出しも介入マークも消えるため、これが無いと提示手を
+ * 記憶していないと打ち直せない。実手の cross は盤から石ごと消えるので出さない。
+ */
+export function buildRedoGuideMarks(bestMove: Position): CoachMark[] {
+  return [
+    {
+      positions: [bestMove],
+      markType: "circle",
+      label: BEST_MOVE_MARK_LABEL,
+    },
+  ];
+}
+
 /** bestMove / 実手 / 手順番号 / 両ミセ標的の盤面マークを組み立てる。 */
 function buildMarks(
   intervention: CoachIntervention,
@@ -190,7 +227,7 @@ function buildMarks(
       positions: [intervention.bestMove],
       markType: "circle",
       // 手順があるなら先頭手として番号を振る。
-      label: sequence ? "1" : "ここ！",
+      label: sequence ? "1" : BEST_MOVE_MARK_LABEL,
     },
     { positions: [intervention.playedMove], markType: "cross" },
   ];
@@ -243,6 +280,7 @@ export function buildExplanation(
   let targetPositions: Position[] = [];
   let prospectGains: ProspectMention[] | undefined = undefined;
   let prospectRemovals: ProspectMention[] | undefined = undefined;
+  let prospectDefenseFirst = false;
 
   switch (intervention.category) {
     case "missedWin":
@@ -268,10 +306,14 @@ export function buildExplanation(
         .map((p) => formatMove(p));
       // prospect 内訳があれば差分を語る（有意な差分が無ければ PV へフォールバック）。
       if (opts?.prospectDiff) {
-        const analysis = analyzeProspectDiff(opts.prospectDiff);
+        const analysis = analyzeProspectDiff(
+          opts.prospectDiff,
+          intervention.playedMove,
+        );
         if (analysis.selfGains.length > 0 || analysis.oppRemovals.length > 0) {
           prospectGains = analysis.selfGains;
           prospectRemovals = analysis.oppRemovals;
+          prospectDefenseFirst = analysis.defenseFirst;
         }
       }
       break;
@@ -290,6 +332,7 @@ export function buildExplanation(
     hasSequence: sequence !== undefined,
     prospectGains,
     prospectRemovals,
+    prospectDefenseFirst,
   };
 
   const messages = buildDialogueMessages(intervention.category, charKey, ctx);

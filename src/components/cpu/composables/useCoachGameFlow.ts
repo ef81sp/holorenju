@@ -24,8 +24,14 @@ import type {
 import type { Position } from "@/types/game";
 
 import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
-import { buildApprovalMessage } from "@/logic/cpu/coach/coachDialogues";
-import { buildExplanation } from "@/logic/cpu/coach/coachExplanation";
+import {
+  buildApprovalMessage,
+  buildRedoGuideMessage,
+} from "@/logic/cpu/coach/coachDialogues";
+import {
+  buildExplanation,
+  buildRedoGuideMarks,
+} from "@/logic/cpu/coach/coachExplanation";
 import {
   initialCoachFlowState,
   onCpuResult,
@@ -52,10 +58,11 @@ import { useCoachEvaluator } from "./useCoachEvaluator";
 const COACH_MARK_DIALOGUE_INDEX = -3;
 
 /** デッドライン（CPU 応手準備完了からの猶予、ミリ秒） */
-// 実測: 序盤の fullEval は ~3 秒（easy CPU の応手準備は ~2 秒）。500ms では
-// 評価がほぼ常にデッドライン負けして介入が出ないため、指導を選んだプレイヤーは
-// 多少の待ちを許容するとみなして CPU 応手準備完了から 3 秒待つ。
-const DEFAULT_DEADLINE_MS = 3000;
+// 実測（2026-07-25 の実プレイ計測）: fullEval は序盤 ~3.1 秒、石数が増えると
+// ~5.2 秒まで伸びる。3 秒では隅打ちのような露骨な悪手すらデッドライン負けで
+// 取りこぼしたため（指導対局として機能しない）、実測の上振れを吸収できる
+// 8 秒に置く。CPU 思考と並列に走るので実際の追加待ちは評価時間との差分のみ。
+const DEFAULT_DEADLINE_MS = 8000;
 
 /** 正解打ち直しの承認セリフを見せてから CPU が着手するまでの間（ミリ秒） */
 const APPROVAL_LINGER_MS = 1200;
@@ -241,6 +248,23 @@ export function useCoachGameFlow(
     }
   }
 
+  /** 打ち直し待ちの間、提示手のマークとガイドセリフを盤に残す。 */
+  function showRedoGuide(bestMove: Position): void {
+    boardStore.addMarks(
+      buildRedoGuideMarks(bestMove).map((mark) => ({
+        positions: mark.positions,
+        markType: mark.markType,
+        label: mark.label,
+      })),
+      COACH_MARK_DIALOGUE_INDEX,
+    );
+    const guide = buildRedoGuideMessage(
+      toCoachCharacter(cpuCharacter.value),
+      formatMove(bestMove),
+    );
+    showCoachMessage({ text: guide.text, emotion: guide.emotion });
+  }
+
   /** ライフサイクル終了の後始末。CPU 応手適用後・undo 後・打ち切り時に呼ぶ。 */
   function finish(): void {
     clearDeadline();
@@ -271,6 +295,9 @@ export function useCoachGameFlow(
     if (cpuGameStore.isGameOver) {
       return;
     }
+
+    // 打ち直し待ちのガイドマークは着手した時点で役目を終える。
+    boardStore.clearMarks();
 
     const moveIndex = cpuGameStore.moveCount - 1;
     const playedMove = cpuGameStore.moveHistory[moveIndex] ?? null;
@@ -380,11 +407,15 @@ export function useCoachGameFlow(
     const generation = activeGeneration;
     if (choiceId === "redo") {
       recordEvent("redo");
+      const { bestMove } = currentIntervention;
       pendingRedo = {
         moveIndex: currentMoveIndex,
-        bestMove: currentIntervention.bestMove,
+        bestMove,
       };
       dispatch(generation, onRedo(state));
+      // undo/settle でマークとセリフが消えたあとに提示手のガイドを残す
+      // （消えたままだと提示手を覚えていないと打ち直せない）。
+      showRedoGuide(bestMove);
     } else if (choiceId === "proceed") {
       recordEvent("proceed");
       dispatch(generation, onProceed(state));

@@ -43,16 +43,42 @@ const STRONG_DIFF = 400;
  * `prospect.zig` の `categoryNameSlice`。
  */
 const PROSPECT_CATEGORY_TERM: Record<string, string> = {
+  WIN: "五", // 打てば五連（勝ち）
   FOUR_THREE: "四三", // 四と活三の複合（勝ちに直結）
   SOLO_F4: "達四", // 止められない四
+  DOUBLE_FOUR_WHITE: "四四", // 白の四四（白に禁手はない）
+  DOUBLE_THREE_WHITE: "三三", // 白の三三（白に禁手はない）
+  SOLO_B4: "四", // 止め四。受けを強要する点であることは確実
+  B4_F2: "四", // 止め四（＋活二）。四を作る点であることは確実
   SOLO_F3: "活三", // 両端の開いた三
   F3_F2: "活三", // 活三（＋活二）。活三を作る点であることは確実
   F3_B3: "活三", // 活三（＋止め三）。活三を作る点であることは確実
+};
+// DOUBLE_THREE_BLACK_RISK は黒の三三（禁手）で「作れる点」と言うと誤解を招くため
+// 意図的に載せない。
+
+/**
+ * 用語のおおまかな強さ。同座標での「より強い/弱い」比較と、
+ * 攻め（育つ点）と受け（消せる点）のどちらを主文にするかの判断に使う。
+ */
+const TERM_RANK: Record<string, number> = {
+  五: 5,
+  四三: 4,
+  達四: 4,
+  四四: 4,
+  三三: 3,
+  活三: 2,
+  四: 2,
 };
 
 /** prospect カテゴリ正準名を連珠用語へ。語れないカテゴリは undefined。 */
 export function prospectCategoryTerm(category: string): string | undefined {
   return PROSPECT_CATEGORY_TERM[category];
+}
+
+/** 連珠用語のおおまかな強さ（未知の用語は最弱扱い）。 */
+export function prospectTermRank(term: string): number {
+  return TERM_RANK[term] ?? 1;
 }
 
 /** 差分解説で言及する空点（用語 + 座標）。 */
@@ -85,11 +111,25 @@ export interface CoachDialogueContext {
   prospectGains?: ProspectMention[];
   /** 最善手が消せる相手の高カテゴリ点（betterMove の prospect 深掘り） */
   prospectRemovals?: ProspectMention[];
+  /**
+   * 受け（相手の点を消す）を主文にするか。
+   *
+   * 相手の五・四を止める必須の受けを「自分の活三が育つ」と攻めの言葉で説明すると
+   * 手の意味を取り違えさせるため、消せる点のほうが強いときは受けを先に語る。
+   */
+  prospectDefenseFirst?: boolean;
 }
 
 /** 「四三（K10）」のような用語+座標の連結。 */
 function mentionText(m: ProspectMention): string {
   return `${m.term}（${m.coord}）`;
+}
+
+/**
+ * 受けの言い回し。消す点が提示手そのものなら座標の重複を避ける。
+ */
+function removalText(m: ProspectMention, bestCoord: string): string {
+  return m.coord === bestCoord ? `相手の${m.term}` : `相手の${mentionText(m)}`;
 }
 
 type DialogueBuilder = (
@@ -137,7 +177,9 @@ const BUILDERS: Record<
   allowedLoss: {
     fubuki: (ctx, e) => [
       {
-        text: `あっ、その${ctx.playedCoord}だと、相手に${ctx.threatLabel}の筋を許しちゃうよ。`,
+        // 「の筋」を足さない: threatLabel 側が既に「禁手を突く筋」のような
+        // 筋を含む語を持つため（"…筋の筋" になる）。
+        text: `あっ、その${ctx.playedCoord}だと、相手に${ctx.threatLabel}を許しちゃうよ。`,
         emotion: e.think,
       },
       {
@@ -192,13 +234,16 @@ const BUILDERS: Record<
       const removals = ctx.prospectRemovals ?? [];
       if (gains.length > 0 || removals.length > 0) {
         let detail = "";
-        if (gains.length > 0) {
+        if (removals[0] && (ctx.prospectDefenseFirst || gains.length === 0)) {
+          detail += `${ctx.bestCoord}なら、${removalText(removals[0], ctx.bestCoord)}を止められるんだ。今の手だとそこを許しちゃうよ。`;
+          if (gains.length > 0) {
+            detail += `そのうえで${gains.map(mentionText).join("と")}も狙えるんだよ。`;
+          }
+        } else {
           detail += `${ctx.bestCoord}なら${gains.map(mentionText).join("と")}を狙える点が育つんだ。今の手だとそこまで作れていないよ。`;
           if (removals[0]) {
-            detail += `それに、相手の${mentionText(removals[0])}も消せるんだ。`;
+            detail += `それに、${removalText(removals[0], ctx.bestCoord)}も消せるんだ。`;
           }
-        } else if (removals[0]) {
-          detail += `${ctx.bestCoord}なら、相手の${mentionText(removals[0])}を消せるんだ。今の手はそれを許しちゃうよ。`;
         }
         messages.push({ text: detail, emotion: e.present });
       } else if (ctx.pvCoords.length > 0) {
@@ -221,13 +266,16 @@ const BUILDERS: Record<
       const removals = ctx.prospectRemovals ?? [];
       if (gains.length > 0 || removals.length > 0) {
         let detail = "";
-        if (gains.length > 0) {
+        if (removals[0] && (ctx.prospectDefenseFirst || gains.length === 0)) {
+          detail += `${ctx.bestCoord}なら${removalText(removals[0], ctx.bestCoord)}を止められるんだよ！今の手だと許しちゃうんだ。`;
+          if (gains.length > 0) {
+            detail += `そのうえ${gains.map(mentionText).join("と")}まで狙えちゃう！`;
+          }
+        } else {
           detail += `${ctx.bestCoord}なら${gains.map(mentionText).join("と")}が作れる点が伸びるんだよ！今の手だとそこがまだなんだ。`;
           if (removals[0]) {
-            detail += `しかも相手の${mentionText(removals[0])}まで消せちゃう！`;
+            detail += `しかも${removalText(removals[0], ctx.bestCoord)}まで消せちゃう！`;
           }
-        } else if (removals[0]) {
-          detail += `${ctx.bestCoord}なら相手の${mentionText(removals[0])}を消せるんだよ！今の手だと許しちゃうんだ。`;
         }
         messages.push({ text: detail, emotion: e.present });
       } else if (ctx.pvCoords.length > 0) {
@@ -263,4 +311,21 @@ export function buildApprovalMessage(
       ? "そうそう、その手だよ！ばっちりだねぇ。"
       : "そうそれ！やるじゃ〜ん！";
   return { text, emotion: EMOTION[character].praise };
+}
+
+/**
+ * 「打ち直す」を選んだ直後のガイドセリフ（02 §2.5）。
+ *
+ * 打ち直しで盤が戻ると解説の吹き出しもマークも消えるため、提示手を覚えて
+ * いないと打ち直せない。提示手の座標を再掲して盤上マークと対にする。
+ */
+export function buildRedoGuideMessage(
+  character: CoachCharacter,
+  bestCoord: string,
+): CoachExplanationMessage {
+  const text =
+    character === "fubuki"
+      ? `じゃあ${bestCoord}に打ってみようか。`
+      : `それじゃ${bestCoord}にどうぞ！`;
+  return { text, emotion: EMOTION[character].present };
 }

@@ -172,6 +172,42 @@ const getMarkCenter = (mark: Mark): { x: number; y: number } => {
   };
 };
 
+/**
+ * マークラベルの描画設定
+ *
+ * 1文字（"A" / 手順番号）は従来どおりマーク内に置く。「ここ！」のような
+ * 複数文字ラベルはマーク内に押し込むと潰れて読めないため、マークの上へ
+ * 白縁取り付きで出す（盤の線や星と重なっても読めるように）。
+ */
+const markLabelConfig = (
+  label: string,
+  pos: Position,
+): Record<string, unknown> => {
+  const point = layout.positionToPixels(pos.row, pos.col);
+  const cell = layout.CELL_SIZE.value;
+  const radius = layout.STONE_RADIUS.value;
+  const isMultiChar = label.length > 1;
+  const fontSize = isMultiChar ? cell * 0.52 : Math.min(cell * 0.7, radius * 2);
+  const height = fontSize * 1.25;
+  return {
+    x: point.x - cell,
+    y: isMultiChar ? point.y - radius - height : point.y - height / 2,
+    width: cell * 2,
+    height,
+    text: label,
+    fontSize,
+    fontFamily: "sans-serif",
+    fontStyle: "900",
+    fill: BOARD_COLORS.markAccent,
+    stroke: BOARD_COLORS.markLabelOutline,
+    strokeWidth: isMultiChar ? fontSize * 0.2 : 0,
+    fillAfterStrokeEnabled: true,
+    align: "center",
+    verticalAlign: "middle",
+    listening: false,
+  };
+};
+
 // Stage configuration
 const stageConfig = computed(() => ({
   width: layout.STAGE_WIDTH.value,
@@ -570,31 +606,9 @@ onBeforeUnmount(() => {
               }"
             />
             <!-- Mark label (e.g. "A", "B", "ここ！") -->
-            <!-- 複数文字ラベルは幅に収まるようフォントを縮小（1文字時は従来サイズ維持） -->
             <v-text
               v-if="mark.label"
-              :config="{
-                x:
-                  layout.positionToPixels(pos.row, pos.col).x -
-                  layout.STONE_RADIUS.value,
-                y:
-                  layout.positionToPixels(pos.row, pos.col).y -
-                  layout.CELL_SIZE.value * 0.7 * 0.5,
-                width: layout.STONE_RADIUS.value * 2,
-                height: layout.CELL_SIZE.value * 0.7,
-                text: mark.label,
-                fontSize: Math.min(
-                  layout.CELL_SIZE.value * 0.7,
-                  (layout.STONE_RADIUS.value * 2 * 0.92) /
-                    Math.max(1, mark.label.length * 0.6),
-                ),
-                fontFamily: 'sans-serif',
-                fontStyle: '900',
-                fill: BOARD_COLORS.markAccent,
-                align: 'center',
-                verticalAlign: 'middle',
-                listening: false,
-              }"
+              :config="markLabelConfig(mark.label, pos)"
             />
           </template>
         </v-group>

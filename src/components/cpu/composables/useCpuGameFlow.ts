@@ -194,6 +194,13 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       return;
     }
 
+    // 既に石がある交点には打てない。盤クリックは RenjuBoard 側で空点しか
+    // 拾わないが、キーボード着手（WASD + Space）はカーソル位置をそのまま
+    // 渡してくるため、ここで弾かないと同じ座標が moveHistory に二重登録される。
+    if (boardStore.board[position.row]?.[position.col] !== null) {
+      return;
+    }
+
     // 黒番の場合は禁手チェック（Zig 単一ソースの thin wasm 経由。#37 P1）
     if (cpuGameStore.currentTurn === "black") {
       if (isForbiddenForBlack(boardStore.board, position.row, position.col)) {

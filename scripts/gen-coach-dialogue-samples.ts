@@ -72,6 +72,38 @@ const prospectDiff: ProspectDiff = {
   },
 };
 
+// 相手の五を止める必須の受けが最善手になるサンプル（受けを先に語るケース）。
+const defensiveProspectDiff: ProspectDiff = {
+  best: {
+    perspective: "black",
+    points: [
+      {
+        position: { row: 9, col: 10 },
+        selfCategory: "SOLO_F3",
+        opponentCategory: "WEAK",
+        score: 900,
+      },
+      {
+        position: best,
+        selfCategory: "WEAK",
+        opponentCategory: "WEAK",
+        score: 100,
+      },
+    ],
+  },
+  played: {
+    perspective: "black",
+    points: [
+      {
+        position: best,
+        selfCategory: "WEAK",
+        opponentCategory: "WIN",
+        score: 100000,
+      },
+    ],
+  },
+};
+
 const samples: {
   title: string;
   intervention: CoachIntervention;
@@ -152,6 +184,17 @@ const samples: {
       principalVariation: [best, { row: 8, col: 8 }],
     },
     opts: { prospectDiff },
+  },
+  {
+    title: "betterMove（prospect 深掘り: 相手の五を止める受け → 攻めは後）",
+    intervention: {
+      category: "betterMove",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: 2600,
+      principalVariation: [best, { row: 8, col: 8 }],
+    },
+    opts: { prospectDiff: defensiveProspectDiff },
   },
 ];
 

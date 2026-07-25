@@ -14,7 +14,12 @@ import type {
 
 import { formatMove } from "@/logic/gameRecordParser";
 
-import { buildExplanation } from "./coachExplanation";
+import { buildRedoGuideMessage } from "./coachDialogues";
+import {
+  BEST_MOVE_MARK_LABEL,
+  buildExplanation,
+  buildRedoGuideMarks,
+} from "./coachExplanation";
 
 const BEST: Position = { row: 7, col: 7 };
 const PLAYED: Position = { row: 3, col: 3 };
@@ -167,6 +172,25 @@ describe("buildExplanation", () => {
     });
   });
 
+  describe("allowedLoss の語の重複", () => {
+    test("「禁手を突く筋」に「の筋」を足して二重にしない", () => {
+      const text = joinText(
+        buildExplanation(
+          {
+            category: "allowedLoss",
+            bestMove: BEST,
+            playedMove: PLAYED,
+            scoreDiff: 3000,
+            opponentThreat: "forbidden-trap",
+          },
+          "fubuki",
+        ).messages,
+      );
+      expect(text).toContain("禁手を突く筋");
+      expect(text).not.toContain("筋の筋");
+    });
+  });
+
   describe("betterMove + prospect 内訳（Phase 4）", () => {
     const GAIN: Position = { row: 9, col: 10 };
     const OPP: Position = { row: 2, col: 11 };
@@ -224,6 +248,76 @@ describe("buildExplanation", () => {
       );
       expect(text).toContain("相手");
       expect(text).toContain("四三");
+      expect(text).toContain(formatMove(OPP));
+    });
+
+    test("相手の五を止める受けは、自分の活三が育つ話より先に語る", () => {
+      // 相手が五を作れる点（＝必須の受け）を「活三が育つ」と攻めの言葉で
+      // 説明すると手の意味を取り違えさせる（2026-07-25 の実プレイで実際に発生）。
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [
+            point(GAIN, "SOLO_F3", "WEAK", 800),
+            point(BEST, "WEAK", "WEAK", 100),
+          ],
+        },
+        played: {
+          perspective: "black",
+          points: [point(BEST, "WEAK", "WIN", 100000)],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      const defenseAt = text.indexOf("五");
+      const gainAt = text.indexOf("活三");
+      expect(defenseAt).toBeGreaterThanOrEqual(0);
+      expect(gainAt).toBeGreaterThanOrEqual(0);
+      expect(defenseAt).toBeLessThan(gainAt);
+      // 消す点が提示手そのものなら座標を重ねて言わない。
+      expect(text).not.toContain(`五（${formatMove(BEST)}）`);
+    });
+
+    test("実手そのものの座標は「狙える点」として挙げない", () => {
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [
+            point(PLAYED, "SOLO_B4", "WEAK", 2000),
+            point(GAIN, "SOLO_F3", "WEAK", 800),
+          ],
+        },
+        played: {
+          perspective: "black",
+          points: [point(GAIN, "WEAK", "WEAK", 100)],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      expect(text).toContain(formatMove(GAIN));
+      expect(text).not.toContain(`（${formatMove(PLAYED)}）`);
+    });
+
+    test("止め四を作られる点も受けとして語れる", () => {
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [point(OPP, "WEAK", "WEAK", 100)],
+        },
+        played: {
+          perspective: "black",
+          points: [point(OPP, "WEAK", "SOLO_B4", 2000)],
+        },
+      };
+      const text = joinText(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
+          .messages,
+      );
+      expect(text).toContain("四");
       expect(text).toContain(formatMove(OPP));
     });
 
@@ -287,6 +381,25 @@ describe("buildExplanation", () => {
       );
       const miko = joinText(buildExplanation(intervention, "miko").messages);
       expect(fubuki).not.toBe(miko);
+    });
+  });
+
+  describe("打ち直し待ちのガイド", () => {
+    test("提示手の circle マークだけを残す（実手の cross は石ごと消えるため出さない）", () => {
+      const marks = buildRedoGuideMarks(BEST);
+      expect(marks).toEqual([
+        {
+          positions: [BEST],
+          markType: "circle",
+          label: BEST_MOVE_MARK_LABEL,
+        },
+      ]);
+    });
+
+    test("ガイドセリフは提示手の座標を再掲する", () => {
+      const coord = formatMove(BEST);
+      expect(buildRedoGuideMessage("fubuki", coord).text).toContain(coord);
+      expect(buildRedoGuideMessage("miko", coord).text).toContain(coord);
     });
   });
 });
