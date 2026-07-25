@@ -131,15 +131,32 @@ export interface CoachMark {
 }
 
 /**
+ * 解説の1ビュー（docs/coach-mode/07）。
+ *
+ * 「狙い」「攻めの流れ」「相手の攻め」など、話の切り口ごとにセリフと盤面マークを
+ * 束ねたもの。右パネルのボタンで切り替える。
+ */
+export interface CoachExplanationView {
+  /** 識別子（切り替えの選択状態に使う） */
+  id: string;
+  /** 右パネルのボタン文言 */
+  label: string;
+  /** このビューのセリフ */
+  messages: CoachExplanationMessage[];
+  /** このビューの盤面マーク */
+  marks: CoachMark[];
+}
+
+/**
  * 介入カテゴリから生成した解説（純関数 `buildExplanation` の出力）。
  *
  * セリフ・マーク・盤上手順をエンジン出力のみを根拠に組み立てたもの（00 §4.4）。
  */
 export interface CoachExplanation {
-  /** キャラのセリフ列（感情 ID 付き） */
-  messages: CoachExplanationMessage[];
-  /** 盤面マーク指示（bestMove circle・実手 cross・手順番号など） */
-  marks: CoachMark[];
+  /** 全ビュー共通の導入（「ここは○○より△△が良かったねぇ」） */
+  lead: CoachExplanationMessage;
+  /** 話の切り口（1つ以上。先頭が既定。1つだけなら切り替えを出さない） */
+  views: CoachExplanationView[];
   /** 盤上で見せる手順（missedWin の詰み手順。先頭手 = bestMove） */
   sequence?: Position[];
 }
@@ -160,7 +177,7 @@ export interface CoachExplanationOptions {
    * 最善手からの攻めの流れ（予想手順をなぞって得た「自分の手が作る形」）。
    *
    * prospect は1手先の点しか見ないため、数手先の筋はこちらで語る
-   * （`coachAttackFlow.describeAttackFlow` の出力）。
+   * （`coachAttackFlow.describeAttackFlow` の出力をそのまま渡す）。
    */
-  attackFlow?: { coord: string; shape: string }[];
+  attackFlow?: { position: Position; shape: string | null }[];
 }

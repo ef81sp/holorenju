@@ -4,7 +4,12 @@
 
 import { describe, expect, test } from "vitest";
 
-import type { CoachIntervention } from "@/types/coach";
+import type {
+  CoachExplanation,
+  CoachExplanationMessage,
+  CoachIntervention,
+  CoachMark,
+} from "@/types/coach";
 import type { Position } from "@/types/game";
 import type {
   ForcedWinNode,
@@ -29,6 +34,23 @@ function joinText(messages: { text: string }[]): string {
   return messages.map((m) => m.text).join(" ");
 }
 
+/** 導入 + 全ビューの本文（ビュー分割前の messages 相当）。 */
+function allMessages(exp: CoachExplanation): CoachExplanationMessage[] {
+  return [exp.lead, ...exp.views.flatMap((v) => v.messages)];
+}
+
+/** 既定ビューの盤面マーク（ビュー分割前の marks 相当）。 */
+function defaultMarks(exp: CoachExplanation): CoachMark[] {
+  return exp.views[0]?.marks ?? [];
+}
+
+/** 解説全体の本文を連結する（テストの多くは文言の有無だけを見る）。 */
+function textOf(exp: CoachExplanation): string {
+  return allMessages(exp)
+    .map((m) => m.text)
+    .join(" ");
+}
+
 describe("buildExplanation", () => {
   describe("missedWin", () => {
     const tree: ForcedWinNode = {
@@ -51,7 +73,7 @@ describe("buildExplanation", () => {
 
     test("詰み種別を名指しし、手順を返す", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      expect(joinText(exp.messages)).toContain("四追い");
+      expect(textOf(exp)).toContain("四追い");
       expect(exp.sequence).toBeDefined();
     });
 
@@ -67,7 +89,7 @@ describe("buildExplanation", () => {
 
     test("bestMove の circle マークを含む", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const bestMark = exp.marks.find(
+      const bestMark = defaultMarks(exp).find(
         (m) => m.markType === "circle" && m.positions[0] === BEST,
       );
       expect(bestMark).toBeDefined();
@@ -75,20 +97,22 @@ describe("buildExplanation", () => {
 
     test("盤の番号マークは自分の攻め手だけ（相手の受け手には振らない）", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const numbered = exp.marks.filter(
+      const numbered = defaultMarks(exp).filter(
         (m) => m.markType === "circle" && m.label && /^\d+$/.test(m.label),
       );
       // 手順 [攻め BEST, 受け(8,8), 攻め(9,9)] → 番号は BEST=1 と (9,9)=2 のみ。
       expect(numbered.map((m) => m.label)).toEqual(["1", "2"]);
       expect(numbered[1]?.positions[0]).toEqual({ row: 9, col: 9 });
       expect(
-        exp.marks.some((m) => m.positions[0]?.row === 8 && m.label === "2"),
+        defaultMarks(exp).some(
+          (m) => m.positions[0]?.row === 8 && m.label === "2",
+        ),
       ).toBe(false);
     });
 
     test("VCF などの内部名はセリフに出さない", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const text = joinText(exp.messages).toLowerCase();
+      const text = textOf(exp).toLowerCase();
       expect(text).not.toContain("vcf");
       expect(text).not.toContain("vct");
     });
@@ -106,7 +130,7 @@ describe("buildExplanation", () => {
 
     test("相手の詰み筋の種類と受けの最善手を語る", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const text = joinText(exp.messages);
+      const text = textOf(exp);
       expect(text).toContain("追い詰め");
       expect(text).toContain(formatMove(BEST));
     });
@@ -132,14 +156,14 @@ describe("buildExplanation", () => {
 
     test("両ミセの2標的を座標付きで示す", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const text = joinText(exp.messages);
+      const text = textOf(exp);
       expect(text).toContain(formatMove(targets[0]!));
       expect(text).toContain(formatMove(targets[1]!));
     });
 
     test("標的の A/B マークを含む", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const labels = exp.marks
+      const labels = defaultMarks(exp)
         .map((m) => m.label)
         .filter((l): l is string => l !== undefined);
       expect(labels).toContain("A");
@@ -158,7 +182,7 @@ describe("buildExplanation", () => {
 
     test("詰み用の文言が混入しない", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const text = joinText(exp.messages);
+      const text = textOf(exp);
       expect(text).not.toContain("四追い");
       expect(text).not.toContain("追い詰め");
       expect(text).not.toContain("詰み");
@@ -167,7 +191,7 @@ describe("buildExplanation", () => {
 
     test("principalVariation があれば予想手順を示す", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const text = joinText(exp.messages);
+      const text = textOf(exp);
       expect(text).toContain(formatMove(BEST));
       expect(text).toContain(formatMove({ row: 8, col: 8 }));
     });
@@ -180,8 +204,8 @@ describe("buildExplanation", () => {
         scoreDiff: 200,
       };
       const exp = buildExplanation(noPv, "fubuki");
-      expect(joinText(exp.messages)).toContain(formatMove(BEST));
-      expect(exp.messages.length).toBeGreaterThan(0);
+      expect(textOf(exp)).toContain(formatMove(BEST));
+      expect(allMessages(exp).length).toBeGreaterThan(0);
     });
   });
 
@@ -203,7 +227,7 @@ describe("buildExplanation", () => {
         },
         "fubuki",
       );
-      const text = joinText(explanation.messages);
+      const text = textOf(explanation);
       expect(text).toContain(formatMove(attack1));
       expect(text).toContain(formatMove(attack2));
       expect(text).not.toContain(formatMove(defense1));
@@ -213,7 +237,7 @@ describe("buildExplanation", () => {
 
     test("攻め手が1つだけなら「追われる」ではなくその点を打たれる形で言う", () => {
       const spot: Position = { row: 5, col: 5 };
-      const text = joinText(
+      const text = textOf(
         buildExplanation(
           {
             category: "allowedLoss",
@@ -224,14 +248,14 @@ describe("buildExplanation", () => {
             opponentThreatSequence: [spot],
           },
           "fubuki",
-        ).messages,
+        ),
       );
       expect(text).toContain(`${formatMove(spot)}を打たれると`);
       expect(text).not.toContain("→");
     });
 
     test("相手の攻め手が提示手と同じ1点なら座標を繰り返さない", () => {
-      const text = joinText(
+      const text = textOf(
         buildExplanation(
           {
             category: "allowedLoss",
@@ -242,14 +266,14 @@ describe("buildExplanation", () => {
             opponentThreatSequence: [BEST],
           },
           "fubuki",
-        ).messages,
+        ),
       );
       expect(text).toContain(`${formatMove(BEST)}に受けておけば`);
       expect(text).not.toContain(`${formatMove(BEST)}を打たれると`);
     });
 
     test("手順が無ければ受けの案内だけを出す", () => {
-      const text = joinText(
+      const text = textOf(
         buildExplanation(
           {
             category: "allowedLoss",
@@ -259,7 +283,7 @@ describe("buildExplanation", () => {
             opponentThreat: "vcf",
           },
           "fubuki",
-        ).messages,
+        ),
       );
       expect(text).toContain(formatMove(BEST));
       expect(text).not.toContain("→");
@@ -268,7 +292,7 @@ describe("buildExplanation", () => {
 
   describe("allowedLoss の語の重複", () => {
     test("「禁手を突く筋」に「の筋」を足して二重にしない", () => {
-      const text = joinText(
+      const text = textOf(
         buildExplanation(
           {
             category: "allowedLoss",
@@ -278,7 +302,7 @@ describe("buildExplanation", () => {
             opponentThreat: "forbidden-trap",
           },
           "fubuki",
-        ).messages,
+        ),
       );
       expect(text).toContain("禁手を突く筋");
       expect(text).not.toContain("筋の筋");
@@ -317,9 +341,8 @@ describe("buildExplanation", () => {
           points: [point(GAIN, "WEAK", "WEAK", 100)],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       expect(text).toContain("四三");
       expect(text).toContain(formatMove(GAIN));
@@ -336,9 +359,8 @@ describe("buildExplanation", () => {
           points: [point(OPP, "WEAK", "FOUR_THREE", 4000)],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       expect(text).toContain("相手");
       expect(text).toContain("四三");
@@ -361,9 +383,8 @@ describe("buildExplanation", () => {
           points: [point(BEST, "WEAK", "WIN", 100000)],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       const defenseAt = text.indexOf("五");
       const gainAt = text.indexOf("活三");
@@ -388,9 +409,8 @@ describe("buildExplanation", () => {
           points: [point(GAIN, "WEAK", "WEAK", 100)],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       expect(text).toContain(formatMove(GAIN));
       expect(text).not.toContain(`（${formatMove(PLAYED)}）`);
@@ -418,9 +438,8 @@ describe("buildExplanation", () => {
           ],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       expect(text).not.toContain("五");
       expect(text).not.toContain(formatMove(FIVE));
@@ -438,9 +457,8 @@ describe("buildExplanation", () => {
           points: [point(GAIN, "WEAK", "WEAK", 100)],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       expect(text).toContain("四三");
       expect(text).toContain(formatMove(GAIN));
@@ -457,9 +475,8 @@ describe("buildExplanation", () => {
           points: [point(OPP, "WEAK", "SOLO_B4", 2000)],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       expect(text).toContain("四");
       expect(text).toContain(formatMove(OPP));
@@ -476,9 +493,8 @@ describe("buildExplanation", () => {
           points: [],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       // 正準名や無理な用語化が漏れない
       expect(text).not.toContain("SOLO_B2");
@@ -498,9 +514,8 @@ describe("buildExplanation", () => {
           points: [point(GAIN, "SOLO_F3", "WEAK", 2000)],
         },
       };
-      const text = joinText(
-        buildExplanation(intervention, "fubuki", { prospectDiff: diff })
-          .messages,
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", { prospectDiff: diff }),
       );
       expect(text).not.toContain("活三");
     });
@@ -516,15 +531,130 @@ describe("buildExplanation", () => {
 
     test("座標はユーザー向け表記に変換される", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      expect(joinText(exp.messages)).toContain(formatMove(BEST));
+      expect(textOf(exp)).toContain(formatMove(BEST));
     });
 
     test("キャラ切替で口調テンプレートが変わる", () => {
-      const fubuki = joinText(
-        buildExplanation(intervention, "fubuki").messages,
-      );
-      const miko = joinText(buildExplanation(intervention, "miko").messages);
+      const fubuki = textOf(buildExplanation(intervention, "fubuki"));
+      const miko = textOf(buildExplanation(intervention, "miko"));
       expect(fubuki).not.toBe(miko);
+    });
+  });
+
+  describe("解説ビュー（07）", () => {
+    const flowIntervention: CoachIntervention = {
+      category: "betterMove",
+      bestMove: BEST,
+      playedMove: PLAYED,
+      scoreDiff: 500,
+      principalVariation: [BEST, { row: 8, col: 8 }],
+    };
+
+    /** 狙い（prospect）が語れる差分。 */
+    const GAIN_POINT: Position = { row: 9, col: 10 };
+    const gainDiff: ProspectDiff = {
+      best: {
+        perspective: "black",
+        points: [
+          {
+            position: GAIN_POINT,
+            selfCategory: "SOLO_F3",
+            opponentCategory: "WEAK",
+            score: 900,
+          },
+        ],
+      },
+      played: {
+        perspective: "black",
+        points: [
+          {
+            position: GAIN_POINT,
+            selfCategory: "WEAK",
+            opponentCategory: "WEAK",
+            score: 100,
+          },
+        ],
+      },
+    };
+
+    test("狙いと攻めの流れが両方あれば切り替え用の2ビューになる", () => {
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        prospectDiff: gainDiff,
+        attackFlow: [
+          { position: BEST, shape: "活三" },
+          { position: { row: 9, col: 9 }, shape: "四三" },
+        ],
+      });
+      expect(exp.views.map((v) => v.id)).toEqual(["aim", "flow"]);
+      expect(exp.views[1]?.label).toBe("攻めの流れ");
+    });
+
+    test("狙いが語れないなら流れビューだけにする（PV 座標の羅列と重複させない）", () => {
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        attackFlow: [
+          { position: BEST, shape: "活三" },
+          { position: { row: 9, col: 9 }, shape: "四三" },
+        ],
+      });
+      expect(exp.views.map((v) => v.id)).toEqual(["flow"]);
+    });
+
+    test("攻めの流れが無ければビューは1つ（切り替えを出さない）", () => {
+      const exp = buildExplanation(flowIntervention, "fubuki");
+      expect(exp.views).toHaveLength(1);
+    });
+
+    test("攻めの流れビューは自分の手に 1・2 と番号を振る（形の無い提示手も含む）", () => {
+      const second: Position = { row: 9, col: 9 };
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        prospectDiff: gainDiff,
+        attackFlow: [
+          { position: BEST, shape: null },
+          { position: second, shape: "四三" },
+        ],
+      });
+      const flowMarks = exp.views[1]?.marks ?? [];
+      const numbered = flowMarks.filter((m) => m.markType === "circle");
+      expect(numbered.map((m) => m.label)).toEqual(["1", "2"]);
+      expect(numbered[1]?.positions[0]).toEqual(second);
+      // 実手の cross はどのビューでも出す。
+      expect(flowMarks.some((m) => m.markType === "cross")).toBe(true);
+    });
+
+    test("被詰みは「相手の攻め」ビューを持ち、相手の攻め手に番号を振る", () => {
+      const attack1: Position = { row: 5, col: 5 };
+      const attack2: Position = { row: 4, col: 4 };
+      const exp = buildExplanation(
+        {
+          category: "allowedLoss",
+          bestMove: BEST,
+          playedMove: PLAYED,
+          scoreDiff: 5000,
+          opponentThreat: "vcf",
+          opponentThreatSequence: [attack1, { row: 6, col: 6 }, attack2],
+        },
+        "fubuki",
+      );
+      expect(exp.views.map((v) => v.id)).toEqual(["aim", "threat"]);
+      const marks = exp.views[1]?.marks ?? [];
+      expect(
+        marks.filter((m) => m.markType === "circle").map((m) => m.label),
+      ).toEqual(["1", "2"]);
+      // 誰の手かはセリフで明示する。
+      expect(joinText(exp.views[1]?.messages ?? [])).toContain("相手");
+    });
+
+    test("導入は共通で、ビューごとの本文と分かれている", () => {
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        prospectDiff: gainDiff,
+        attackFlow: [
+          { position: BEST, shape: null },
+          { position: { row: 9, col: 9 }, shape: "活三" },
+        ],
+      });
+      expect(exp.lead.text).toContain(formatMove(BEST));
+      expect(exp.views[0]?.messages.length).toBeGreaterThan(0);
+      expect(exp.views[0]?.messages[0]?.text).not.toBe(exp.lead.text);
     });
   });
 

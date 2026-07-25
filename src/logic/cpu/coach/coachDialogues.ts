@@ -159,7 +159,7 @@ export interface CoachDialogueContext {
   /** 最善手からの予想手順の座標列（betterMove） */
   pvCoords: string[];
   /** 最善手からの攻めの流れ（座標 + 作る形。betterMove） */
-  attackFlow: { coord: string; shape: string }[];
+  attackFlow: { coord: string; shape: string | null }[];
   /** スコア差（語調の強弱に使う） */
   scoreDiff: number;
   /** 詰み手順を盤に出したか（missedWin） */
@@ -211,23 +211,26 @@ function removalText(m: ProspectMention, bestCoord: string): string {
  * 「G11で活三、そこからF8→H9と攻めが続くんだ」のように、最初の1手は形を
  * 名指しし、以降は座標だけ連ねる（吹き出しに 2〜3 行しか入らないため）。
  */
-function attackFlowText(
-  flow: { coord: string; shape: string }[],
+export function attackFlowText(
+  flow: { coord: string; shape: string | null }[],
   character: CoachCharacter,
 ): string {
-  const [first, ...rest] = flow;
-  if (!first) {
+  // 座標は盤の番号で追ってもらい、セリフでは形の並びだけを語る。
+  const shapes = flow
+    .map((step) => step.shape)
+    .filter((shape): shape is string => shape !== null);
+  if (shapes.length === 0) {
     return "";
   }
-  if (rest.length === 0) {
+  const chain = [...new Set(shapes)].join("→");
+  if (shapes.length === 1) {
     return character === "fubuki"
-      ? `${first.coord}で${first.shape}を作れるんだ。`
-      : `${first.coord}で${first.shape}が作れるんだよ！`;
+      ? `この番号の順に打つと、${chain}が作れるんだ。`
+      : `この番号の順に打てば${chain}が作れるのだ！`;
   }
-  const tail = rest.map((s) => s.coord).join("→");
   return character === "fubuki"
-    ? `${first.coord}の${first.shape}から、${tail}と攻めが続くんだ。`
-    : `${first.coord}の${first.shape}から${tail}って攻め続けられるんだよ！`;
+    ? `この番号の順に打つと、${chain}と攻めが続くんだ。`
+    : `この番号の順なら${chain}って攻め続けられるのだ！`;
 }
 
 /**
@@ -397,11 +400,6 @@ const BUILDERS: Record<
           }
         }
         messages.push({ text: detail, emotion: e.present });
-      } else if (ctx.attackFlow.length > 0) {
-        messages.push({
-          text: attackFlowText(ctx.attackFlow, "fubuki"),
-          emotion: e.present,
-        });
       } else if (ctx.pvCoords.length > 0) {
         messages.push({
           text: `この後 ${ctx.pvCoords.join("→")} と進むと、少し打ちやすくなるんだ。`,
@@ -434,11 +432,6 @@ const BUILDERS: Record<
           }
         }
         messages.push({ text: detail, emotion: e.present });
-      } else if (ctx.attackFlow.length > 0) {
-        messages.push({
-          text: attackFlowText(ctx.attackFlow, "miko"),
-          emotion: e.present,
-        });
       } else if (ctx.pvCoords.length > 0) {
         messages.push({
           text: `${ctx.pvCoords.join("→")} って続けば、みこ的にはいい感じ！`,
@@ -496,6 +489,33 @@ export function buildApprovalMessage(
       ? "そうそう、その手だよ！ばっちりだねぇ。"
       : "そうそれ！やるじゃ〜ん！";
   return { text, emotion: EMOTION[character].praise };
+}
+
+/**
+ * 「相手の攻め」ビューのセリフ（allowedLoss。盤の番号と対で読む）。
+ */
+export function buildThreatViewMessage(
+  character: CoachCharacter,
+  threatLabel: string,
+): CoachExplanationMessage {
+  const text =
+    character === "fubuki"
+      ? `相手はこの番号の順に${threatLabel}で攻めてくるんだ。`
+      : `相手はこの番号どおりに${threatLabel}で攻めてくるのだ！`;
+  return { text, emotion: EMOTION[character].think };
+}
+
+/**
+ * 「攻めの流れ」ビューのセリフ（betterMove。盤の番号と対で読む）。
+ */
+export function buildFlowViewMessage(
+  character: CoachCharacter,
+  flow: { coord: string; shape: string | null }[],
+): CoachExplanationMessage {
+  return {
+    text: attackFlowText(flow, character),
+    emotion: EMOTION[character].present,
+  };
 }
 
 /**

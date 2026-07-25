@@ -100,6 +100,9 @@ const {
   isCoachActive,
   isCoachAwaitingContinue,
   advanceCoachMessage,
+  explanationViews,
+  activeViewId,
+  selectExplanationView,
   startGame,
   handlePlaceStone,
   handleUndo,
@@ -312,6 +315,22 @@ const gameEndMessage = computed(() => {
             :message="dialogStore.currentMessage"
           />
 
+          <!-- 解説の切り替え（狙い / 攻めの流れ / 相手の攻め。07） -->
+          <div
+            v-if="isCoachActive && explanationViews.length > 1"
+            class="coach-views"
+          >
+            <button
+              v-for="view in explanationViews"
+              :key="view.id"
+              class="control-button coach-view-button"
+              :class="{ 'is-active': view.id === activeViewId }"
+              @click="selectExplanationView(view.id)"
+            >
+              {{ view.label }}
+            </button>
+          </div>
+
           <!-- 指導介入の選択肢（打ち直す / このまま進む） -->
           <div
             v-if="isCoachActive && dialogStore.currentMessage?.choices?.length"
@@ -504,6 +523,24 @@ const gameEndMessage = computed(() => {
 .coach-choices {
   display: flex;
   gap: var(--size-8);
+}
+
+/* 解説の切り替え。選択肢より小さく、縦積みにせず1行に収める。 */
+.coach-views {
+  display: flex;
+  gap: var(--size-4);
+}
+
+.coach-view-button {
+  flex: 1;
+  padding: var(--size-8) var(--size-4);
+  font-size: var(--size-12);
+}
+
+.coach-view-button.is-active {
+  background: var(--gradient-button-primary);
+  border-color: transparent;
+  font-weight: 500;
 }
 
 .coach-choice-button {

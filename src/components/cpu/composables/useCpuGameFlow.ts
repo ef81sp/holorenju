@@ -84,6 +84,12 @@ export interface UseCpuGameFlowReturn {
   isCoachAwaitingContinue: Ref<boolean>;
   /** 解説の続きへ送る */
   advanceCoachMessage: () => void;
+  /** 解説の切り替えボタン（2つ以上のときだけ出す。07） */
+  explanationViews: Ref<{ id: string; label: string }[]>;
+  /** 選択中のビュー id */
+  activeViewId: Ref<string>;
+  /** 解説のビューを切り替える */
+  selectExplanationView: (viewId: string) => void;
   /** ゲームを開始（onMounted / リマッチ共通の中核処理） */
   startGame: () => void;
   /** プレイヤーの着手処理 */
@@ -362,6 +368,9 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     isCoachActive: coachFlow.isActive,
     isCoachAwaitingContinue: coachFlow.isAwaitingContinue,
     advanceCoachMessage: coachFlow.advanceMessage,
+    explanationViews: coachFlow.explanationViews,
+    activeViewId: coachFlow.activeViewId,
+    selectExplanationView: coachFlow.selectExplanationView,
     startGame,
     handlePlaceStone,
     cpuMove,

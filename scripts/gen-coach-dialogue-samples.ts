@@ -226,9 +226,9 @@ const samples: {
     },
     opts: {
       attackFlow: [
-        { coord: "G11", shape: "活三" },
-        { coord: "F8", shape: "四" },
-        { coord: "H9", shape: "活三" },
+        { position: best, shape: null },
+        { position: { row: 4, col: 6 }, shape: "活三" },
+        { position: { row: 6, col: 5 }, shape: "四三" },
       ],
     },
   },
@@ -240,7 +240,12 @@ const samples: {
       playedMove: played,
       scoreDiff: 300,
     },
-    opts: { attackFlow: [{ coord: "K7", shape: "四三" }] },
+    opts: {
+      attackFlow: [
+        { position: best, shape: "活三" },
+        { position: { row: 4, col: 6 }, shape: "四三" },
+      ],
+    },
   },
   {
     title: "lostPosition（着手前から敗勢。敗着まで戻す提案）",
@@ -277,13 +282,17 @@ for (const { title, intervention, opts } of samples) {
     const name = character === "fubuki" ? "フブキ" : "みこ";
     lines.push(`### ${name}`);
     lines.push("");
-    for (const m of exp.messages) {
-      lines.push(`- （表情${m.emotion}）${m.text.replace(/\n/g, " / ")}`);
+    lines.push(`- 導入（表情${exp.lead.emotion}）${exp.lead.text}`);
+    for (const view of exp.views) {
+      lines.push(`- ［${view.label}］`);
+      for (const m of view.messages) {
+        lines.push(`  - （表情${m.emotion}）${m.text.replace(/\n/g, " / ")}`);
+      }
+      const markSummary = view.marks
+        .map((mk) => `${mk.markType}${mk.label ? `「${mk.label}」` : ""}`)
+        .join(", ");
+      lines.push(`  - 盤面マーク: ${markSummary}`);
     }
-    const markSummary = exp.marks
-      .map((mk) => `${mk.markType}${mk.label ? `「${mk.label}」` : ""}`)
-      .join(", ");
-    lines.push(`- 盤面マーク: ${markSummary}`);
     if (exp.sequence) {
       lines.push(`- 盤上手順: ${exp.sequence.length}手（先頭=最善手）`);
     }

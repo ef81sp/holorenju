@@ -12,6 +12,7 @@ import type { CharacterType } from "@/types/character";
 import type {
   CoachExplanation,
   CoachExplanationOptions,
+  CoachExplanationView,
   CoachIntervention,
   CoachMark,
 } from "@/types/coach";
@@ -28,6 +29,8 @@ import { formatMove } from "@/logic/gameRecordParser";
 
 import {
   buildDialogueMessages,
+  buildFlowViewMessage,
+  buildThreatViewMessage,
   prospectCategoryTerm,
   prospectTermRank,
   type CoachCharacter,
@@ -220,6 +223,35 @@ export function buildRedoGuideMarks(bestMove: Position): CoachMark[] {
   ];
 }
 
+/** 既定ビューのボタン文言（右パネルは幅が狭いので短く）。 */
+const DEFAULT_VIEW_LABEL: Record<CoachIntervention["category"], string> = {
+  missedFive: "五を作る",
+  missedWin: "勝ち筋",
+  allowedLoss: "受け方",
+  missedDoubleMise: "両ミセ",
+  betterMove: "この手の狙い",
+  lostPosition: "分かれ目",
+};
+
+/**
+ * 手順を番号付きで盤に描くマーク（07 §5）。
+ *
+ * 実手の cross は「そこは違う」を示すので全ビューで共通に出す。
+ */
+function buildNumberedMarks(
+  positions: readonly Position[],
+  playedMove: Position,
+): CoachMark[] {
+  return [
+    ...positions.map((position, i) => ({
+      positions: [position],
+      markType: "circle" as const,
+      label: String(i + 1),
+    })),
+    { positions: [playedMove], markType: "cross" as const },
+  ];
+}
+
 /** bestMove / 実手 / 手順番号 / 両ミセ標的の盤面マークを組み立てる。 */
 function buildMarks(
   intervention: CoachIntervention,
@@ -284,6 +316,7 @@ export function buildExplanation(
   let winTypeLabel = "";
   let threatLabel = "";
   let threatCoords: string[] = [];
+  let threatPositions: Position[] = [];
   // lostPosition は「敗着の手番」を 1 始まりで見せる（内部は 0 始まり）。
   const losingMoveNumber = (intervention.losingMoveIndex ?? 0) + 1;
   let targetCoords: string[] = [];
@@ -309,10 +342,10 @@ export function buildExplanation(
         : "詰み";
       // sequence は [攻撃1, 防御1, 攻撃2, …] の交互列（search/types.ts）。
       // 全部並べると相手が受け手まで打つように読めるので攻め手だけを取る。
-      threatCoords = (intervention.opponentThreatSequence ?? [])
+      threatPositions = (intervention.opponentThreatSequence ?? [])
         .filter((_, i) => i % 2 === 0)
-        .slice(0, MAX_THREAT_MOVES)
-        .map((p) => formatMove(p));
+        .slice(0, MAX_THREAT_MOVES);
+      threatCoords = threatPositions.map((p) => formatMove(p));
       break;
     case "missedDoubleMise":
       targetPositions = (intervention.doubleMiseTargets ?? []).slice(0, 2);
@@ -347,7 +380,10 @@ export function buildExplanation(
     threatCoords,
     targetCoords,
     pvCoords,
-    attackFlow,
+    attackFlow: attackFlow.map((step) => ({
+      coord: formatMove(step.position),
+      shape: step.shape,
+    })),
     scoreDiff: intervention.scoreDiff,
     hasSequence: sequence !== undefined,
     losingMoveNumber,
@@ -356,8 +392,68 @@ export function buildExplanation(
     prospectDefenseFirst,
   };
 
-  const messages = buildDialogueMessages(intervention.category, charKey, ctx);
-  const marks = buildMarks(intervention, sequence, targetPositions);
+  const baseMessages = buildDialogueMessages(
+    intervention.category,
+    charKey,
+    ctx,
+  );
+  const [leadMessage, ...detailMessages] = baseMessages;
+  const baseMarks = buildMarks(intervention, sequence, targetPositions);
 
-  return { messages, marks, sequence };
+  const views: CoachExplanationView[] = [];
+
+  // 既定ビュー（この手の狙い / 受け方 / 勝ち筋…）。
+  // betterMove で prospect が語れず攻めの流れがあるときは、PV 座標を並べるだけの
+  // 既定ビューは流れビューと役割が重なるので作らない。
+  const hasProspect =
+    (prospectGains?.length ?? 0) > 0 || (prospectRemovals?.length ?? 0) > 0;
+  const skipAim =
+    intervention.category === "betterMove" &&
+    !hasProspect &&
+    attackFlow.length > 0;
+  if (!skipAim) {
+    views.push({
+      id: "aim",
+      label: DEFAULT_VIEW_LABEL[intervention.category],
+      messages: detailMessages,
+      marks: baseMarks,
+    });
+  }
+
+  // 「攻めの流れ」ビュー: 数手先の筋を盤の番号で見せる（06, 07）。
+  if (intervention.category === "betterMove" && attackFlow.length > 0) {
+    views.push({
+      id: "flow",
+      label: "攻めの流れ",
+      messages: [
+        buildFlowViewMessage(
+          charKey,
+          attackFlow.map((step) => ({
+            coord: formatMove(step.position),
+            shape: step.shape,
+          })),
+        ),
+      ],
+      marks: buildNumberedMarks(
+        attackFlow.map((step) => step.position),
+        intervention.playedMove,
+      ),
+    });
+  }
+
+  // 「相手の攻め」ビュー: 相手がどう攻めてくるかを盤の番号で見せる（07 §5）。
+  if (intervention.category === "allowedLoss" && threatPositions.length > 0) {
+    views.push({
+      id: "threat",
+      label: "相手の攻め",
+      messages: [buildThreatViewMessage(charKey, threatLabel)],
+      marks: buildNumberedMarks(threatPositions, intervention.playedMove),
+    });
+  }
+
+  return {
+    lead: leadMessage ?? { text: "", emotion: 0 },
+    views,
+    sequence,
+  };
 }

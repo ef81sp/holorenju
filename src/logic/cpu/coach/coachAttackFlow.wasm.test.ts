@@ -29,7 +29,7 @@ beforeAll(async () => {
 });
 
 describe("describeAttackFlow", () => {
-  test("活三から続く筋は手と形を並べて返す", () => {
+  test("活三から続く筋は自分の手を順に返す（形の無い手も手順に残す）", () => {
     // 黒 H8-I8 の二。J8 で三、その後さらに伸ばす筋を PV として与える。
     const board = boardOf("H8 A1 I8 A2");
     const flow = describeAttackFlow(
@@ -37,17 +37,25 @@ describe("describeAttackFlow", () => {
       [pos("J8"), pos("A3"), pos("K8")],
       "black",
     );
-    expect(flow.length).toBeGreaterThan(0);
-    expect(flow[0]?.position).toEqual(pos("J8"));
+    expect(flow.map((s) => s.position)).toEqual([pos("J8"), pos("K8")]);
     expect(flow[0]?.shape).toBe("活三");
     // 相手の受け（A3）は攻め手として並べない。
     expect(flow.every((s) => s.position.col !== 0)).toBe(true);
   });
 
+  test("手が1つしかない筋は「流れ」として語らない", () => {
+    const board = boardOf("H8 A1 I8 A2");
+    expect(describeAttackFlow(board, [pos("J8")], "black")).toEqual([]);
+  });
+
   test("四だけで終わる筋は語らない（受けられて終わるため）", () => {
     // 黒 H8-I8-J8 の三に対し、白が両端を押さえている＝四しか作れない形。
     const board = boardOf("H8 G8 I8 A1 J8 K8");
-    const flow = describeAttackFlow(board, [pos("L8")], "black");
+    const flow = describeAttackFlow(
+      board,
+      [pos("L8"), pos("A3"), pos("M8")],
+      "black",
+    );
     expect(flow).toEqual([]);
   });
 
@@ -73,7 +81,7 @@ describe("describeAttackFlow", () => {
       [pos("J8"), pos("A1"), pos("K8")],
       "black",
     );
-    expect(flow).toHaveLength(1);
-    expect(flow[0]?.position).toEqual(pos("J8"));
+    // 打ち切りで手が1つ → 流れとして語らない。
+    expect(flow).toEqual([]);
   });
 });

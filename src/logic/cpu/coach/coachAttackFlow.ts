@@ -21,8 +21,14 @@ import {
 /** 攻め手1つぶんの形。 */
 export interface AttackStep {
   position: Position;
-  /** 連珠用語（四三 / 活三 / 四） */
-  shape: string;
+  /**
+   * その手が作る形（連珠用語）。何も作らない手は null。
+   *
+   * 盤には手順として全手を番号付きで出し、セリフでは形のある手だけを語る
+   * （提示手が形を作らなくても、起点として盤に出さないと「ここに打て」と
+   * 言った手が手順から消えて混乱する）。
+   */
+  shape: string | null;
 }
 
 /** 流れとして語るために必要な「攻めが続く形」。四だけの筋は語らない。 */
@@ -93,16 +99,20 @@ export function describeAttackFlow(
       break;
     }
     if (index % 2 === 0) {
-      const shape = shapeOf(board, position, color);
-      if (shape) {
-        steps.push({ position, shape });
-      }
+      steps.push({ position, shape: shapeOf(board, position, color) });
     }
     line[position.col] = color;
   }
 
-  if (!steps.some((s) => CONTINUING_SHAPES.has(s.shape))) {
+  // 攻めが続く形が1つも無い筋・手が1つしかない筋は「流れ」として語らない。
+  const trimmed = steps.slice(0, MAX_STEPS);
+  if (trimmed.length < 2) {
     return [];
   }
-  return steps.slice(0, MAX_STEPS);
+  if (
+    !trimmed.some((s) => s.shape !== null && CONTINUING_SHAPES.has(s.shape))
+  ) {
+    return [];
+  }
+  return trimmed;
 }

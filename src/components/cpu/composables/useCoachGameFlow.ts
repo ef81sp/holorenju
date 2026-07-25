@@ -19,12 +19,16 @@ import type { CharacterType } from "@/types/character";
 import type {
   CoachChoice,
   CoachExplanation,
+  CoachExplanationMessage,
   CoachIntervention,
 } from "@/types/coach";
 import type { BoardState, Position } from "@/types/game";
 import type { EvaluatedMove } from "@/types/review";
 
-import { describeAttackFlow } from "@/logic/cpu/coach/coachAttackFlow";
+import {
+  describeAttackFlow,
+  type AttackStep,
+} from "@/logic/cpu/coach/coachAttackFlow";
 import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
 import {
   buildApprovalMessage,
@@ -112,6 +116,12 @@ export interface UseCoachGameFlowReturn {
   isAwaitingContinue: Ref<boolean>;
   /** 続きのセリフへ送る */
   advanceMessage: () => void;
+  /** 解説の切り替えボタン（2つ以上のときだけ出す） */
+  explanationViews: Ref<{ id: string; label: string }[]>;
+  /** 選択中のビュー id */
+  activeViewId: Ref<string>;
+  /** 解説のビューを切り替える */
+  selectExplanationView: (viewId: string) => void;
   /** プレイヤー着手後に評価と CPU 思考を並列開始する */
   runCoachedMove: () => Promise<void>;
   /** 介入 UI の選択（"redo" / "proceed"）を処理する */
@@ -151,12 +161,20 @@ export function useCoachGameFlow(
   const isActive = ref(false);
   /** 解説の続きが残っているか（吹き出しに送りインジケータを出す） */
   const isAwaitingContinue = ref(false);
+  /** 解説の切り替えボタン（右パネル。1つだけなら出さない） */
+  const explanationViews = ref<{ id: string; label: string }[]>([]);
+  /** 選択中のビュー */
+  const activeViewId = ref("");
+  /** プレイヤーが自分でビューを選んだか（prospect 到着時に上書きしてよいかの判断） */
+  let viewSelectedByUser = false;
   /** 未表示の解説メッセージ（1つずつ見せる） */
-  let messageQueue: CoachExplanation["messages"] = [];
+  let messageQueue: CoachExplanationMessage[] = [];
   /** 最後のメッセージに添える選択肢 */
   let pendingChoices: { id: string; text: string }[] | null = null;
   /** 指摘が無かった手への称賛（CPU 応手の解放時に見せる） */
   let pendingPraise: CoachPraise | null = null;
+  /** 表示中の解説（ビュー切り替えのため保持） */
+  let currentExplanation: CoachExplanation | null = null;
 
   // 現在のライフサイクルの状態機械と付随情報。
   let state: CoachFlowState = initialCoachFlowState();
@@ -238,7 +256,57 @@ export function useCoachGameFlow(
             { id: "redo", text: "打ち直す" },
             { id: "proceed", text: "このまま進む" },
           ];
-    messageQueue = [...explanation.messages];
+    currentExplanation = explanation;
+    viewSelectedByUser = false;
+    explanationViews.value = explanation.views.map((v) => ({
+      id: v.id,
+      label: v.label,
+    }));
+    activeViewId.value = explanation.views[0]?.id ?? "";
+    // 導入（共通）→ 選択中ビューの本文、の順に見せる。
+    messageQueue = [
+      explanation.lead,
+      ...(explanation.views[0]?.messages ?? []),
+    ];
+    applyViewMarks(explanation.views[0]);
+    showNextExplanationMessage();
+  }
+
+  /** ビューの盤面マークを差し替える。 */
+  function applyViewMarks(
+    view: CoachExplanation["views"][number] | undefined,
+  ): void {
+    boardStore.clearMarks();
+    if (!view) {
+      return;
+    }
+    boardStore.addMarks(
+      view.marks.map((mark) => ({
+        positions: mark.positions,
+        markType: mark.markType,
+        label: mark.label,
+      })),
+      COACH_MARK_DIALOGUE_INDEX,
+    );
+  }
+
+  /**
+   * 解説のビューを切り替える（右パネルのボタンから。07）。
+   *
+   * セリフと盤面マークを同時に差し替える。導入は再掲せず本文だけ出す。
+   */
+  function selectExplanationView(viewId: string): void {
+    if (!currentExplanation || activeViewId.value === viewId) {
+      return;
+    }
+    const view = currentExplanation.views.find((v) => v.id === viewId);
+    if (!view) {
+      return;
+    }
+    activeViewId.value = viewId;
+    viewSelectedByUser = true;
+    applyViewMarks(view);
+    messageQueue = [...view.messages];
     showNextExplanationMessage();
   }
 
@@ -271,9 +339,7 @@ export function useCoachGameFlow(
    * prospect は1手先の点しか見ないので、数手先の筋はこちらで語る。追加の探索は
    * せず、既に手元にある PV を盤になぞるだけ（06）。
    */
-  function attackFlowOf(
-    intervention: CoachIntervention,
-  ): { coord: string; shape: string }[] {
+  function attackFlowOf(intervention: CoachIntervention): AttackStep[] {
     const pv = intervention.principalVariation;
     if (!pv?.length || !currentPlayed) {
       return [];
@@ -282,7 +348,7 @@ export function useCoachGameFlow(
       boardWithoutMove(currentPlayed),
       pv,
       playerColor(),
-    ).map((step) => ({ coord: formatMove(step.position), shape: step.shape }));
+    );
   }
 
   function showIntervention(intervention: CoachIntervention): void {
@@ -294,14 +360,6 @@ export function useCoachGameFlow(
     const explanation = buildExplanation(intervention, cpuCharacter.value, {
       attackFlow,
     });
-    boardStore.addMarks(
-      explanation.marks.map((mark) => ({
-        positions: mark.positions,
-        markType: mark.markType,
-        label: mark.label,
-      })),
-      COACH_MARK_DIALOGUE_INDEX,
-    );
     showExplanationMessage(explanation, intervention.category);
 
     // betterMove は prospect 内訳を非同期取得し、有意な差分があればセリフを差し替える。
@@ -325,15 +383,30 @@ export function useCoachGameFlow(
             prospectDiff,
             attackFlow,
           });
-          // 既に読み進めた分は出し直さない。未表示分だけ深掘り版に差し替える
-          // （lead は prospect の有無で変わらないので先頭が食い違うことはない）。
-          const shownCount = deep.messages.length - messageQueue.length;
-          messageQueue = deep.messages.slice(shownCount);
-          if (isAwaitingContinue.value) {
+          // 既に読み進めた分は出し直さない。表示中のビューの本文だけ深掘り版に
+          // 差し替える（lead と切り替えボタンは prospect の有無で変わらない）。
+          currentExplanation = deep;
+          explanationViews.value = deep.views.map((v) => ({
+            id: v.id,
+            label: v.label,
+          }));
+          // prospect が届くとビューが増える（「この手の狙い」が生える）。まだ
+          // 自分で切り替えていないなら既定ビューへ寄せる。選択済みなら尊重する。
+          const view = viewSelectedByUser
+            ? (deep.views.find((v) => v.id === activeViewId.value) ??
+              deep.views[0])
+            : deep.views[0];
+          if (!view) {
             return;
           }
-          // 最後まで表示済みなら、その1つを深掘り版に差し替える。
-          messageQueue = deep.messages.slice(-1);
+          activeViewId.value = view.id;
+          applyViewMarks(view);
+          if (isAwaitingContinue.value) {
+            // まだ導入を読んでいる → 続きを深掘り版に差し替える。
+            messageQueue = [...view.messages];
+            return;
+          }
+          messageQueue = view.messages.slice(-1);
           showNextExplanationMessage();
         })
         .catch(() => {
@@ -439,6 +512,10 @@ export function useCoachGameFlow(
     pendingChoices = null;
     pendingPraise = null;
     currentIntervention = null;
+    currentExplanation = null;
+    explanationViews.value = [];
+    activeViewId.value = "";
+    viewSelectedByUser = false;
   }
 
   function recordEvent(choice: CoachChoice): void {
@@ -694,6 +771,9 @@ export function useCoachGameFlow(
     isActive,
     isAwaitingContinue,
     advanceMessage,
+    explanationViews,
+    activeViewId,
+    selectExplanationView,
     runCoachedMove,
     selectCoachChoice,
     cancel,
