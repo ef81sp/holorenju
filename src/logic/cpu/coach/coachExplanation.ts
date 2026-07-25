@@ -288,6 +288,7 @@ export function buildExplanation(
   const losingMoveNumber = (intervention.losingMoveIndex ?? 0) + 1;
   let targetCoords: string[] = [];
   let pvCoords: string[] = [];
+  const attackFlow = opts?.attackFlow ?? [];
   let targetPositions: Position[] = [];
   let prospectGains: ProspectMention[] | undefined = undefined;
   let prospectRemovals: ProspectMention[] | undefined = undefined;
@@ -346,6 +347,7 @@ export function buildExplanation(
     threatCoords,
     targetCoords,
     pvCoords,
+    attackFlow,
     scoreDiff: intervention.scoreDiff,
     hasSequence: sequence !== undefined,
     losingMoveNumber,

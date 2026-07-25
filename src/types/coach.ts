@@ -156,4 +156,11 @@ export interface CoachExplanationOptions {
    * 未指定なら Phase 3 の PV ベース解説にフォールバックする。
    */
   prospectDiff?: ProspectDiff;
+  /**
+   * 最善手からの攻めの流れ（予想手順をなぞって得た「自分の手が作る形」）。
+   *
+   * prospect は1手先の点しか見ないため、数手先の筋はこちらで語る
+   * （`coachAttackFlow.describeAttackFlow` の出力）。
+   */
+  attackFlow?: { coord: string; shape: string }[];
 }

@@ -21,9 +21,10 @@ import type {
   CoachExplanation,
   CoachIntervention,
 } from "@/types/coach";
-import type { BoardState, Position, StoneColor } from "@/types/game";
+import type { BoardState, Position } from "@/types/game";
 import type { EvaluatedMove } from "@/types/review";
 
+import { describeAttackFlow } from "@/logic/cpu/coach/coachAttackFlow";
 import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
 import {
   buildApprovalMessage,
@@ -264,12 +265,35 @@ export function useCoachGameFlow(
     showNextExplanationMessage();
   }
 
+  /**
+   * 最善手からの攻めの流れ（予想手順をなぞって得た形の並び）。
+   *
+   * prospect は1手先の点しか見ないので、数手先の筋はこちらで語る。追加の探索は
+   * せず、既に手元にある PV を盤になぞるだけ（06）。
+   */
+  function attackFlowOf(
+    intervention: CoachIntervention,
+  ): { coord: string; shape: string }[] {
+    const pv = intervention.principalVariation;
+    if (!pv?.length || !currentPlayed) {
+      return [];
+    }
+    return describeAttackFlow(
+      boardWithoutMove(currentPlayed),
+      pv,
+      playerColor(),
+    ).map((step) => ({ coord: formatMove(step.position), shape: step.shape }));
+  }
+
   function showIntervention(intervention: CoachIntervention): void {
     currentIntervention = intervention;
     const generation = activeGeneration;
+    const attackFlow = attackFlowOf(intervention);
 
     // まず PV ベースの解説を即表示（prospect 取得で介入表示をブロックしない）。
-    const explanation = buildExplanation(intervention, cpuCharacter.value);
+    const explanation = buildExplanation(intervention, cpuCharacter.value, {
+      attackFlow,
+    });
     boardStore.addMarks(
       explanation.marks.map((mark) => ({
         positions: mark.positions,
@@ -299,6 +323,7 @@ export function useCoachGameFlow(
           }
           const deep = buildExplanation(intervention, cpuCharacter.value, {
             prospectDiff,
+            attackFlow,
           });
           // 既に読み進めた分は出し直さない。未表示分だけ深掘り版に差し替える
           // （lead は prospect の有無で変わらないので先頭が食い違うことはない）。
@@ -571,7 +596,7 @@ export function useCoachGameFlow(
   }
 
   /** プレイヤーの石色。 */
-  function playerColor(): StoneColor {
+  function playerColor(): "black" | "white" {
     return cpuGameStore.playerFirst ? "black" : "white";
   }
 

@@ -216,6 +216,33 @@ const samples: {
     opts: { prospectDiff: defensiveProspectDiff },
   },
   {
+    title: "betterMove（攻めの流れ: 予想手順をなぞって形を語る）",
+    intervention: {
+      category: "betterMove",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: 450,
+      principalVariation: [best, { row: 8, col: 8 }],
+    },
+    opts: {
+      attackFlow: [
+        { coord: "G11", shape: "活三" },
+        { coord: "F8", shape: "四" },
+        { coord: "H9", shape: "活三" },
+      ],
+    },
+  },
+  {
+    title: "betterMove（攻めの流れ: 1手だけ語れる場合）",
+    intervention: {
+      category: "betterMove",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: 300,
+    },
+    opts: { attackFlow: [{ coord: "K7", shape: "四三" }] },
+  },
+  {
     title: "lostPosition（着手前から敗勢。敗着まで戻す提案）",
     intervention: {
       category: "lostPosition",

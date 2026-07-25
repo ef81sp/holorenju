@@ -158,6 +158,8 @@ export interface CoachDialogueContext {
   targetCoords: string[];
   /** 最善手からの予想手順の座標列（betterMove） */
   pvCoords: string[];
+  /** 最善手からの攻めの流れ（座標 + 作る形。betterMove） */
+  attackFlow: { coord: string; shape: string }[];
   /** スコア差（語調の強弱に使う） */
   scoreDiff: number;
   /** 詰み手順を盤に出したか（missedWin） */
@@ -201,6 +203,31 @@ function removalText(m: ProspectMention, bestCoord: string): string {
   return m.coord === bestCoord
     ? `相手の${m.term}`
     : `相手の${m.coord}の${m.term}`;
+}
+
+/**
+ * 攻めの流れを示す一文（betterMove）。
+ *
+ * 「G11で活三、そこからF8→H9と攻めが続くんだ」のように、最初の1手は形を
+ * 名指しし、以降は座標だけ連ねる（吹き出しに 2〜3 行しか入らないため）。
+ */
+function attackFlowText(
+  flow: { coord: string; shape: string }[],
+  character: CoachCharacter,
+): string {
+  const [first, ...rest] = flow;
+  if (!first) {
+    return "";
+  }
+  if (rest.length === 0) {
+    return character === "fubuki"
+      ? `${first.coord}で${first.shape}を作れるんだ。`
+      : `${first.coord}で${first.shape}が作れるんだよ！`;
+  }
+  const tail = rest.map((s) => s.coord).join("→");
+  return character === "fubuki"
+    ? `${first.coord}の${first.shape}から、${tail}と攻めが続くんだ。`
+    : `${first.coord}の${first.shape}から${tail}って攻め続けられるんだよ！`;
 }
 
 /**
@@ -370,6 +397,11 @@ const BUILDERS: Record<
           }
         }
         messages.push({ text: detail, emotion: e.present });
+      } else if (ctx.attackFlow.length > 0) {
+        messages.push({
+          text: attackFlowText(ctx.attackFlow, "fubuki"),
+          emotion: e.present,
+        });
       } else if (ctx.pvCoords.length > 0) {
         messages.push({
           text: `この後 ${ctx.pvCoords.join("→")} と進むと、少し打ちやすくなるんだ。`,
@@ -402,6 +434,11 @@ const BUILDERS: Record<
           }
         }
         messages.push({ text: detail, emotion: e.present });
+      } else if (ctx.attackFlow.length > 0) {
+        messages.push({
+          text: attackFlowText(ctx.attackFlow, "miko"),
+          emotion: e.present,
+        });
       } else if (ctx.pvCoords.length > 0) {
         messages.push({
           text: `${ctx.pvCoords.join("→")} って続けば、みこ的にはいい感じ！`,
