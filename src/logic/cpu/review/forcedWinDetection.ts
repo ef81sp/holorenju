@@ -17,12 +17,11 @@ import {
   findDoubleMiseMoves,
   findThreatMoves,
 } from "../wasm/threatAdapter";
+import { filterByCounterThreats } from "./forcedLossCheck";
 import {
-  filterByCounterThreats,
-  REVIEW_MISE_VCF_OPTIONS,
-  REVIEW_VCF_OPTIONS,
-} from "./forcedLossCheck";
-import { REVIEW_VCT_OPTIONS_WITH_BRANCHES } from "./reviewConstants";
+  REVIEW_FORCED_WIN_LIMITS,
+  type ForcedWinSearchLimits,
+} from "./reviewConstants";
 import {
   wasmFindVCFSequence,
   wasmFindMiseVCFSequence,
@@ -71,6 +70,11 @@ function findVCTByFirstMoveIteration(
   wasmSearchEngine: WasmSearchEngine,
 ): VCTSequenceResult | null {
   const threats = findThreatMoves(board, color);
+  // options.timeLimit は「初手を試すループ全体の予算」として扱う。個別探索は
+  // ノード上限（VCT_FALLBACK_MAX_NODES）で抑える。振り返りの既定は Infinity
+  // なので従来どおり全初手を試す。coach は有限なので途中で打ち切る。
+  const budgetMs = options.timeLimit ?? Infinity;
+  const startedAt = performance.now();
   const perMoveOptions: VCTSearchOptions = {
     ...options,
     timeLimit: Infinity,
@@ -81,6 +85,9 @@ function findVCTByFirstMoveIteration(
     collectBranches: false,
   };
   for (let i = 0; i < threats.length && i < VCT_FALLBACK_MAX_FIRST_MOVES; i++) {
+    if (performance.now() - startedAt >= budgetMs) {
+      break;
+    }
     const threat = threats[i]!;
     const result = wasmFindVCTSequenceFromFirstMove(
       wasmSearchEngine,
@@ -97,6 +104,35 @@ function findVCTByFirstMoveIteration(
 }
 
 /**
+ * VCT 本体 + 初手イテレーションのフォールバックを、合わせて
+ * `options.timeLimit` に収める。
+ *
+ * フォールバックは初手ごとに探索を回すため、本体と同じ上限を素で渡すと工程全体
+ * では上限の何倍にもなる（coach で実測 8.6 秒。2026-07-25）。本体が使った分を
+ * 差し引いて渡す。
+ */
+function findVCTWithinBudget(
+  board: BoardState,
+  color: "black" | "white",
+  options: VCTSearchOptions,
+  wasmSearchEngine: WasmSearchEngine,
+): VCTSequenceResult | null {
+  const startedAt = performance.now();
+  const direct = wasmFindVCTSequence(wasmSearchEngine, board, color, options);
+  if (direct) {
+    return direct;
+  }
+  const remaining =
+    (options.timeLimit ?? Infinity) - (performance.now() - startedAt);
+  return findVCTByFirstMoveIteration(
+    board,
+    color,
+    { ...options, timeLimit: Math.max(0, remaining) },
+    wasmSearchEngine,
+  );
+}
+
+/**
  * 局面から強制勝ちを検出する
  *
  * 優先順: 1手四三 > 両ミセ ≥ 長VCF > Mise-VCF > VCT
@@ -107,6 +143,7 @@ export function detectForcedWin(
   opponentHasFour: boolean,
   isLightEval: boolean,
   wasmSearchEngine: WasmSearchEngine,
+  limits: ForcedWinSearchLimits = REVIEW_FORCED_WIN_LIMITS,
 ): ForcedWinDetectionResult {
   // 両ミセ検出（VCF探索より前に1回だけ呼ぶ、~5ms）
   // 相手に活三やミセ手がある場合、両ミセ手で脅威も潰していなければ不成立
@@ -123,11 +160,11 @@ export function detectForcedWin(
   // 両ミセがある場合: maxDepth 2 で1手四三を検出（四三はVCF的に3手=depth 2）
   // 両ミセがない場合: 通常のVCF全探索
   // lightEval時: timeLimit を制限（Mise-VCFスキップのため VCF のみで判定）
-  let vcfOptions = REVIEW_VCF_OPTIONS;
+  let vcfOptions = limits.vcf;
   if (isLightEval) {
-    vcfOptions = { ...REVIEW_VCF_OPTIONS, timeLimit: 2000, maxNodes: 50_000 };
+    vcfOptions = { ...limits.vcf, timeLimit: 2000, maxNodes: 50_000 };
   } else if (doubleMiseBestMove) {
-    vcfOptions = { ...REVIEW_VCF_OPTIONS, maxDepth: 2 };
+    vcfOptions = { ...limits.vcf, maxDepth: 2 };
   }
   let vcfResult = null;
   if (!opponentHasFour) {
@@ -155,7 +192,7 @@ export function detectForcedWin(
       board,
       color,
       // 振り返り表示で三の代替防御を分岐タブに出すため分岐収集を有効化（issue #18）
-      { ...REVIEW_MISE_VCF_OPTIONS, collectBranches: true },
+      { ...limits.miseVcf, collectBranches: true },
     );
   }
 
@@ -175,18 +212,7 @@ export function detectForcedWin(
       miseVcfResult ??
       // VCT探索はlightEvalではスキップ（重いため、fullEvalで検出する）
       (!isLightEval && !opponentHasFour
-        ? (wasmFindVCTSequence(
-            wasmSearchEngine,
-            board,
-            color,
-            REVIEW_VCT_OPTIONS_WITH_BRANCHES,
-          ) ??
-          findVCTByFirstMoveIteration(
-            board,
-            color,
-            REVIEW_VCT_OPTIONS_WITH_BRANCHES,
-            wasmSearchEngine,
-          ))
+        ? findVCTWithinBudget(board, color, limits.vct, wasmSearchEngine)
         : null);
   }
 

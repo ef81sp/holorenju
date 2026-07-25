@@ -52,8 +52,10 @@ import {
 import { detectForcedWin, type ForcedWinInfo } from "./forcedWinDetection";
 import { verifyCandidatePVs } from "./pvVerification";
 import {
+  COACH_FORCED_WIN_LIMITS,
   COACH_PROFILE,
   COACH_VCT_RETRY_OPTIONS,
+  REVIEW_FORCED_WIN_LIMITS,
   REVIEW_PROFILE_FAST,
   REVIEW_PROFILE_PRECISE,
   REVIEW_REDUCED_NODES,
@@ -414,7 +416,16 @@ export function executeFullEval(
   // ─── 強制勝ち検出（VCF/VCT/両ミセ/Mise-VCF） ───
   let t0 = performance.now();
   let { forcedWin, forcedWinType, doubleMiseMoves, doubleMiseBestMove } =
-    detectForcedWin(board, color, opponentHasFour, false, wasmSearchEngine);
+    detectForcedWin(
+      board,
+      color,
+      opponentHasFour,
+      false,
+      wasmSearchEngine,
+      // coach は着手ごとに走るので上限付き（振り返りの既定は VCT が
+      // timeLimit: Infinity で、実測 30 秒超になる局面がある）。
+      coach ? COACH_FORCED_WIN_LIMITS : REVIEW_FORCED_WIN_LIMITS,
+    );
   timings.forcedWinDetection = performance.now() - t0;
 
   // ─── 相手の必勝手順検出 ───

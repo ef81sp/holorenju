@@ -6,7 +6,13 @@
 
 import { DIFFICULTY_PARAMS } from "@/types/cpu";
 
-import type { VCTSearchOptions } from "../search/types";
+import type {
+  MiseVCFSearchOptions,
+  VCFSearchOptions,
+  VCTSearchOptions,
+} from "../search/types";
+
+import { REVIEW_MISE_VCF_OPTIONS, REVIEW_VCF_OPTIONS } from "./forcedLossCheck";
 
 /** 振り返り専用の探索パラメータ（hardから分離し深度を引き上げ） */
 export const REVIEW_SEARCH_PARAMS = {
@@ -93,6 +99,49 @@ export const REVIEW_VCT_OPTIONS_WITH_BRANCHES: VCTSearchOptions = {
 };
 
 /**
+ * 指導対局モード（coach）用の強制勝ち検出（VCF / ミセ四追い / VCT）の上限。
+ *
+ * 2026-07-25 の実測（`scripts/coach-eval-profile.ts`）で、fullEval の 10〜35 秒の
+ * ほぼ全部が `detectForcedWin` だと判明した。振り返り用の既定は VCF 5,000ms +
+ * ミセ四追い 5,000ms + **VCT は timeLimit: Infinity** で、積み上がると数十秒になる。
+ * 振り返り（オフライン解析）には妥当でも、着手ごとに走る coach では介入が
+ * デッドライン負けして「何も言わない」結果にしかならない。
+ *
+ * 打ち切りは「見つからなかった」に倒れるだけで誤検出は生まない（安全側）。
+ * 深い追い詰めを取りこぼす代わりに、拾えた分は必ず表示できる状態を選ぶ。
+ * 最悪でも VCF + ミセ四追い + VCT = 5.5 秒に収まる。
+ */
+export interface ForcedWinSearchLimits {
+  vcf: VCFSearchOptions;
+  miseVcf: MiseVCFSearchOptions;
+  vct: VCTSearchOptions;
+}
+
+export const COACH_VCF_OPTIONS: VCFSearchOptions = {
+  maxDepth: 16,
+  timeLimit: 1_500,
+  maxNodes: 200_000,
+};
+
+export const COACH_MISE_VCF_OPTIONS: MiseVCFSearchOptions = {
+  vcfOptions: { maxDepth: 12, timeLimit: 1_000, maxNodes: 200_000 },
+  timeLimit: 1_500,
+};
+
+/**
+ * coach の VCT 探索。分岐収集は残す（missedWin の手順マークがこれを使う）。
+ */
+export const COACH_VCT_OPTIONS: VCTSearchOptions = {
+  maxDepth: 6,
+  timeLimit: 2_500,
+  maxNodes: 200_000,
+  vcfOptions: {
+    maxDepth: 16,
+  },
+  collectBranches: true,
+};
+
+/**
  * 指導対局モード（coach）用の自分の追い詰め（VCT）リトライ探索パラメータ。
  *
  * REVIEW_VCT_OPTIONS_WITH_BRANCHES との違い（docs/coach-mode/01 §2.1）:
@@ -109,4 +158,18 @@ export const COACH_VCT_RETRY_OPTIONS: VCTSearchOptions = {
     maxDepth: 16,
   },
   collectBranches: false,
+};
+
+/** 振り返り（オフライン解析）の既定。時間より検出漏れの少なさを優先する。 */
+export const REVIEW_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
+  vcf: REVIEW_VCF_OPTIONS,
+  miseVcf: REVIEW_MISE_VCF_OPTIONS,
+  vct: REVIEW_VCT_OPTIONS_WITH_BRANCHES,
+};
+
+/** 指導対局（着手ごとに走る）の上限。デッドライン内に収めることを優先する。 */
+export const COACH_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
+  vcf: COACH_VCF_OPTIONS,
+  miseVcf: COACH_MISE_VCF_OPTIONS,
+  vct: COACH_VCT_OPTIONS,
 };
