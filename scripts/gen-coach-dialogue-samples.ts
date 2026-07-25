@@ -11,6 +11,11 @@
 import type { CoachExplanationOptions, CoachIntervention } from "@/types/coach";
 import type { ForcedWinNode, ProspectDiff } from "@/types/review";
 
+import {
+  buildApprovalMessage,
+  buildPraiseMessage,
+  buildRedoGuideMessage,
+} from "@/logic/cpu/coach/coachDialogues";
 import { buildExplanation } from "@/logic/cpu/coach/coachExplanation";
 
 const best = { row: 7, col: 7 }; // H8
@@ -257,6 +262,27 @@ for (const { title, intervention, opts } of samples) {
     }
     lines.push("");
   }
+}
+
+// 介入以外の短いセリフ（称賛・承認・打ち直しガイド）。
+lines.push("## 介入以外のセリフ");
+lines.push("");
+for (const character of ["fubuki", "miko"] as const) {
+  const name = character === "fubuki" ? "フブキ" : "みこ";
+  lines.push(`### ${name}`);
+  lines.push("");
+  const praiseBest = buildPraiseMessage(character, { kind: "bestMove" });
+  const praiseWin = buildPraiseMessage(character, {
+    kind: "forcedWin",
+    winType: "vcf",
+  });
+  const approval = buildApprovalMessage(character);
+  const guide = buildRedoGuideMessage(character, "H8");
+  lines.push(`- 好手の称賛（表情${praiseBest.emotion}）${praiseBest.text}`);
+  lines.push(`- 詰み筋に入った（表情${praiseWin.emotion}）${praiseWin.text}`);
+  lines.push(`- 打ち直しの承認（表情${approval.emotion}）${approval.text}`);
+  lines.push(`- 打ち直しのガイド（表情${guide.emotion}）${guide.text}`);
+  lines.push("");
 }
 
 process.stdout.write(lines.join("\n"));

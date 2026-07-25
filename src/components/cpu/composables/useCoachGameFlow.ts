@@ -27,6 +27,7 @@ import type { EvaluatedMove } from "@/types/review";
 import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
 import {
   buildApprovalMessage,
+  buildPraiseMessage,
   buildRedoGuideMessage,
 } from "@/logic/cpu/coach/coachDialogues";
 import {
@@ -50,6 +51,7 @@ import {
   findLosingMove,
   type CoachMoveRecord,
 } from "@/logic/cpu/coach/coachLosingChain";
+import { decidePraise, type CoachPraise } from "@/logic/cpu/coach/coachPraise";
 import { shouldSkipCoaching } from "@/logic/cpu/coach/coachSkip";
 import { PATTERN_SCORES } from "@/logic/cpu/evaluation/patternScores";
 import { formatMove } from "@/logic/gameRecordParser";
@@ -152,6 +154,8 @@ export function useCoachGameFlow(
   let messageQueue: CoachExplanation["messages"] = [];
   /** 最後のメッセージに添える選択肢 */
   let pendingChoices: { id: string; text: string }[] | null = null;
+  /** 指摘が無かった手への称賛（CPU 応手の解放時に見せる） */
+  let pendingPraise: CoachPraise | null = null;
 
   // 現在のライフサイクルの状態機械と付随情報。
   let state: CoachFlowState = initialCoachFlowState();
@@ -193,7 +197,7 @@ export function useCoachGameFlow(
     switch (effect.type) {
       case "release":
         clearDeadline();
-        applyCpuMove(effect.response.position);
+        releaseWithPraise(effect.response.position);
         break;
       case "intervene":
         showIntervention(effect.intervention);
@@ -355,6 +359,34 @@ export function useCoachGameFlow(
     };
   }
 
+  /**
+   * CPU 応手を盤へ適用する。好手なら先に称賛セリフを見せる。
+   *
+   * 称賛は指摘と違い選択肢を出さないので、CPU の応手セリフに即上書きされない
+   * よう少しだけ間を置く（打ち直しの承認と同じ扱い）。
+   */
+  function releaseWithPraise(position: Position): void {
+    const praise = pendingPraise;
+    pendingPraise = null;
+    if (!praise) {
+      applyCpuMove(position);
+      return;
+    }
+    const generation = activeGeneration;
+    const message = buildPraiseMessage(
+      toCoachCharacter(cpuCharacter.value),
+      praise,
+    );
+    showCoachMessage({ text: message.text, emotion: message.emotion });
+    setTimeout(() => {
+      // 打ち直し・中断で世代が進んでいたらこの応手はもう古い。
+      if (generation !== activeGeneration) {
+        return;
+      }
+      applyCpuMove(position);
+    }, APPROVAL_LINGER_MS);
+  }
+
   /** 打ち直し待ちの間、提示手のマークとガイドセリフを盤に残す。 */
   function showRedoGuide(bestMove: Position): void {
     boardStore.addMarks(
@@ -380,6 +412,7 @@ export function useCoachGameFlow(
     isAwaitingContinue.value = false;
     messageQueue = [];
     pendingChoices = null;
+    pendingPraise = null;
     currentIntervention = null;
   }
 
@@ -491,6 +524,9 @@ export function useCoachGameFlow(
         const intervention = evaluated
           ? (decideIntervention(evaluated) ?? buildLostPosition(evaluated))
           : null;
+        // 指摘が無いときは、好手なら褒める（CPU 応手の解放前に見せる）。
+        pendingPraise =
+          !intervention && evaluated ? decidePraise(evaluated) : null;
         if (import.meta.env.DEV) {
           console.warn(
             `[coach] eval done in ${Math.round(performance.now() - evalStartedAt)}ms`,
@@ -498,6 +534,7 @@ export function useCoachGameFlow(
               quality: evaluated?.quality,
               scoreDiff: evaluated?.scoreDiff,
               category: intervention?.category,
+              praise: pendingPraise?.kind,
               phase: state.phase,
             },
           );

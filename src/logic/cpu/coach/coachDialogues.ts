@@ -13,6 +13,9 @@ import type {
   CoachExplanationMessage,
   CoachInterventionCategory,
 } from "@/types/coach";
+import type { ForcedWinType } from "@/types/review";
+
+import type { CoachPraise } from "./coachPraise";
 
 /** 解説対象のキャラクター（narration は対象外） */
 export type CoachCharacter = "fubuki" | "miko";
@@ -30,6 +33,15 @@ interface CoachEmotionSet {
 const EMOTION: Record<CoachCharacter, CoachEmotionSet> = {
   fubuki: { think: 1, present: 19, praise: 26 },
   miko: { think: 15, present: 35, praise: 29 },
+};
+
+/** 詰み種別 → 連珠用語（称賛セリフ用。coachExplanation の WIN_TYPE_LABEL と対） */
+const WIN_TYPE_TERM: Record<ForcedWinType, string> = {
+  vcf: "四追い",
+  vct: "追い詰め",
+  "mise-vcf": "ミセ手からの四追い",
+  "forbidden-trap": "禁手を突く筋",
+  "double-mise": "両ミセ",
 };
 
 /** scoreDiff がこの値以上なら「ぐっと良い」強めの語調にする（mistake 級） */
@@ -401,6 +413,29 @@ export function buildApprovalMessage(
     character === "fubuki"
       ? "そうそう、その手だよ！ばっちりだねぇ。"
       : "そうそれ！やるじゃ〜ん！";
+  return { text, emotion: EMOTION[character].praise };
+}
+
+/**
+ * 好手を打てたときの称賛セリフ（`coachPraise.decidePraise` の結果に対応）。
+ *
+ * 指摘と違って選択肢は出さず、CPU が応手するまでの短い間に見せるだけなので
+ * 1文で切る。
+ */
+export function buildPraiseMessage(
+  character: CoachCharacter,
+  praise: CoachPraise,
+): CoachExplanationMessage {
+  if (praise.kind === "forcedWin") {
+    const label = WIN_TYPE_TERM[praise.winType];
+    const text =
+      character === "fubuki"
+        ? `いいねぇ、${label}に入ったよ！`
+        : `それ！${label}が決まるのだ！`;
+    return { text, emotion: EMOTION[character].praise };
+  }
+  const text =
+    character === "fubuki" ? "うん、いい手だねぇ。" : "おお、ナイスなのだ！";
   return { text, emotion: EMOTION[character].praise };
 }
 
