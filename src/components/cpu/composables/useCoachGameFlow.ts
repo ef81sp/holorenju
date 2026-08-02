@@ -85,9 +85,12 @@ const DEFAULT_DEADLINE_MS = 8000;
 /** 正解打ち直しの承認セリフを見せてから CPU が着手するまでの間（ミリ秒） */
 const APPROVAL_LINGER_MS = 1200;
 
-/** coach 用キャラ（narration は指導役にならないため fubuki 既定）。 */
-function toCoachCharacter(character: CharacterType): "fubuki" | "miko" {
-  return character === "miko" ? "miko" : "fubuki";
+/**
+ * ボス指示（2026-08-02）: コーチはフブキ専用。対局相手が誰でも常にフブキの
+ * 口調で解説する（みこの分岐は削除済み）。
+ */
+function toCoachCharacter(_character: CharacterType): "fubuki" {
+  return "fubuki";
 }
 
 export interface UseCoachGameFlowDeps {

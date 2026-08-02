@@ -17,8 +17,13 @@ import type { ForcedWinType } from "@/types/review";
 
 import type { CoachPraise } from "./coachPraise";
 
-/** 解説対象のキャラクター（narration は対象外） */
-export type CoachCharacter = "fubuki" | "miko";
+/**
+ * 解説対象のキャラクター。
+ *
+ * ボス指示（2026-08-02）: コーチはフブキ専用。みこは不要なので、みこ分岐は
+ * すべて削除した（narration も指導役にはならないため対象外）。
+ */
+export type CoachCharacter = "fubuki";
 
 interface CoachEmotionSet {
   think: EmotionId;
@@ -32,7 +37,6 @@ interface CoachEmotionSet {
  */
 const EMOTION: Record<CoachCharacter, CoachEmotionSet> = {
   fubuki: { think: 1, present: 19, praise: 26 },
-  miko: { think: 15, present: 35, praise: 29 },
 };
 
 /** 詰み種別 → 連珠用語（称賛セリフ用。coachExplanation の WIN_TYPE_LABEL と対） */
@@ -216,13 +220,6 @@ function removalText(m: ProspectMention, bestCoord: string): string {
     : `相手の${m.coord}の${m.term}`;
 }
 
-/** 攻めの流れビューの書き出し（受け想定が無い場合）。 */
-function startingLeadText(character: CoachCharacter): string {
-  return character === "fubuki"
-    ? "この番号の順に打つと、"
-    : "この番号の順に打てば";
-}
-
 /**
  * 攻めの流れを示す一文（betterMove）。
  *
@@ -231,7 +228,6 @@ function startingLeadText(character: CoachCharacter): string {
  */
 export function attackFlowText(
   flow: { coord: string; shape: string | null }[],
-  character: CoachCharacter,
   hasReplies = false,
 ): string {
   // 座標は盤の番号で追ってもらい、セリフでは形の並びだけを語る。
@@ -247,33 +243,23 @@ export function attackFlowText(
   const chain = collapsed.join("→");
   // 仮石表示（相手の受けも番号に含む）のときは「番号の順に打つと」が
   // 相手の番号まで自分が打つように読めるため「この流れで」に変える。
-  const lead = hasReplies ? "この流れで" : startingLeadText(character);
+  const lead = hasReplies ? "この流れで" : "この番号の順に打つと、";
   if (shapes.length === 1) {
-    return character === "fubuki"
-      ? `${lead}${chain}が作れるんだ。`
-      : `${lead}${chain}が作れるのだ！`;
+    return `${lead}${chain}が作れるんだ。`;
   }
   // 形が1種類しか出ないのに「活三と攻めが続く」では日本語が繋がらないので、
   // 作りながら続ける言い回しにする（2026-08-02 の実プレイ）。
   if (collapsed.length === 1) {
-    return character === "fubuki"
-      ? `${lead}${chain}を作りながら攻めが続くんだ。`
-      : `${lead}${chain}を作りながら攻め続けられるのだ！`;
+    return `${lead}${chain}を作りながら攻めが続くんだ。`;
   }
-  return character === "fubuki"
-    ? `${lead}${chain}と攻めが続くんだ。`
-    : `${lead}${chain}って攻め続けられるのだ！`;
+  return `${lead}${chain}と攻めが続くんだ。`;
 }
 
 /**
  * 相手の攻め手を示す一文（allowedLoss）。手が1つだけなら「追われる」は
  * 大げさなので、その1点を打たれる形で言う。
  */
-function threatLine(
-  threatCoords: string[],
-  character: CoachCharacter,
-  bestCoord: string,
-): string {
+function threatLine(threatCoords: string[], bestCoord: string): string {
   const [first, ...rest] = threatCoords;
   if (!first) {
     return "";
@@ -284,14 +270,10 @@ function threatLine(
     return "";
   }
   if (rest.length === 0) {
-    return character === "fubuki"
-      ? `このままだと${first}を打たれて受けが無いんだ。`
-      : `このままだと${first}を打たれて止まらないよ！`;
+    return `このままだと${first}を打たれて受けが無いんだ。`;
   }
   const line = [first, ...rest].join("→");
-  return character === "fubuki"
-    ? `このままだと${line}と攻められて受けが無いんだ。`
-    : `このままだと${line}って攻められたら止まらないよ！`;
+  return `このままだと${line}と攻められて受けが無いんだ。`;
 }
 
 /** lostPosition の本文を選ぶ。優先順: 敗着不明 → 最善同等 → 挙げた狙い点 → 断定。 */
@@ -354,16 +336,6 @@ const BUILDERS: Record<
         emotion: e.present,
       },
     ],
-    miko: (ctx, e) => [
-      {
-        text: `${ctx.bestCoord}！そこに打ってれば五で勝ちだったのに〜！`,
-        emotion: e.think,
-      },
-      {
-        text: "打つ前に自分の4つ並びを探すのだ！",
-        emotion: e.present,
-      },
-    ],
   },
   missedWin: {
     fubuki: (ctx, e) => [
@@ -375,19 +347,6 @@ const BUILDERS: Record<
         text: `そこからは${ctx.winTypeLabel}で、相手に受けが無いんだ。${sequenceHint(
           ctx.hasSequence,
           "盤の番号が手順だよ。",
-        )}`,
-        emotion: e.present,
-      },
-    ],
-    miko: (ctx, e) => [
-      {
-        text: `あー！${ctx.bestCoord}に打てば${ctx.winTypeLabel}で決まってたのに！`,
-        emotion: e.think,
-      },
-      {
-        text: `${ctx.playedCoord}じゃもったいないよ〜。${sequenceHint(
-          ctx.hasSequence,
-          "盤の番号どおりに打てば受けられないよ！",
         )}`,
         emotion: e.present,
       },
@@ -405,17 +364,7 @@ const BUILDERS: Record<
         // 脅威（このままだとどう負けるか）→ 受け（どこで消せたか）の順で語る。
         // 逆順だと「J9に受けておけば消せた。F9を打たれると受けが無い」のように
         // 受けた後でも負けると読めてしまう（2026-08-02 の実プレイ）。
-        text: `${threatLine(ctx.threatCoords, "fubuki", ctx.bestCoord)}${ctx.bestCoord}に受けておけば消せたんだ。`,
-        emotion: e.present,
-      },
-    ],
-    miko: (ctx, e) => [
-      {
-        text: `まって！${ctx.playedCoord}は相手の${ctx.threatLabel}が決まっちゃう！`,
-        emotion: e.think,
-      },
-      {
-        text: `${threatLine(ctx.threatCoords, "miko", ctx.bestCoord)}${ctx.bestCoord}で受けとけば大丈夫だったのに〜。`,
+        text: `${threatLine(ctx.threatCoords, ctx.bestCoord)}${ctx.bestCoord}に受けておけば消せたんだ。`,
         emotion: e.present,
       },
     ],
@@ -428,16 +377,6 @@ const BUILDERS: Record<
       },
       {
         text: `${ctx.targetCoords[0] ?? ""}と${ctx.targetCoords[1] ?? ""}の両方を狙う手なんだ。片方受けられても、もう片方で四三が作れるよ。`,
-        emotion: e.present,
-      },
-    ],
-    miko: (ctx, e) => [
-      {
-        text: `${ctx.bestCoord}、すっごく良い手だったんだよ！`,
-        emotion: e.think,
-      },
-      {
-        text: `${ctx.targetCoords[0] ?? ""}と${ctx.targetCoords[1] ?? ""}の両ミセ！どっちを受けても四三ができちゃう、みこの必殺技なのだ！`,
         emotion: e.present,
       },
     ],
@@ -484,42 +423,6 @@ const BUILDERS: Record<
       }
       return messages;
     },
-    miko: (ctx, e) => {
-      const lead = betterMoveLead(ctx, {
-        suggested: `${ctx.playedCoord}はさっき言ったけど、この形だと${ctx.bestCoord}が先なのだ！`,
-        strong: `${ctx.bestCoord}のほうがずーっと良かったよ！`,
-        weak: `${ctx.bestCoord}のほうがちょっと形がいいかな〜。`,
-      });
-      const messages: CoachExplanationMessage[] = [
-        { text: lead, emotion: e.think },
-      ];
-      const gains = ctx.prospectGains ?? [];
-      const removals = ctx.prospectRemovals ?? [];
-      if (gains.length > 0 || removals.length > 0) {
-        let detail = "";
-        if (removals[0] && (ctx.prospectDefenseFirst || gains.length === 0)) {
-          detail += `${ctx.bestCoord}なら${removalText(removals[0], ctx.bestCoord)}を止められるんだよ！`;
-          if (gains.length > 0) {
-            detail += `そのうえ${mentionsText(gains)}まで狙えちゃう！`;
-          }
-        } else {
-          detail += `${ctx.bestCoord}なら${mentionsText(gains)}が作れるんだよ！`;
-          if (removals[0]) {
-            detail += `しかも${removalText(removals[0], ctx.bestCoord)}まで消せちゃう！`;
-          }
-        }
-        messages.push({ text: detail, emotion: e.present });
-      } else if (ctx.pvCoords.length > 0) {
-        messages.push({
-          text:
-            ctx.scoreDiff >= STRONG_DIFF
-              ? `${ctx.pvCoords.join("→")} って続けば、ぐーんと良くなるのだ！`
-              : `${ctx.pvCoords.join("→")} って続けば、みこ的にはいい感じ！`,
-          emotion: e.present,
-        });
-      }
-      return messages;
-    },
   },
   // 着手前から敗勢が確定した局面（05）。負けを告げるだけで終わらせず、
   // どこが分かれ目だったかと、そこで打つべきだった手をセットで示す。
@@ -544,22 +447,6 @@ const BUILDERS: Record<
         emotion: e.present,
       },
     ],
-    miko: (ctx, e) => [
-      {
-        text: "あー…これ、もう受けが無いのだ…",
-        emotion: e.think,
-      },
-      {
-        text: lostPositionDetail(ctx, {
-          unknown:
-            "一手のミスっていうより、じわじわ差が付いちゃったのだ…最後までやるのだ！",
-          nearBest: `${ctx.losingMoveNumber}手目まで戻って、今度は${ctx.bestCoord}を試してみるのだ！`,
-          suggested: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}、狙いは良かったけど${ctx.bestCoord}が先だったのだ！そこまで戻る？`,
-          blame: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目！${ctx.bestCoord}なら違ったのに〜。そこまで戻る？`,
-        }),
-        emotion: e.present,
-      },
-    ],
   },
 };
 
@@ -580,11 +467,10 @@ export function buildDialogueMessages(
 export function buildApprovalMessage(
   character: CoachCharacter,
 ): CoachExplanationMessage {
-  const text =
-    character === "fubuki"
-      ? "そうそう、その手だよ！ばっちりだねぇ。"
-      : "そうそれ！やるじゃ〜ん！";
-  return { text, emotion: EMOTION[character].praise };
+  return {
+    text: "そうそう、その手だよ！ばっちりだねぇ。",
+    emotion: EMOTION[character].praise,
+  };
 }
 
 /**
@@ -599,17 +485,15 @@ export function buildThreatViewMessage(
   // その1点を名指しで言う（2026-08-02 の実プレイ）。
   const [first] = threatCoords;
   if (threatCoords.length === 1 && first !== undefined) {
-    const text =
-      character === "fubuki"
-        ? `相手は${first}に打てば${threatLabel}が決まっちゃうんだ。`
-        : `相手は${first}で${threatLabel}が決まっちゃうのだ！`;
-    return { text, emotion: EMOTION[character].think };
+    return {
+      text: `相手は${first}に打てば${threatLabel}が決まっちゃうんだ。`,
+      emotion: EMOTION[character].think,
+    };
   }
-  const text =
-    character === "fubuki"
-      ? `相手はこの番号の順に${threatLabel}で攻めてくるんだ。`
-      : `相手はこの番号どおりに${threatLabel}で攻めてくるのだ！`;
-  return { text, emotion: EMOTION[character].think };
+  return {
+    text: `相手はこの番号の順に${threatLabel}で攻めてくるんだ。`,
+    emotion: EMOTION[character].think,
+  };
 }
 
 /**
@@ -620,14 +504,12 @@ export function buildFlowViewMessages(
   flow: { coord: string; shape: string | null }[],
   hasReplies = false,
 ): CoachExplanationMessage[] {
-  const body = attackFlowText(flow, character, hasReplies);
+  const body = attackFlowText(flow, hasReplies);
   // 盤の仮石（相手の受けの想定を相手色の石で表示）の説明。自分の手だけだと
   // 白の応手を無視した計画に見える（2026-08-02 ボス指摘）。
-  const noteByCharacter =
-    character === "fubuki"
-      ? "盤の番号の順に進む想定だよ。相手の石は受けだね。"
-      : "盤の番号の順に進む想定なのだ！相手の石は受けだよ！";
-  const note = hasReplies ? noteByCharacter : "";
+  const note = hasReplies
+    ? "盤の番号の順に進む想定だよ。相手の石は受けだね。"
+    : "";
   const messages: CoachExplanationMessage[] = [
     { text: `${note}${body}`, emotion: EMOTION[character].present },
   ];
@@ -635,10 +517,7 @@ export function buildFlowViewMessages(
   // （「この四の意味が見いだせない」2026-08-02 ボス指摘）。
   if (flow.some((step) => step.shape === "四")) {
     messages.push({
-      text:
-        character === "fubuki"
-          ? "途中の四は、受けさせて先手を取る手だよ。"
-          : "途中の四は先手を取る手なのだ！",
+      text: "途中の四は、受けさせて先手を取る手だよ。",
       emotion: EMOTION[character].present,
     });
   }
@@ -657,15 +536,12 @@ export function buildPraiseMessage(
 ): CoachExplanationMessage {
   if (praise.kind === "forcedWin") {
     const label = WIN_TYPE_TERM[praise.winType];
-    const text =
-      character === "fubuki"
-        ? `いいねぇ、${label}に入ったよ！`
-        : `それ！${label}が決まるのだ！`;
-    return { text, emotion: EMOTION[character].praise };
+    return {
+      text: `いいねぇ、${label}に入ったよ！`,
+      emotion: EMOTION[character].praise,
+    };
   }
-  const text =
-    character === "fubuki" ? "うん、いい手だねぇ。" : "おお、ナイスなのだ！";
-  return { text, emotion: EMOTION[character].praise };
+  return { text: "うん、いい手だねぇ。", emotion: EMOTION[character].praise };
 }
 
 /**
@@ -678,9 +554,8 @@ export function buildRedoGuideMessage(
   character: CoachCharacter,
   bestCoord: string,
 ): CoachExplanationMessage {
-  const text =
-    character === "fubuki"
-      ? `じゃあ${bestCoord}に打ってみようか。`
-      : `それじゃ${bestCoord}にどうぞ！`;
-  return { text, emotion: EMOTION[character].present };
+  return {
+    text: `じゃあ${bestCoord}に打ってみようか。`,
+    emotion: EMOTION[character].present,
+  };
 }

@@ -297,10 +297,9 @@ lines.push("");
 for (const { title, intervention, opts } of samples) {
   lines.push(`## ${title}`);
   lines.push("");
-  for (const character of ["fubuki", "miko"] as const) {
+  for (const character of ["fubuki"] as const) {
     const exp = buildExplanation(intervention, character, opts);
-    const name = character === "fubuki" ? "フブキ" : "みこ";
-    lines.push(`### ${name}`);
+    lines.push("### フブキ");
     lines.push("");
     lines.push(`- 導入（表情${exp.lead.emotion}）${exp.lead.text}`);
     for (const view of exp.views) {
@@ -325,9 +324,8 @@ for (const { title, intervention, opts } of samples) {
 // 介入以外の短いセリフ（称賛・承認・打ち直しガイド）。
 lines.push("## 介入以外のセリフ");
 lines.push("");
-for (const character of ["fubuki", "miko"] as const) {
-  const name = character === "fubuki" ? "フブキ" : "みこ";
-  lines.push(`### ${name}`);
+for (const character of ["fubuki"] as const) {
+  lines.push("### フブキ");
   lines.push("");
   const praiseBest = buildPraiseMessage(character, { kind: "bestMove" });
   const praiseWin = buildPraiseMessage(character, {

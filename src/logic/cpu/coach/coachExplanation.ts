@@ -229,9 +229,12 @@ function mainLine(node: ForcedWinNode): Position[] {
   return line;
 }
 
-/** narration は指導役にならないため fubuki を既定にする。 */
-function toCoachCharacter(character: CharacterType): CoachCharacter {
-  return character === "miko" ? "miko" : "fubuki";
+/**
+ * ボス指示（2026-08-02）: コーチはフブキ専用。対局相手が誰でも常にフブキの
+ * 口調で解説する（みこの分岐は削除済み）。
+ */
+function toCoachCharacter(_character: CharacterType): CoachCharacter {
+  return "fubuki";
 }
 
 /** 提示手マークのラベル（打ち直し待ちのガイドでも同じ見た目を使う） */

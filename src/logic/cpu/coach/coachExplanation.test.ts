@@ -560,10 +560,10 @@ describe("buildExplanation", () => {
       expect(textOf(exp)).toContain(formatMove(BEST));
     });
 
-    test("キャラ切替で口調テンプレートが変わる", () => {
+    test("コーチはフブキ専用。対局相手の character に関わらず口調は変わらない（2026-08-02）", () => {
       const fubuki = textOf(buildExplanation(intervention, "fubuki"));
       const miko = textOf(buildExplanation(intervention, "miko"));
-      expect(fubuki).not.toBe(miko);
+      expect(fubuki).toBe(miko);
     });
   });
 
@@ -983,7 +983,6 @@ describe("buildExplanation", () => {
     test("ガイドセリフは提示手の座標を再掲する", () => {
       const coord = formatMove(BEST);
       expect(buildRedoGuideMessage("fubuki", coord).text).toContain(coord);
-      expect(buildRedoGuideMessage("miko", coord).text).toContain(coord);
     });
   });
 });
