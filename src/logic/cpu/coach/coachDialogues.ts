@@ -579,6 +579,22 @@ export function buildPraiseMessage(
   praise: CoachPraise,
 ): CoachExplanationMessage {
   if (praise.kind === "forcedWin") {
+    // プレイヤーが四三・達四そのものを打った場合は「四追いに入った」と言うと
+    // 滑稽（四三・達四は原則勝ちなので、手順の入口ではなく結果を褒める。
+    // 2026-08-02 ボス指摘）。手順の途中（forcedWinType だけが付き、形を名指し
+    // できない）ときは従来どおり手順の入口として褒める。
+    if (praise.shape === "四三") {
+      return {
+        text: "いいねぇ、四三ができたよ！このまま勝ちだねぇ。",
+        emotion: EMOTION[character].praise,
+      };
+    }
+    if (praise.shape === "達四") {
+      return {
+        text: "達四だね！もう止められないよ。",
+        emotion: EMOTION[character].praise,
+      };
+    }
     const label = WIN_TYPE_TERM[praise.winType];
     return {
       text: `いいねぇ、${label}に入ったよ！`,

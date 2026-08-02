@@ -755,8 +755,9 @@ export function useCoachGameFlow(
         pendingPraise =
           !intervention && evaluated ? decidePraise(evaluated) : null;
         // 何が良かったのか伝えるため、打った手が作った形を名指しする
-        // （初学者の正の強化。2026-08-02 ボス指摘）。
-        if (pendingPraise?.kind === "bestMove" && playedMove) {
+        // （初学者の正の強化。2026-08-02 ボス指摘）。forcedWin でも、四三・
+        // 達四そのものを打った瞬間は形で結果を褒めたいので kind を問わず付ける。
+        if (pendingPraise && playedMove) {
           const shape = praiseShape(
             boardWithoutMove(playedMove),
             playedMove,

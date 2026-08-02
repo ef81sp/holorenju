@@ -26,7 +26,7 @@ const PRAISE_MARGIN = 150;
 /** 称賛の理由。文言の出し分けに使う。 */
 export type CoachPraise =
   | { kind: "bestMove"; shape?: string }
-  | { kind: "forcedWin"; winType: ForcedWinType };
+  | { kind: "forcedWin"; winType: ForcedWinType; shape?: string };
 
 function isSamePosition(
   a: { row: number; col: number },

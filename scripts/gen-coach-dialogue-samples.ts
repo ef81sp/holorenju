@@ -362,6 +362,16 @@ for (const character of ["fubuki"] as const) {
     kind: "forcedWin",
     winType: "vcf",
   });
+  const praiseFourThree = buildPraiseMessage(character, {
+    kind: "forcedWin",
+    winType: "vcf",
+    shape: "四三",
+  });
+  const praiseSoloF4 = buildPraiseMessage(character, {
+    kind: "forcedWin",
+    winType: "vcf",
+    shape: "達四",
+  });
   const approval = buildApprovalMessage(character);
   const guide = buildRedoGuideMessage(character, "H8");
   lines.push(`- 好手の称賛（表情${praiseBest.emotion}）${praiseBest.text}`);
@@ -369,6 +379,12 @@ for (const character of ["fubuki"] as const) {
     `- 好手の称賛（形を名指し。表情${praiseShaped.emotion}）${praiseShaped.text}`,
   );
   lines.push(`- 詰み筋に入った（表情${praiseWin.emotion}）${praiseWin.text}`);
+  lines.push(
+    `- 四三を打った（表情${praiseFourThree.emotion}）${praiseFourThree.text}`,
+  );
+  lines.push(
+    `- 達四を打った（表情${praiseSoloF4.emotion}）${praiseSoloF4.text}`,
+  );
   lines.push(`- 打ち直しの承認（表情${approval.emotion}）${approval.text}`);
   lines.push(`- 打ち直しのガイド（表情${guide.emotion}）${guide.text}`);
   lines.push("");
