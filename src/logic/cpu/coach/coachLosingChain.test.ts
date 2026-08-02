@@ -42,6 +42,7 @@ describe("findLosingMove", () => {
       bestMove: B,
       playedMove: PLAYED,
       nearBest: false,
+      wasSuggested: false,
     });
   });
 
@@ -66,6 +67,7 @@ describe("findLosingMove", () => {
       bestMove: A,
       playedMove: PLAYED,
       nearBest: false,
+      wasSuggested: false,
     });
   });
 
@@ -113,6 +115,13 @@ describe("findLosingMove の nearBest（good域の分岐は断定しない）", 
     const losing = findLosingMove(records, 20);
     expect(losing?.moveIndex).toBe(14);
     expect(losing?.nearBest).toBe(false);
+  });
+
+  test("挙げた狙い点だった記録は wasSuggested を引き継ぐ", () => {
+    const records: CoachMoveRecord[] = [
+      { ...record(14, false, B, PLAYED, 600), wasSuggested: true },
+    ];
+    expect(findLosingMove(records, 20)?.wasSuggested).toBe(true);
   });
 });
 

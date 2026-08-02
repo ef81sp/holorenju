@@ -170,6 +170,8 @@ export interface CoachDialogueContext {
   losingMoveNumber: number;
   /** 敗着の実手が最善手とほぼ同等だったか（lostPosition。断定を避ける） */
   losingMoveNearBest: boolean;
+  /** 敗着がコーチの挙げた狙い点だったか（lostPosition。狙いを認めつつ順番を正す） */
+  losingMoveWasSuggested: boolean;
   /** 実手が直前の解説で「狙える」と名指しした点か（betterMove の導入に一言添える） */
   playedWasSuggested: boolean;
   /** 最善手で育つ自色の高カテゴリ点（betterMove の prospect 深掘り） */
@@ -276,15 +278,23 @@ function threatLine(
     : `このままだと${line}って攻められたら止まらないよ！`;
 }
 
-/** lostPosition の本文を選ぶ。優先順: 敗着不明 → 最善同等 → 断定。 */
+/** lostPosition の本文を選ぶ。優先順: 敗着不明 → 最善同等 → 挙げた狙い点 → 断定。 */
 function lostPositionDetail(
   ctx: CoachDialogueContext,
-  variants: { unknown: string; nearBest: string; blame: string },
+  variants: {
+    unknown: string;
+    nearBest: string;
+    suggested: string;
+    blame: string;
+  },
 ): string {
   if (!ctx.hasLosingMove) {
     return variants.unknown;
   }
-  return ctx.losingMoveNearBest ? variants.nearBest : variants.blame;
+  if (ctx.losingMoveNearBest) {
+    return variants.nearBest;
+  }
+  return ctx.losingMoveWasSuggested ? variants.suggested : variants.blame;
 }
 
 /**
@@ -511,6 +521,7 @@ const BUILDERS: Record<
           unknown:
             "どこか一手のせいというより、少しずつ差が開いちゃったんだ。ここからは最後までやってみよう。",
           nearBest: `${ctx.losingMoveNumber}手目の頃はまだ戦えたんだ。そこまで戻って、今度は${ctx.bestCoord}を試してみる？`,
+          suggested: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}、狙いは悪くないんだけど${ctx.bestCoord}が先だったんだ。そこまで戻ってみる？`,
           blame: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目。${ctx.bestCoord}に打っていれば戦えたんだ。そこまで戻ってみる？`,
         }),
         emotion: e.present,
@@ -526,6 +537,7 @@ const BUILDERS: Record<
           unknown:
             "一手のミスっていうより、じわじわ差が付いちゃったのだ…最後までやるのだ！",
           nearBest: `${ctx.losingMoveNumber}手目まで戻って、今度は${ctx.bestCoord}を試してみるのだ！`,
+          suggested: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}、狙いは良かったけど${ctx.bestCoord}が先だったのだ！そこまで戻る？`,
           blame: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目！${ctx.bestCoord}なら違ったのに〜。そこまで戻る？`,
         }),
         emotion: e.present,

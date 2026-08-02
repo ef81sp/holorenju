@@ -75,6 +75,12 @@ export interface CoachIntervention {
    * 「そこが分かれ目」と断定せず「戻って◯◯を試してみる？」の枠で語る。
    */
   losingMoveNearBest?: boolean;
+  /**
+   * 敗着がコーチ自身の挙げた狙い点だったか（lostPosition 用）。
+   *
+   * true のとき「分かれ目」と断罪せず、狙いは認めつつ順番を正す言い方にする。
+   */
+  losingMoveWasSuggested?: boolean;
 }
 
 /**

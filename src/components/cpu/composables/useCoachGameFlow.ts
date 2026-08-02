@@ -447,6 +447,8 @@ export function useCoachGameFlow(
       bestMove: evaluated.bestMove,
       playedMove: evaluated.position,
       scoreDiff: evaluated.scoreDiff,
+      // 直前の解説で挙げた狙い点なら、後で敗着になったとき言い方を変える。
+      wasSuggested: lastMentionedTargets.has(formatMove(evaluated.position)),
     });
   }
 
@@ -479,6 +481,7 @@ export function useCoachGameFlow(
       playedMove: losing.playedMove,
       losingMoveIndex: losing.moveIndex,
       losingMoveNearBest: losing.nearBest,
+      losingMoveWasSuggested: losing.wasSuggested,
       scoreDiff: evaluated.scoreDiff,
     };
   }

@@ -857,6 +857,17 @@ describe("buildExplanation", () => {
       expect(text).toContain(`今度は${formatMove(BEST)}を試してみる？`);
     });
 
+    test("敗着がコーチの挙げた狙い点なら、狙いを認めつつ順番を正す", () => {
+      // 「K8ならI6の活三を狙えるんだ」と挙げた I6 を打ち、後にそれが敗着に
+      // なった（2026-08-02）。断罪せず「狙いは悪くないが順番が違った」と言う。
+      const text = textOf(
+        buildExplanation({ ...base, losingMoveWasSuggested: true }, "fubuki"),
+      );
+      expect(text).not.toContain("が分かれ目");
+      expect(text).toContain("狙いは悪くないんだけど");
+      expect(text).toContain(`${formatMove(BEST)}が先だったんだ`);
+    });
+
     test("敗着を特定できないときは断定なしで告知し、座標もマークも出さない", () => {
       // 全手番で最善どおりに打っていても負けることはある。黙って負けさせない
       // （2026-08-02 の実プレイ: 巻き戻し後の敗勢で無言のまま終局した）。

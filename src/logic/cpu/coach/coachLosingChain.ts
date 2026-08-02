@@ -23,6 +23,8 @@ export interface CoachMoveRecord {
   playedMove: Position;
   /** 最善手との点差（補正済み）。good域なら着手時に指摘していない */
   scoreDiff: number;
+  /** 直前の解説で「狙える」と名指しした点だったか（省略時 false） */
+  wasSuggested?: boolean;
 }
 
 /** 敗着とその局面での代替手。 */
@@ -39,6 +41,14 @@ export interface LosingMoveInfo {
    * 「あの頃はまだ戦えた。戻って◯◯を試してみる？」の枠に切り替える。
    */
   nearBest: boolean;
+  /**
+   * 敗着がコーチ自身の挙げた狙い点だったか。
+   *
+   * 「K8ならI6の活三を狙えるんだ」と挙げた I6 を打ち、後にそれが敗着になる
+   * ことがある（狙い自体は悪くないが順番が違った。2026-08-02 の実プレイ）。
+   * 黙って「分かれ目」と断罪せず、狙いは認めつつ順番を正す言い方に切り替える。
+   */
+  wasSuggested: boolean;
 }
 
 function isSamePosition(a: Position, b: Position): boolean {
@@ -100,5 +110,6 @@ export function findLosingMove(
     playedMove: found.playedMove,
     // 境界は reviewLogic の品質分類（<= が good）に合わせる。
     nearBest: found.scoreDiff <= QUALITY_THRESHOLD_GOOD,
+    wasSuggested: found.wasSuggested ?? false,
   };
 }

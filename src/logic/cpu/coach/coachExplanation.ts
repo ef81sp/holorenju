@@ -426,6 +426,7 @@ export function buildExplanation(
     hasLosingMove: intervention.losingMoveIndex !== undefined,
     losingMoveNumber,
     losingMoveNearBest: intervention.losingMoveNearBest ?? false,
+    losingMoveWasSuggested: intervention.losingMoveWasSuggested ?? false,
     playedWasSuggested: opts?.playedWasSuggested ?? false,
     prospectGains,
     prospectRemovals,
