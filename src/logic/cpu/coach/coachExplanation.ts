@@ -388,10 +388,26 @@ export function buildExplanation(
     hasSequence: sequence !== undefined,
     losingMoveNumber,
     losingMoveNearBest: intervention.losingMoveNearBest ?? false,
+    playedWasSuggested: opts?.playedWasSuggested ?? false,
     prospectGains,
     prospectRemovals,
     prospectDefenseFirst,
   };
+
+  // この解説が「自分がこれから打つ手」として名指しする座標。
+  // 次の手番で同じ点が指摘対象になったときの一言（playedWasSuggested）用。
+  const mentionedTargets = [
+    ...new Set([
+      // PV の自分の手（偶数番目。奇数番目は相手の受け）。
+      ...(intervention.principalVariation ?? [])
+        .slice(0, MAX_PV_MOVES)
+        .filter((_, i) => i % 2 === 0)
+        .map((p) => formatMove(p)),
+      ...attackFlow.map((step) => formatMove(step.position)),
+      ...(prospectGains ?? []).map((m) => m.coord),
+      ...targetCoords,
+    ]),
+  ];
 
   const baseMessages = buildDialogueMessages(
     intervention.category,
@@ -462,5 +478,6 @@ export function buildExplanation(
     lead: leadMessage ?? { text: "", emotion: 0 },
     views,
     sequence,
+    mentionedTargets,
   };
 }

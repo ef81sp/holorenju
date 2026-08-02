@@ -191,6 +191,9 @@ export function useCoachGameFlow(
   let pendingRedo: { moveIndex: number; bestMove: Position } | null = null;
   // 敗着の特定用の評価記録（05 §3）。探索は増やさず、評価済みの情報を残すだけ。
   let moveRecords: readonly CoachMoveRecord[] = [];
+  // 直前の解説で「狙える」と名指しした座標（"J11" 形式）。同じ点を打って
+  // 指摘対象になったとき、黙って否定せず一言添えるために覚えておく。
+  let lastMentionedTargets: ReadonlySet<string> = new Set();
   // 敗勢の提示は1局に1回だけ（毎手言われるとうるさく、敗勢は解消しない）。
   let lostPositionNotified = false;
 
@@ -356,11 +359,17 @@ export function useCoachGameFlow(
     currentIntervention = intervention;
     const generation = activeGeneration;
     const attackFlow = attackFlowOf(intervention);
+    // 実手が直前の解説で名指しした点なら導入で一言添える。
+    const playedWasSuggested = currentPlayed
+      ? lastMentionedTargets.has(formatMove(currentPlayed))
+      : false;
 
     // まず PV ベースの解説を即表示（prospect 取得で介入表示をブロックしない）。
     const explanation = buildExplanation(intervention, cpuCharacter.value, {
       attackFlow,
+      playedWasSuggested,
     });
+    lastMentionedTargets = new Set(explanation.mentionedTargets ?? []);
     showExplanationMessage(explanation, intervention.category);
 
     // betterMove は prospect 内訳を非同期取得し、有意な差分があればセリフを差し替える。
@@ -383,7 +392,13 @@ export function useCoachGameFlow(
           const deep = buildExplanation(intervention, cpuCharacter.value, {
             prospectDiff,
             attackFlow,
+            playedWasSuggested,
           });
+          // prospect で狙い点が増えることがある（次手の一言判定用に合算）。
+          lastMentionedTargets = new Set([
+            ...lastMentionedTargets,
+            ...(deep.mentionedTargets ?? []),
+          ]);
           // 既に読み進めた分は出し直さない。表示中のビューの本文だけ深掘り版に
           // 差し替える（lead と切り替えボタンは prospect の有無で変わらない）。
           currentExplanation = deep;
@@ -772,6 +787,7 @@ export function useCoachGameFlow(
     // 対局の区切り（中断・リマッチ・勝敗確定）なので敗着の記録も捨てる。
     moveRecords = [];
     lostPositionNotified = false;
+    lastMentionedTargets = new Set();
     state = initialCoachFlowState();
     state.phase = "settled";
   }

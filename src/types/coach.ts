@@ -166,6 +166,14 @@ export interface CoachExplanation {
   views: CoachExplanationView[];
   /** 盤上で見せる手順（missedWin の詰み手順。先頭手 = bestMove） */
   sequence?: Position[];
+  /**
+   * この解説で「自分がこれから打つ手」として名指しした座標（"J11" 形式）。
+   *
+   * 次の手番でプレイヤーがこの点を打って指摘対象になったとき、何の言及も
+   * なく否定すると「さっき狙えると言ったのに」と混乱するため、フロー側が
+   * 覚えておき `CoachExplanationOptions.playedWasSuggested` に変換する。
+   */
+  mentionedTargets?: string[];
 }
 
 /**
@@ -187,4 +195,11 @@ export interface CoachExplanationOptions {
    * （`coachAttackFlow.describeAttackFlow` の出力をそのまま渡す）。
    */
   attackFlow?: { position: Position; shape: string | null }[];
+  /**
+   * 実手が直前の解説で「狙える」と名指しした点だったか。
+   *
+   * true なら導入で一言添える（「さっき狙いに挙げた◯◯だけど…」）。
+   * コーチが自分で挙げた点を黙って否定しないための文脈（2026-08-02）。
+   */
+  playedWasSuggested?: boolean;
 }

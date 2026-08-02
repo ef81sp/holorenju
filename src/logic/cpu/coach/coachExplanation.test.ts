@@ -694,6 +694,55 @@ describe("buildExplanation", () => {
     });
   });
 
+  describe("挙げた狙い点の記憶（mentionedTargets / playedWasSuggested）", () => {
+    const gainPoint: Position = { row: 9, col: 9 };
+    const intervention: CoachIntervention = {
+      category: "betterMove",
+      bestMove: BEST,
+      playedMove: PLAYED,
+      scoreDiff: 500,
+      principalVariation: [BEST, { row: 8, col: 8 }, { row: 10, col: 10 }],
+    };
+    const diff: ProspectDiff = {
+      best: {
+        perspective: "black",
+        points: [
+          {
+            position: gainPoint,
+            selfCategory: "SOLO_F3",
+            opponentCategory: "WEAK",
+            score: 900,
+          },
+        ],
+      },
+      played: { perspective: "black", points: [] },
+    };
+
+    test("prospectの狙い点とPVの自分の手をmentionedTargetsとして返す", () => {
+      const exp = buildExplanation(intervention, "fubuki", {
+        prospectDiff: diff,
+      });
+      expect(exp.mentionedTargets).toContain(formatMove(gainPoint));
+      // PV の自分の手（偶数番目）。相手の受け（奇数番目）は含めない。
+      expect(exp.mentionedTargets).toContain(formatMove(BEST));
+      expect(exp.mentionedTargets).toContain(formatMove({ row: 10, col: 10 }));
+      expect(exp.mentionedTargets).not.toContain(
+        formatMove({ row: 8, col: 8 }),
+      );
+    });
+
+    test("挙げた点を打った直後の指摘は一言添える", () => {
+      // 「L9ならJ11の活三を狙えるんだ」→ J11 を打ったら「ここはJ11よりG7が
+      // ぐっと良かったねぇ」と何の言及もなく否定された（2026-08-02 の実プレイ）。
+      const exp = buildExplanation(intervention, "fubuki", {
+        playedWasSuggested: true,
+      });
+      expect(exp.lead.text).toContain("さっき狙いに挙げた");
+      expect(exp.lead.text).toContain(formatMove(PLAYED));
+      expect(exp.lead.text).toContain(formatMove(BEST));
+    });
+  });
+
   describe("lostPosition", () => {
     const base: CoachIntervention = {
       category: "lostPosition",

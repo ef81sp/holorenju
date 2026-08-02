@@ -168,6 +168,8 @@ export interface CoachDialogueContext {
   losingMoveNumber: number;
   /** 敗着の実手が最善手とほぼ同等だったか（lostPosition。断定を避ける） */
   losingMoveNearBest: boolean;
+  /** 実手が直前の解説で「狙える」と名指しした点か（betterMove の導入に一言添える） */
+  playedWasSuggested: boolean;
   /** 最善手で育つ自色の高カテゴリ点（betterMove の prospect 深掘り） */
   prospectGains?: ProspectMention[];
   /** 最善手が消せる相手の高カテゴリ点（betterMove の prospect 深掘り） */
@@ -270,6 +272,20 @@ function threatLine(
   return character === "fubuki"
     ? `このままだと${line}と攻められて受けが無いんだ。`
     : `このままだと${line}って攻められたら止まらないよ！`;
+}
+
+/**
+ * betterMove の導入文を選ぶ。優先順: 直前に狙いとして挙げた点への一言 →
+ * 点差バンド（強/弱）。
+ */
+function betterMoveLead(
+  ctx: CoachDialogueContext,
+  variants: { suggested: string; strong: string; weak: string },
+): string {
+  if (ctx.playedWasSuggested) {
+    return variants.suggested;
+  }
+  return ctx.scoreDiff >= STRONG_DIFF ? variants.strong : variants.weak;
 }
 
 type DialogueBuilder = (
@@ -389,10 +405,13 @@ const BUILDERS: Record<
   },
   betterMove: {
     fubuki: (ctx, e) => {
-      const lead =
-        ctx.scoreDiff >= STRONG_DIFF
-          ? `ここは${ctx.playedCoord}より${ctx.bestCoord}がぐっと良かったねぇ。`
-          : `${ctx.playedCoord}も悪くないけど、${ctx.bestCoord}のほうが形が良いよ。`;
+      // 直前の解説で「狙える」と挙げた点なら、黙って否定せず一言添える
+      // （相手の応手で事情が変わったことを伝える）。
+      const lead = betterMoveLead(ctx, {
+        suggested: `さっき狙いに挙げた${ctx.playedCoord}だけど、この形では${ctx.bestCoord}が先だったんだ。`,
+        strong: `ここは${ctx.playedCoord}より${ctx.bestCoord}がぐっと良かったねぇ。`,
+        weak: `${ctx.playedCoord}も悪くないけど、${ctx.bestCoord}のほうが形が良いよ。`,
+      });
       const messages: CoachExplanationMessage[] = [
         { text: lead, emotion: e.think },
       ];
@@ -426,10 +445,11 @@ const BUILDERS: Record<
       return messages;
     },
     miko: (ctx, e) => {
-      const lead =
-        ctx.scoreDiff >= STRONG_DIFF
-          ? `${ctx.bestCoord}のほうがずーっと良かったよ！`
-          : `${ctx.bestCoord}のほうがちょっと形がいいかな〜。`;
+      const lead = betterMoveLead(ctx, {
+        suggested: `${ctx.playedCoord}はさっき言ったけど、この形だと${ctx.bestCoord}が先なのだ！`,
+        strong: `${ctx.bestCoord}のほうがずーっと良かったよ！`,
+        weak: `${ctx.bestCoord}のほうがちょっと形がいいかな〜。`,
+      });
       const messages: CoachExplanationMessage[] = [
         { text: lead, emotion: e.think },
       ];
