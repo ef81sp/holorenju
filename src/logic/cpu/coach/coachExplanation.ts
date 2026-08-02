@@ -30,7 +30,6 @@ import { formatMove } from "@/logic/gameRecordParser";
 
 import {
   buildDialogueMessages,
-  buildFlowViewMessages,
   buildThreatViewMessage,
   prospectCategoryTerm,
   prospectTermRank,
@@ -146,7 +145,6 @@ function analyzeProspectDiff(
 ): {
   selfGains: ProspectMention[];
   oppRemovals: ProspectMention[];
-  defenseFirst: boolean;
 } {
   const playedKey = positionKey(playedMove);
   const playedSelfRanks = rankMapByPosition(diff.played, false);
@@ -204,15 +202,10 @@ function analyzeProspectDiff(
 
   const selfGains = gains.slice(0, MAX_PROSPECT_GAINS);
   const oppRemovals = removals.slice(0, MAX_PROSPECT_REMOVALS);
-  // 消せる点のほうが強ければ受けを主文にする（相手の五・四を止める必須の受けを
-  // 「自分の活三が育つ」と攻めの言葉で説明すると手の意味を取り違えさせるため）。
-  const topGainRank = selfGains[0] ? termRank(selfGains[0].term) : 0;
-  const topRemovalRank = oppRemovals[0] ? termRank(oppRemovals[0].term) : 0;
 
   return {
     selfGains: selfGains.map(({ term, coord }) => ({ term, coord })),
     oppRemovals: oppRemovals.map(({ term, coord }) => ({ term, coord })),
-    defenseFirst: topRemovalRank >= topGainRank && topRemovalRank > 0,
   };
 }
 
@@ -395,7 +388,6 @@ export function buildExplanation(
   let targetPositions: Position[] = [];
   let prospectGains: ProspectMention[] | undefined = undefined;
   let prospectRemovals: ProspectMention[] | undefined = undefined;
-  let prospectDefenseFirst = false;
 
   switch (intervention.category) {
     case "missedWin":
@@ -437,7 +429,6 @@ export function buildExplanation(
         if (analysis.selfGains.length > 0 || analysis.oppRemovals.length > 0) {
           prospectGains = analysis.selfGains;
           prospectRemovals = analysis.oppRemovals;
-          prospectDefenseFirst = analysis.defenseFirst;
         }
       }
       break;
@@ -457,6 +448,7 @@ export function buildExplanation(
       coord: formatMove(step.position),
       shape: step.shape,
     })),
+    attackFlowHasReplies: attackFlow.some((step) => step.reply !== undefined),
     scoreDiff: intervention.scoreDiff,
     hasSequence: sequence !== undefined,
     hasLosingMove: intervention.losingMoveIndex !== undefined,
@@ -466,7 +458,6 @@ export function buildExplanation(
     playedWasSuggested: opts?.playedWasSuggested ?? false,
     prospectGains,
     prospectRemovals,
-    prospectDefenseFirst,
   };
 
   // この解説が「自分がこれから打つ手」として名指しする座標。
@@ -495,43 +486,19 @@ export function buildExplanation(
   const views: CoachExplanationView[] = [];
 
   // 既定ビュー（この手の狙い / 受け方 / 勝ち筋…）。
-  // betterMove で prospect が語れず攻めの流れがあるときは、PV 座標を並べるだけの
-  // 既定ビューは流れビューと役割が重なるので作らない。
-  const hasProspect =
-    (prospectGains?.length ?? 0) > 0 || (prospectRemovals?.length ?? 0) > 0;
-  const skipAim =
-    intervention.category === "betterMove" &&
-    !hasProspect &&
-    attackFlow.length > 0;
-  if (!skipAim) {
-    views.push({
-      id: "aim",
-      label: DEFAULT_VIEW_LABEL[intervention.category],
-      messages: detailMessages,
-      marks: baseMarks,
-    });
-  }
-
-  // 「攻めの流れ」ビュー: 数手先の筋を盤の番号で見せる（06, 07）。
-  if (intervention.category === "betterMove" && attackFlow.length > 0) {
-    views.push({
-      id: "flow",
-      label: "攻めの流れ",
-      messages: buildFlowViewMessages(
-        charKey,
-        attackFlow.map((step) => ({
-          coord: formatMove(step.position),
-          shape: step.shape,
-        })),
-        attackFlow.some((step) => step.reply !== undefined),
-      ),
-      // 起点（提示手）に青丸。手順そのものは仮石で見せる。
-      marks: attackFlow[0]
-        ? [{ positions: [attackFlow[0].position], markType: "circle" }]
-        : [],
-      stones: buildFlowStones(attackFlow, opts?.playerColor ?? "black"),
-    });
-  }
+  // betterMove は「狙い」と「攻めの流れ」を1つのビューに統合している
+  // （狙いと攻めの流れは実質同じ内容なので分けない。2026-08-02 ボス指摘）。
+  // 攻めの流れがあるときは仮石（buildFlowStones）も添える。
+  views.push({
+    id: "aim",
+    label: DEFAULT_VIEW_LABEL[intervention.category],
+    messages: detailMessages,
+    marks: baseMarks,
+    stones:
+      intervention.category === "betterMove" && attackFlow.length > 0
+        ? buildFlowStones(attackFlow, opts?.playerColor ?? "black")
+        : undefined,
+  });
 
   // 「相手の攻め」ビュー: 相手がどう攻めてくるかを盤の番号で見せる（07 §5）。
   if (intervention.category === "allowedLoss" && threatPositions.length > 0) {

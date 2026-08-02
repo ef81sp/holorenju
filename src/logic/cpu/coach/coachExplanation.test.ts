@@ -603,7 +603,9 @@ describe("buildExplanation", () => {
       },
     };
 
-    test("狙いと攻めの流れが両方あれば切り替え用の2ビューになる", () => {
+    test("betterMove は狙いと攻めの流れが両方あってもビューは1つに統合される（2026-08-02）", () => {
+      // ボス指摘: 「狙いと攻撃の流れって実質同じじゃないですか？」→ 攻めの内容が
+      // 重複するため統合。切り替えボタンは views.length===1 なら出ない。
       const exp = buildExplanation(flowIntervention, "fubuki", {
         prospectDiff: gainDiff,
         attackFlow: [
@@ -611,18 +613,30 @@ describe("buildExplanation", () => {
           { position: { row: 9, col: 9 }, shape: "四三" },
         ],
       });
-      expect(exp.views.map((v) => v.id)).toEqual(["aim", "flow"]);
-      expect(exp.views[1]?.label).toBe("攻めの流れ");
+      expect(exp.views.map((v) => v.id)).toEqual(["aim"]);
+      expect(exp.views[0]?.label).toBe("この手の狙い");
     });
 
-    test("狙いが語れないなら流れビューだけにする（PV 座標の羅列と重複させない）", () => {
+    test("流れがあるとき、攻め側の狙い点（gains）は言わない（流れと重複するため）", () => {
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        prospectDiff: gainDiff,
+        attackFlow: [
+          { position: BEST, shape: "活三" },
+          { position: { row: 9, col: 9 }, shape: "四三" },
+        ],
+      });
+      const text = joinText(exp.views[0]?.messages ?? []);
+      expect(text).not.toContain("狙えるんだ");
+    });
+
+    test("狙いが語れず流れだけのときもビューは1つ（PV 座標の羅列と重複させない）", () => {
       const exp = buildExplanation(flowIntervention, "fubuki", {
         attackFlow: [
           { position: BEST, shape: "活三" },
           { position: { row: 9, col: 9 }, shape: "四三" },
         ],
       });
-      expect(exp.views.map((v) => v.id)).toEqual(["flow"]);
+      expect(exp.views.map((v) => v.id)).toEqual(["aim"]);
     });
 
     test("同じ形が続く流れは「作りながら攻めが続く」と言う（「活三と攻めが続く」を防ぐ）", () => {
@@ -642,9 +656,10 @@ describe("buildExplanation", () => {
       expect(exp.views).toHaveLength(1);
     });
 
-    test("攻めの流れビューは振り返りと同じ仮石表示（白黒+通し番号）にする", () => {
+    test("攻めの流れがあるとき、統合ビューは振り返りと同じ仮石表示（白黒+通し番号）にする", () => {
       // 振り返りツールの PV プレビューと同じ見せ方: 自分の手も相手の受けも
-      // 実石＋通し番号の仮石で見せる。盤面マークは起点の circle 1個だけ。
+      // 実石＋通し番号の仮石で見せる。盤面マークは提示手 circle「ここ！」+ 実手 cross
+      // （仮石の「1」と circle が同じ点に重なるが、起点の強調として許容する）。
       const second: Position = { row: 9, col: 9 };
       const reply: Position = { row: 8, col: 9 };
       const exp = buildExplanation(flowIntervention, "fubuki", {
@@ -654,18 +669,26 @@ describe("buildExplanation", () => {
           { position: second, shape: "四三" },
         ],
       });
-      const [, flowView] = exp.views;
-      expect(flowView?.stones).toEqual([
+      const [aimView] = exp.views;
+      expect(aimView?.stones).toEqual([
         { position: BEST, color: "black", label: "1" },
         { position: reply, color: "white", label: "2" },
         { position: second, color: "black", label: "3" },
       ]);
-      expect(flowView?.marks).toEqual([
-        { positions: [BEST], markType: "circle" },
+      expect(aimView?.marks).toEqual([
+        { positions: [BEST], markType: "circle", label: BEST_MOVE_MARK_LABEL },
+        { positions: [PLAYED], markType: "cross" },
       ]);
-      expect(joinText(flowView?.messages ?? [])).toContain(
+      expect(joinText(aimView?.messages ?? [])).toContain(
         "盤の番号の順に進む想定だよ",
       );
+    });
+
+    test("流れが無ければ統合ビューに仮石は付かない", () => {
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        prospectDiff: gainDiff,
+      });
+      expect(exp.views[0]?.stones).toBeUndefined();
     });
 
     test("playerColor を渡すと仮石の色が反転する", () => {
@@ -677,8 +700,8 @@ describe("buildExplanation", () => {
         ],
         playerColor: "white",
       });
-      const [flowView] = exp.views;
-      expect(flowView?.stones).toEqual([
+      const [aimView] = exp.views;
+      expect(aimView?.stones).toEqual([
         { position: BEST, color: "white", label: "1" },
         { position: second, color: "white", label: "2" },
       ]);
@@ -692,6 +715,45 @@ describe("buildExplanation", () => {
         ],
       });
       expect(joinText(exp.views[0]?.messages ?? [])).not.toContain("×");
+    });
+
+    test("受けの要素と流れが両方あるとき、受け文が流れ文より先に来る", () => {
+      const removalDiff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [
+            {
+              position: BEST,
+              selfCategory: "WEAK",
+              opponentCategory: "WEAK",
+              score: 100,
+            },
+          ],
+        },
+        played: {
+          perspective: "black",
+          points: [
+            {
+              position: { row: 2, col: 11 },
+              selfCategory: "WEAK",
+              opponentCategory: "SOLO_F3",
+              score: 1800,
+            },
+          ],
+        },
+      };
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        prospectDiff: removalDiff,
+        attackFlow: [
+          { position: BEST, shape: "活三" },
+          { position: { row: 9, col: 9 }, shape: "四三" },
+        ],
+      });
+      const text = joinText(exp.views[0]?.messages ?? []);
+      const removalAt = text.indexOf("止められる");
+      const flowAt = text.indexOf("番号の順に");
+      expect(removalAt).toBeGreaterThanOrEqual(0);
+      expect(flowAt).toBeGreaterThan(removalAt);
     });
 
     test("被詰みは「相手の攻め」ビューを持ち、相手の攻め手に番号を振る", () => {

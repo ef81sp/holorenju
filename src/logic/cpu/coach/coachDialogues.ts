@@ -167,6 +167,8 @@ export interface CoachDialogueContext {
   pvCoords: string[];
   /** 最善手からの攻めの流れ（座標 + 作る形。betterMove） */
   attackFlow: { coord: string; shape: string | null }[];
+  /** 攻めの流れに相手の受けの想定を含むか（betterMove。仮石の注記の要否に使う） */
+  attackFlowHasReplies: boolean;
   /** スコア差（語調の強弱に使う） */
   scoreDiff: number;
   /** 詰み手順を盤に出したか（missedWin） */
@@ -185,13 +187,6 @@ export interface CoachDialogueContext {
   prospectGains?: ProspectMention[];
   /** 最善手が消せる相手の高カテゴリ点（betterMove の prospect 深掘り） */
   prospectRemovals?: ProspectMention[];
-  /**
-   * 受け（相手の点を消す）を主文にするか。
-   *
-   * 相手の五・四を止める必須の受けを「自分の活三が育つ」と攻めの言葉で説明すると
-   * 手の意味を取り違えさせるため、消せる点のほうが強いときは受けを先に語る。
-   */
-  prospectDefenseFirst?: boolean;
 }
 
 /**
@@ -393,33 +388,46 @@ const BUILDERS: Record<
       const messages: CoachExplanationMessage[] = [
         { text: lead, emotion: e.think },
       ];
-      // 優先: prospect 内訳の深掘り → PV → lead のみ。
-      const gains = ctx.prospectGains ?? [];
+
+      // 「狙い」と「攻めの流れ」は実質同じ内容なので1ビューに統合する
+      // （ボス指摘 2026-08-02）。順序: 受け（流れが持たない固有情報）→
+      // 流れがあれば流れ、無ければ攻めの狙い点 → それも無ければ PV。
       const removals = ctx.prospectRemovals ?? [];
-      if (gains.length > 0 || removals.length > 0) {
-        let detail = "";
-        if (removals[0] && (ctx.prospectDefenseFirst || gains.length === 0)) {
-          detail += `${ctx.bestCoord}なら${removalText(removals[0], ctx.bestCoord)}を止められるんだ。`;
-          if (gains.length > 0) {
-            detail += `そのうえで${mentionsText(gains)}も狙えるよ。`;
-          }
-        } else {
-          detail += `${ctx.bestCoord}なら${mentionsText(gains)}を狙えるんだ。`;
-          if (removals[0]) {
-            detail += `${removalText(removals[0], ctx.bestCoord)}も消せるよ。`;
-          }
-        }
-        messages.push({ text: detail, emotion: e.present });
-      } else if (ctx.pvCoords.length > 0) {
-        // 結びの強さは導入（ぐっと良かった/形が良い）のバンドと揃える。
-        // pvCoords は自分の手だけ（相手の受けは含まない）。
+      if (removals[0]) {
         messages.push({
-          text:
-            ctx.scoreDiff >= STRONG_DIFF
-              ? `この後 ${ctx.pvCoords.join("→")} と打っていくと、はっきり打ちやすくなるんだ。`
-              : `この後 ${ctx.pvCoords.join("→")} と打っていくと、少し打ちやすくなるんだ。`,
+          text: `${ctx.bestCoord}なら${removalText(removals[0], ctx.bestCoord)}を止められるんだ。`,
           emotion: e.present,
         });
+      }
+
+      if (ctx.attackFlow.length > 0) {
+        // 流れは受け（見合い）を語れないので、攻め側の狙い点はここでは言わない
+        // （流れの筋と重複するため）。
+        messages.push(
+          ...buildFlowViewMessages(
+            "fubuki",
+            ctx.attackFlow,
+            ctx.attackFlowHasReplies,
+          ),
+        );
+      } else {
+        const gains = ctx.prospectGains ?? [];
+        if (gains.length > 0) {
+          messages.push({
+            text: `${ctx.bestCoord}なら${mentionsText(gains)}を狙えるんだ。`,
+            emotion: e.present,
+          });
+        } else if (ctx.pvCoords.length > 0) {
+          // 結びの強さは導入（ぐっと良かった/形が良い）のバンドと揃える。
+          // pvCoords は自分の手だけ（相手の受けは含まない）。
+          messages.push({
+            text:
+              ctx.scoreDiff >= STRONG_DIFF
+                ? `この後 ${ctx.pvCoords.join("→")} と打っていくと、はっきり打ちやすくなるんだ。`
+                : `この後 ${ctx.pvCoords.join("→")} と打っていくと、少し打ちやすくなるんだ。`,
+            emotion: e.present,
+          });
+        }
       }
       return messages;
     },
