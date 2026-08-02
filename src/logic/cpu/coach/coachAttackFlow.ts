@@ -49,9 +49,10 @@ const MAX_STEPS = 3;
 /**
  * その手が作る形を連珠用語で返す（語れないなら null）。
  *
- * `board` は破壊的に変更したあと必ず元に戻す。
+ * `board` は破壊的に変更したあと必ず元に戻す。称賛セリフの形名指し
+ * （`coachPraise`）でも同じ判定を使う。
  */
-function shapeOf(
+export function shapeOf(
   board: BoardState,
   position: Position,
   color: "black" | "white",

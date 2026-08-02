@@ -57,7 +57,11 @@ import {
   upsertMoveRecord,
   type CoachMoveRecord,
 } from "@/logic/cpu/coach/coachLosingChain";
-import { decidePraise, type CoachPraise } from "@/logic/cpu/coach/coachPraise";
+import {
+  decidePraise,
+  praiseShape,
+  type CoachPraise,
+} from "@/logic/cpu/coach/coachPraise";
 import { shouldSkipCoaching } from "@/logic/cpu/coach/coachSkip";
 import { findMissedImmediateWin } from "@/logic/cpu/core/immediateWin";
 import { PATTERN_SCORES } from "@/logic/cpu/evaluation/patternScores";
@@ -683,6 +687,18 @@ export function useCoachGameFlow(
         // 指摘が無いときは、好手なら褒める（CPU 応手の解放前に見せる）。
         pendingPraise =
           !intervention && evaluated ? decidePraise(evaluated) : null;
+        // 何が良かったのか伝えるため、打った手が作った形を名指しする
+        // （初学者の正の強化。2026-08-02 ボス指摘）。
+        if (pendingPraise?.kind === "bestMove" && playedMove) {
+          const shape = praiseShape(
+            boardWithoutMove(playedMove),
+            playedMove,
+            playerColor(),
+          );
+          if (shape) {
+            pendingPraise = { ...pendingPraise, shape };
+          }
+        }
         if (import.meta.env.DEV) {
           console.warn(
             `[coach] eval done in ${Math.round(performance.now() - evalStartedAt)}ms`,

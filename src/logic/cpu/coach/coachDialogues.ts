@@ -549,6 +549,15 @@ export function buildPraiseMessage(
       emotion: EMOTION[character].praise,
     };
   }
+  // 形を名指しできるときは、何が良かったのかを伝える（初学者の正の強化。
+  // 2026-08-02 ボス指摘: 「そうそう、その手だよ！ばっちりだねぇ。」だけでは
+  // 何が良かったのか学べない）。
+  if (praise.shape) {
+    return {
+      text: `そうそう、その手だよ！その${praise.shape}がいい形だねぇ。`,
+      emotion: EMOTION[character].praise,
+    };
+  }
   return { text: "うん、いい手だねぇ。", emotion: EMOTION[character].praise };
 }
 

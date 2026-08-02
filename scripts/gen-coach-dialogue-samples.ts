@@ -328,6 +328,10 @@ for (const character of ["fubuki"] as const) {
   lines.push("### フブキ");
   lines.push("");
   const praiseBest = buildPraiseMessage(character, { kind: "bestMove" });
+  const praiseShaped = buildPraiseMessage(character, {
+    kind: "bestMove",
+    shape: "活三",
+  });
   const praiseWin = buildPraiseMessage(character, {
     kind: "forcedWin",
     winType: "vcf",
@@ -335,6 +339,9 @@ for (const character of ["fubuki"] as const) {
   const approval = buildApprovalMessage(character);
   const guide = buildRedoGuideMessage(character, "H8");
   lines.push(`- 好手の称賛（表情${praiseBest.emotion}）${praiseBest.text}`);
+  lines.push(
+    `- 好手の称賛（形を名指し。表情${praiseShaped.emotion}）${praiseShaped.text}`,
+  );
   lines.push(`- 詰み筋に入った（表情${praiseWin.emotion}）${praiseWin.text}`);
   lines.push(`- 打ち直しの承認（表情${approval.emotion}）${approval.text}`);
   lines.push(`- 打ち直しのガイド（表情${guide.emotion}）${guide.text}`);
