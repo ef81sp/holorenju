@@ -387,7 +387,8 @@ const gameEndMessage = computed(() => {
             v-if="isCoachActive && glossaryEntries.length > 0"
             class="coach-glossary"
           >
-            <div class="coach-glossary-title">用語</div>
+            <!-- 見出しは置かない: 右カラムは高さが乏しく、「活三 — 説明」の
+                 形で内容が自明なため本文にスペースを譲る（2026-08-02 実機）。 -->
             <dl class="coach-glossary-list">
               <template
                 v-for="entry in glossaryEntries"
@@ -605,36 +606,45 @@ const gameEndMessage = computed(() => {
   padding: var(--size-8);
   background: var(--color-background-secondary);
   border-radius: var(--size-8);
+  /* 高さ100%のflex列内で潰れて1行だけ見切れるのを防ぐ（2026-08-02 実機）。
+     残余スペースに伸び、収まらない分はパネル内スクロール。 */
+  flex: 1 1 auto;
+  min-height: var(--size-48);
   max-height: var(--size-150);
   overflow-y: auto;
 }
 
-.coach-glossary-title {
-  font-size: var(--size-12);
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  margin-bottom: var(--size-4);
-}
-
 .coach-glossary-list {
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-4);
 }
 
+/* 右カラムは狭いので「用語 — 説明」を1つの折り返し行に流し込む。 */
 .coach-glossary-term {
+  display: inline;
   font-size: var(--size-12);
   font-weight: 500;
   color: var(--color-text-primary);
   margin: 0;
 }
 
+.coach-glossary-term::after {
+  content: " — ";
+  color: var(--color-text-secondary);
+  font-weight: 300;
+}
+
 .coach-glossary-text {
+  display: inline;
   font-size: var(--size-11);
   color: var(--color-text-secondary);
-  margin: 0 0 var(--size-4) 0;
+  margin: 0;
   line-height: 1.4;
+}
+
+.coach-glossary-text::after {
+  content: "";
+  display: block;
+  margin-bottom: var(--size-4);
 }
 
 .coach-choice-button:first-child {
