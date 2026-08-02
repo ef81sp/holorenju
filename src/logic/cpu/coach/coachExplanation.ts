@@ -387,6 +387,7 @@ export function buildExplanation(
     scoreDiff: intervention.scoreDiff,
     hasSequence: sequence !== undefined,
     losingMoveNumber,
+    losingMoveNearBest: intervention.losingMoveNearBest ?? false,
     prospectGains,
     prospectRemovals,
     prospectDefenseFirst,

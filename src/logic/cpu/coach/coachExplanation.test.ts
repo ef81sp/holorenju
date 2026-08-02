@@ -694,6 +694,32 @@ describe("buildExplanation", () => {
     });
   });
 
+  describe("lostPosition", () => {
+    const base: CoachIntervention = {
+      category: "lostPosition",
+      bestMove: BEST,
+      playedMove: PLAYED,
+      scoreDiff: -100000,
+      losingMoveIndex: 18,
+    };
+
+    test("明確なミスの敗着は「分かれ目」と断定して戻す提案をする", () => {
+      const text = textOf(buildExplanation(base, "fubuki"));
+      expect(text).toContain(`19手目の${formatMove(PLAYED)}が分かれ目`);
+      expect(text).toContain(formatMove(BEST));
+    });
+
+    test("最善とほぼ同等だった手（着手時は無指摘）は断定せず「試してみる？」と言う", () => {
+      // コーチ自身が同等と扱った手を後から敗着扱いすると矛盾する（2026-08-02）。
+      const text = textOf(
+        buildExplanation({ ...base, losingMoveNearBest: true }, "fubuki"),
+      );
+      expect(text).not.toContain("が分かれ目");
+      expect(text).toContain("19手目の頃はまだ戦えたんだ");
+      expect(text).toContain(`今度は${formatMove(BEST)}を試してみる？`);
+    });
+  });
+
   describe("打ち直し待ちのガイド", () => {
     test("提示手の circle マークだけを残す（実手の cross は石ごと消えるため出さない）", () => {
       const marks = buildRedoGuideMarks(BEST);

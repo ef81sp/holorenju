@@ -426,6 +426,7 @@ export function useCoachGameFlow(
       allCandidatesLose: allCandidatesLose(evaluated),
       bestMove: evaluated.bestMove,
       playedMove: evaluated.position,
+      scoreDiff: evaluated.scoreDiff,
     });
   }
 
@@ -450,6 +451,7 @@ export function useCoachGameFlow(
       bestMove: losing.bestMove,
       playedMove: losing.playedMove,
       losingMoveIndex: losing.moveIndex,
+      losingMoveNearBest: losing.nearBest,
       scoreDiff: evaluated.scoreDiff,
     };
   }
@@ -560,6 +562,7 @@ export function useCoachGameFlow(
         allCandidatesLose: false,
         bestMove: playedMove,
         playedMove,
+        scoreDiff: 0,
       });
       const approval = buildApprovalMessage(
         toCoachCharacter(cpuCharacter.value),

@@ -24,8 +24,9 @@ function record(
   allCandidatesLose: boolean,
   bestMove: Position = A,
   playedMove: Position = PLAYED,
+  scoreDiff = 400, // 既定は明確なミス（分かれ目として断定できる帯）
 ): CoachMoveRecord {
-  return { moveIndex, allCandidatesLose, bestMove, playedMove };
+  return { moveIndex, allCandidatesLose, bestMove, playedMove, scoreDiff };
 }
 
 describe("findLosingMove", () => {
@@ -40,6 +41,7 @@ describe("findLosingMove", () => {
       moveIndex: 2,
       bestMove: B,
       playedMove: PLAYED,
+      nearBest: false,
     });
   });
 
@@ -63,6 +65,7 @@ describe("findLosingMove", () => {
       moveIndex: 0,
       bestMove: A,
       playedMove: PLAYED,
+      nearBest: false,
     });
   });
 
@@ -83,6 +86,33 @@ describe("findLosingMove", () => {
   test("順不同で渡しても最後の手番を選ぶ", () => {
     const records = [record(4, true), record(0, false), record(2, false, B)];
     expect(findLosingMove(records, 6)?.moveIndex).toBe(2);
+  });
+});
+
+describe("findLosingMove の nearBest（good域の分岐は断定しない）", () => {
+  test("scoreDiff がgood域（<150）の分岐は nearBest=true になる", () => {
+    // 2026-08-02 の実プレイ: コーチ自身が提示した PV に含まれる I10（着手時は
+    // 無指摘 = 最善と同等扱い）を、後から「分かれ目。H11に打っていれば戦えた」と
+    // 断定した。同等と扱った手は断定せず「試してみる？」の枠で語るための旗。
+    const records = [record(18, false, A, PLAYED, 80)];
+    const losing = findLosingMove(records, 24);
+    expect(losing?.moveIndex).toBe(18);
+    expect(losing?.nearBest).toBe(true);
+  });
+
+  test("明確なミス（>=150）は nearBest=false（従来どおり分かれ目と断定）", () => {
+    const records = [record(18, false, A, PLAYED, 400)];
+    expect(findLosingMove(records, 24)?.nearBest).toBe(false);
+  });
+
+  test("good域の分岐より後に明確なミスがあればそちらを選ぶ（従来どおり最後の分岐）", () => {
+    const records = [
+      record(10, false, A, PLAYED, 80),
+      record(14, false, B, PLAYED, 600),
+    ];
+    const losing = findLosingMove(records, 20);
+    expect(losing?.moveIndex).toBe(14);
+    expect(losing?.nearBest).toBe(false);
   });
 });
 

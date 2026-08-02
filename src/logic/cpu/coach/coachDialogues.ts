@@ -166,6 +166,8 @@ export interface CoachDialogueContext {
   hasSequence: boolean;
   /** 敗着の手数表示（lostPosition。1始まりの「N手目」） */
   losingMoveNumber: number;
+  /** 敗着の実手が最善手とほぼ同等だったか（lostPosition。断定を避ける） */
+  losingMoveNearBest: boolean;
   /** 最善手で育つ自色の高カテゴリ点（betterMove の prospect 深掘り） */
   prospectGains?: ProspectMention[];
   /** 最善手が消せる相手の高カテゴリ点（betterMove の prospect 深掘り） */
@@ -412,8 +414,12 @@ const BUILDERS: Record<
         }
         messages.push({ text: detail, emotion: e.present });
       } else if (ctx.pvCoords.length > 0) {
+        // 結びの強さは導入（ぐっと良かった/形が良い）のバンドと揃える。
         messages.push({
-          text: `この後 ${ctx.pvCoords.join("→")} と進むと、少し打ちやすくなるんだ。`,
+          text:
+            ctx.scoreDiff >= STRONG_DIFF
+              ? `この後 ${ctx.pvCoords.join("→")} と進むと、はっきり打ちやすくなるんだ。`
+              : `この後 ${ctx.pvCoords.join("→")} と進むと、少し打ちやすくなるんだ。`,
           emotion: e.present,
         });
       }
@@ -445,7 +451,10 @@ const BUILDERS: Record<
         messages.push({ text: detail, emotion: e.present });
       } else if (ctx.pvCoords.length > 0) {
         messages.push({
-          text: `${ctx.pvCoords.join("→")} って続けば、みこ的にはいい感じ！`,
+          text:
+            ctx.scoreDiff >= STRONG_DIFF
+              ? `${ctx.pvCoords.join("→")} って続けば、ぐーんと良くなるのだ！`
+              : `${ctx.pvCoords.join("→")} って続けば、みこ的にはいい感じ！`,
           emotion: e.present,
         });
       }
@@ -461,7 +470,12 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目。${ctx.bestCoord}に打っていれば戦えたんだ。そこまで戻ってみる？`,
+        // 実手が最善とほぼ同等（着手時は指摘していない）なら「分かれ目」と
+        // 断定せず、戻って別の手を試す提案にする（コーチ自身が同等と扱った手を
+        // 後から敗着扱いすると矛盾する。2026-08-02 の実プレイ）。
+        text: ctx.losingMoveNearBest
+          ? `${ctx.losingMoveNumber}手目の頃はまだ戦えたんだ。そこまで戻って、今度は${ctx.bestCoord}を試してみる？`
+          : `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目。${ctx.bestCoord}に打っていれば戦えたんだ。そこまで戻ってみる？`,
         emotion: e.present,
       },
     ],
@@ -471,7 +485,9 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目！${ctx.bestCoord}なら違ったのに〜。そこまで戻る？`,
+        text: ctx.losingMoveNearBest
+          ? `${ctx.losingMoveNumber}手目まで戻って、今度は${ctx.bestCoord}を試してみるのだ！`
+          : `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目！${ctx.bestCoord}なら違ったのに〜。そこまで戻る？`,
         emotion: e.present,
       },
     ],

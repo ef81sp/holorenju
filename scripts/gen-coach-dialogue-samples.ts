@@ -257,6 +257,17 @@ const samples: {
       losingMoveIndex: 8,
     },
   },
+  {
+    title: "lostPosition（分かれ目の実手が最善とほぼ同等 → 断定せず試す提案）",
+    intervention: {
+      category: "lostPosition",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: -100000,
+      losingMoveIndex: 8,
+      losingMoveNearBest: true,
+    },
+  },
 ];
 
 const lines: string[] = [];

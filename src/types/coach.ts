@@ -68,6 +68,13 @@ export interface CoachIntervention {
    * 手番でもある（docs/coach-mode/05 §4）。
    */
   losingMoveIndex?: number;
+  /**
+   * 敗着の実手が最善手とほぼ同等（good域）だったか（lostPosition 用）。
+   *
+   * true のとき着手時に指摘していない（最善と同等扱い）ので、セリフは
+   * 「そこが分かれ目」と断定せず「戻って◯◯を試してみる？」の枠で語る。
+   */
+  losingMoveNearBest?: boolean;
 }
 
 /**

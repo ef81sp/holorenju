@@ -9,6 +9,8 @@
 
 import type { Position } from "@/types/game";
 
+import { QUALITY_THRESHOLD_GOOD } from "@/logic/reviewLogic";
+
 /** 1手ぶんの評価記録（敗着の特定に必要な分だけ）。 */
 export interface CoachMoveRecord {
   /** 手のインデックス（0始まり） */
@@ -19,6 +21,8 @@ export interface CoachMoveRecord {
   bestMove: Position;
   /** 実際に打たれた手 */
   playedMove: Position;
+  /** 最善手との点差（補正済み）。good域なら着手時に指摘していない */
+  scoreDiff: number;
 }
 
 /** 敗着とその局面での代替手。 */
@@ -26,6 +30,15 @@ export interface LosingMoveInfo {
   moveIndex: number;
   bestMove: Position;
   playedMove: Position;
+  /**
+   * 実手が最善手とほぼ同等（good域 < 150）だったか。
+   *
+   * このときコーチは着手時に指摘していない（最善と同等扱い。ボス方針）ので、
+   * 後から「そこが分かれ目、◯◯なら戦えた」と断定すると矛盾する（コーチ自身の
+   * 提示 PV に含まれる手を敗着扱いした 2026-08-02 の実プレイ）。セリフ側は
+   * 「あの頃はまだ戦えた。戻って◯◯を試してみる？」の枠に切り替える。
+   */
+  nearBest: boolean;
 }
 
 function isSamePosition(a: Position, b: Position): boolean {
@@ -85,5 +98,7 @@ export function findLosingMove(
     moveIndex: found.moveIndex,
     bestMove: found.bestMove,
     playedMove: found.playedMove,
+    // 境界は reviewLogic の品質分類（<= が good）に合わせる。
+    nearBest: found.scoreDiff <= QUALITY_THRESHOLD_GOOD,
   };
 }
