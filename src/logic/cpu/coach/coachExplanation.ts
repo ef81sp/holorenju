@@ -446,7 +446,13 @@ export function buildExplanation(
     views.push({
       id: "threat",
       label: "相手の攻め",
-      messages: [buildThreatViewMessage(charKey, threatLabel)],
+      messages: [
+        buildThreatViewMessage(
+          charKey,
+          threatLabel,
+          threatPositions.map((p) => formatMove(p)),
+        ),
+      ],
       marks: buildNumberedMarks(threatPositions, intervention.playedMove),
     });
   }

@@ -222,11 +222,19 @@ export function attackFlowText(
   if (shapes.length === 0) {
     return "";
   }
-  const chain = [...new Set(shapes)].join("→");
+  const unique = [...new Set(shapes)];
+  const chain = unique.join("→");
   if (shapes.length === 1) {
     return character === "fubuki"
       ? `この番号の順に打つと、${chain}が作れるんだ。`
       : `この番号の順に打てば${chain}が作れるのだ！`;
+  }
+  // 形が1種類しか出ないのに「活三と攻めが続く」では日本語が繋がらないので、
+  // 作りながら続ける言い回しにする（2026-08-02 の実プレイ）。
+  if (unique.length === 1) {
+    return character === "fubuki"
+      ? `この番号の順に打つと、${chain}を作りながら攻めが続くんだ。`
+      : `この番号の順なら${chain}を作りながら攻め続けられるのだ！`;
   }
   return character === "fubuki"
     ? `この番号の順に打つと、${chain}と攻めが続くんだ。`
@@ -253,13 +261,13 @@ function threatLine(
   }
   if (rest.length === 0) {
     return character === "fubuki"
-      ? `${first}を打たれると受けが無いんだ。`
-      : `${first}を打たれたら止まらないよ！`;
+      ? `このままだと${first}を打たれて受けが無いんだ。`
+      : `このままだと${first}を打たれて止まらないよ！`;
   }
   const line = [first, ...rest].join("→");
   return character === "fubuki"
-    ? `${line} と攻められると受けが無いんだ。`
-    : `${line} って攻められたら止まらないよ！`;
+    ? `このままだと${line}と攻められて受けが無いんだ。`
+    : `このままだと${line}って攻められたら止まらないよ！`;
 }
 
 type DialogueBuilder = (
@@ -337,7 +345,10 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.bestCoord}に受けておけば消せたんだ。${threatLine(ctx.threatCoords, "fubuki", ctx.bestCoord)}`,
+        // 脅威（このままだとどう負けるか）→ 受け（どこで消せたか）の順で語る。
+        // 逆順だと「J9に受けておけば消せた。F9を打たれると受けが無い」のように
+        // 受けた後でも負けると読めてしまう（2026-08-02 の実プレイ）。
+        text: `${threatLine(ctx.threatCoords, "fubuki", ctx.bestCoord)}${ctx.bestCoord}に受けておけば消せたんだ。`,
         emotion: e.present,
       },
     ],
@@ -347,7 +358,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.bestCoord}で受けとけば大丈夫だったのに〜。${threatLine(ctx.threatCoords, "miko", ctx.bestCoord)}`,
+        text: `${threatLine(ctx.threatCoords, "miko", ctx.bestCoord)}${ctx.bestCoord}で受けとけば大丈夫だったのに〜。`,
         emotion: e.present,
       },
     ],
@@ -497,7 +508,18 @@ export function buildApprovalMessage(
 export function buildThreatViewMessage(
   character: CoachCharacter,
   threatLabel: string,
+  threatCoords: string[],
 ): CoachExplanationMessage {
+  // 攻め手が1つだけなら「この番号の順に」は大げさ（番号が①しか無い）。
+  // その1点を名指しで言う（2026-08-02 の実プレイ）。
+  const [first] = threatCoords;
+  if (threatCoords.length === 1 && first !== undefined) {
+    const text =
+      character === "fubuki"
+        ? `相手は${first}に打てば${threatLabel}が決まっちゃうんだ。`
+        : `相手は${first}で${threatLabel}が決まっちゃうのだ！`;
+    return { text, emotion: EMOTION[character].think };
+  }
   const text =
     character === "fubuki"
       ? `相手はこの番号の順に${threatLabel}で攻めてくるんだ。`

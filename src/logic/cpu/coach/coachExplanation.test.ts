@@ -250,8 +250,32 @@ describe("buildExplanation", () => {
           "fubuki",
         ),
       );
-      expect(text).toContain(`${formatMove(spot)}を打たれると`);
+      expect(text).toContain(`このままだと${formatMove(spot)}を打たれて`);
       expect(text).not.toContain("→");
+      // 「相手の攻め」ビューも番号が①しか無いので「この番号の順に」とは言わない。
+      expect(text).toContain(`相手は${formatMove(spot)}に打てば`);
+      expect(text).not.toContain("この番号の順に");
+    });
+
+    test("受け方は脅威（このままだとどう負けるか）→ 受けの順で語る", () => {
+      const spot: Position = { row: 5, col: 5 };
+      const text = textOf(
+        buildExplanation(
+          {
+            category: "allowedLoss",
+            bestMove: BEST,
+            playedMove: PLAYED,
+            scoreDiff: 5000,
+            opponentThreat: "vcf",
+            opponentThreatSequence: [spot],
+          },
+          "fubuki",
+        ),
+      );
+      const threatIndex = text.indexOf("このままだと");
+      const adviceIndex = text.indexOf("受けておけば消せたんだ");
+      expect(threatIndex).toBeGreaterThanOrEqual(0);
+      expect(adviceIndex).toBeGreaterThan(threatIndex);
     });
 
     test("相手の攻め手が提示手と同じ1点なら座標を繰り返さない", () => {
@@ -597,6 +621,18 @@ describe("buildExplanation", () => {
         ],
       });
       expect(exp.views.map((v) => v.id)).toEqual(["flow"]);
+    });
+
+    test("同じ形が続く流れは「作りながら攻めが続く」と言う（「活三と攻めが続く」を防ぐ）", () => {
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        attackFlow: [
+          { position: BEST, shape: "活三" },
+          { position: { row: 9, col: 9 }, shape: "活三" },
+        ],
+      });
+      const text = joinText(exp.views[0]?.messages ?? []);
+      expect(text).toContain("活三を作りながら攻めが続く");
+      expect(text).not.toContain("活三と攻めが続く");
     });
 
     test("攻めの流れが無ければビューは1つ（切り替えを出さない）", () => {
