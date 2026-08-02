@@ -200,7 +200,12 @@ export interface CoachExplanationOptions {
    * prospect は1手先の点しか見ないため、数手先の筋はこちらで語る
    * （`coachAttackFlow.describeAttackFlow` の出力をそのまま渡す）。
    */
-  attackFlow?: { position: Position; shape: string | null }[];
+  attackFlow?: {
+    position: Position;
+    shape: string | null;
+    /** この手への相手の受け（PV 上の想定。×マークで見せる） */
+    reply?: Position;
+  }[];
   /**
    * 実手が直前の解説で「狙える」と名指しした点だったか。
    *

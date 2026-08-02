@@ -16,6 +16,7 @@ import type { BoardState, Position } from "@/types/game";
 import {
   classifyThreat,
   createsFourThree,
+  detectOpponentThreats,
 } from "@/logic/cpu/wasm/threatAdapter";
 
 /** 攻め手1つぶんの形。 */
@@ -29,6 +30,14 @@ export interface AttackStep {
    * 言った手が手順から消えて混乱する）。
    */
   shape: string | null;
+  /**
+   * この手への相手の受け（PV 上の想定。PV が尽きたら省略）。
+   *
+   * 自分の手だけを番号で並べると白の応手を無視した計画に見える
+   * （最初の活三を相手が②の位置に受ける可能性もある。2026-08-02 ボス指摘）。
+   * 盤には×で出し「相手の受けの想定」と明示する。
+   */
+  reply?: Position;
 }
 
 /** 流れとして語るために必要な「攻めが続く形」。四だけの筋は語らない。 */
@@ -60,12 +69,19 @@ function shapeOf(
     position.col,
     color,
   );
+  // 達四（両端の開いた四）と止め四を区別する。達四は止められない＝流れの
+  // 終着として語れるが、止め四は受けられて終わる。
+  const isOpenFour =
+    createsFour && detectOpponentThreats(board, color).openFours.length > 0;
   line[position.col] = null;
   if (fourThree) {
     return "四三";
   }
   if (createsOpenThree) {
     return "活三";
+  }
+  if (isOpenFour) {
+    return "達四";
   }
   if (createsFour) {
     return "四";
@@ -100,12 +116,29 @@ export function describeAttackFlow(
     }
     if (index % 2 === 0) {
       steps.push({ position, shape: shapeOf(board, position, color) });
+    } else {
+      const last = steps[steps.length - 1];
+      if (last) {
+        last.reply = position;
+      }
     }
     line[position.col] = color;
   }
 
-  // 攻めが続く形が1つも無い筋・手が1つしかない筋は「流れ」として語らない。
-  const trimmed = steps.slice(0, MAX_STEPS);
+  // 最後の「攻めが続く形」より後ろは切る。末尾に残る単独の四・形の無い手は
+  // 意味を語れない（「この四の意味が見いだせない」2026-08-02 ボス指摘）。
+  // 途中の四は残す — 受け（×）を挟んで次の形につながる「先手を取る手」として
+  // 文脈ごと見せられる。
+  let lastContinuing = -1;
+  for (const [i, s] of steps.entries()) {
+    if (s.shape !== null && CONTINUING_SHAPES.has(s.shape)) {
+      lastContinuing = i;
+    }
+  }
+  if (lastContinuing < 0) {
+    return [];
+  }
+  const trimmed = steps.slice(0, lastContinuing + 1).slice(0, MAX_STEPS);
   if (trimmed.length < 2) {
     return [];
   }

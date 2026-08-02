@@ -29,7 +29,7 @@ import { formatMove } from "@/logic/gameRecordParser";
 
 import {
   buildDialogueMessages,
-  buildFlowViewMessage,
+  buildFlowViewMessages,
   buildThreatViewMessage,
   prospectCategoryTerm,
   prospectTermRank,
@@ -281,6 +281,31 @@ function buildNumberedMarks(
   ];
 }
 
+/**
+ * 攻めの流れビューのマーク。自分の手は番号付き丸、相手の受け（PV 想定）は×。
+ *
+ * 自分の手だけを並べると白の応手を無視した計画に見える（2026-08-02 ボス指摘）
+ * ため、想定受けを×で見せてセリフで「相手の受けの想定」と明示する。
+ * 実手の cross はここでは出さない（受けの×と紛れる。実手は「この手の狙い」
+ * ビューが示す）。
+ */
+function buildFlowMarks(
+  steps: readonly { position: Position; reply?: Position }[],
+): CoachMark[] {
+  const marks: CoachMark[] = [];
+  for (const [i, step] of steps.entries()) {
+    marks.push({
+      positions: [step.position],
+      markType: "circle",
+      label: String(i + 1),
+    });
+    if (step.reply) {
+      marks.push({ positions: [step.reply], markType: "cross" });
+    }
+  }
+  return marks;
+}
+
 /** bestMove / 実手 / 手順番号 / 両ミセ標的の盤面マークを組み立てる。 */
 function buildMarks(
   intervention: CoachIntervention,
@@ -389,7 +414,10 @@ export function buildExplanation(
       targetCoords = targetPositions.map((p) => formatMove(p));
       break;
     case "betterMove":
+      // 自分の手（偶数番目）だけを並べる。相手の受けまで矢印で繋ぐと
+      // 「全部自分が打つ」ように読める（2026-08-02 ボス指摘）。
       pvCoords = (intervention.principalVariation ?? [])
+        .filter((_, i) => i % 2 === 0)
         .slice(0, MAX_PV_MOVES)
         .map((p) => formatMove(p));
       // prospect 内訳があれば差分を語る（有意な差分が無ければ PV へフォールバック）。
@@ -481,19 +509,15 @@ export function buildExplanation(
     views.push({
       id: "flow",
       label: "攻めの流れ",
-      messages: [
-        buildFlowViewMessage(
-          charKey,
-          attackFlow.map((step) => ({
-            coord: formatMove(step.position),
-            shape: step.shape,
-          })),
-        ),
-      ],
-      marks: buildNumberedMarks(
-        attackFlow.map((step) => step.position),
-        intervention.playedMove,
+      messages: buildFlowViewMessages(
+        charKey,
+        attackFlow.map((step) => ({
+          coord: formatMove(step.position),
+          shape: step.shape,
+        })),
+        attackFlow.some((step) => step.reply !== undefined),
       ),
+      marks: buildFlowMarks(attackFlow),
     });
   }
 

@@ -189,11 +189,13 @@ describe("buildExplanation", () => {
       expect(text).not.toContain("両ミセ");
     });
 
-    test("principalVariation があれば予想手順を示す", () => {
+    test("principalVariation は自分の手だけを予想手順として示す", () => {
+      // 相手の受けまで矢印で繋ぐと「全部自分が打つ」ように読める（2026-08-02）。
       const exp = buildExplanation(intervention, "fubuki");
       const text = textOf(exp);
       expect(text).toContain(formatMove(BEST));
-      expect(text).toContain(formatMove({ row: 8, col: 8 }));
+      expect(text).toContain(formatMove({ row: 9, col: 9 })); // 自分の2手目
+      expect(text).not.toContain(formatMove({ row: 8, col: 8 })); // 相手の受け
     });
 
     test("principalVariation が無くても best を提示できる", () => {
@@ -642,10 +644,11 @@ describe("buildExplanation", () => {
 
     test("攻めの流れビューは自分の手に 1・2 と番号を振る（形の無い提示手も含む）", () => {
       const second: Position = { row: 9, col: 9 };
+      const reply: Position = { row: 8, col: 9 };
       const exp = buildExplanation(flowIntervention, "fubuki", {
         prospectDiff: gainDiff,
         attackFlow: [
-          { position: BEST, shape: null },
+          { position: BEST, shape: null, reply },
           { position: second, shape: "四三" },
         ],
       });
@@ -653,8 +656,26 @@ describe("buildExplanation", () => {
       const numbered = flowMarks.filter((m) => m.markType === "circle");
       expect(numbered.map((m) => m.label)).toEqual(["1", "2"]);
       expect(numbered[1]?.positions[0]).toEqual(second);
-      // 実手の cross はどのビューでも出す。
-      expect(flowMarks.some((m) => m.markType === "cross")).toBe(true);
+      // 相手の受け（PV 想定）は×で見せる。実手の cross は受けの×と紛れる
+      // ためこのビューでは出さない（2026-08-02 ボス指摘）。
+      const crosses = flowMarks.filter((m) => m.markType === "cross");
+      expect(crosses.map((m) => m.positions[0])).toEqual([reply]);
+      // セリフで×の意味を明示する。
+      expect(joinText(exp.views[1]?.messages ?? [])).toContain(
+        "×は相手の受けの想定",
+      );
+    });
+
+    test("受けの想定が無ければ×を出さず、×の説明もしない", () => {
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        attackFlow: [
+          { position: BEST, shape: "活三" },
+          { position: { row: 9, col: 9 }, shape: "四三" },
+        ],
+      });
+      const flowMarks = exp.views[0]?.marks ?? [];
+      expect(flowMarks.some((m) => m.markType === "cross")).toBe(false);
+      expect(joinText(exp.views[0]?.messages ?? [])).not.toContain("×");
     });
 
     test("被詰みは「相手の攻め」ビューを持ち、相手の攻め手に番号を振る", () => {

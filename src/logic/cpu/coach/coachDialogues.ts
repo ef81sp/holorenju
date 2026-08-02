@@ -462,11 +462,12 @@ const BUILDERS: Record<
         messages.push({ text: detail, emotion: e.present });
       } else if (ctx.pvCoords.length > 0) {
         // 結びの強さは導入（ぐっと良かった/形が良い）のバンドと揃える。
+        // pvCoords は自分の手だけ（相手の受けは含まない）。
         messages.push({
           text:
             ctx.scoreDiff >= STRONG_DIFF
-              ? `この後 ${ctx.pvCoords.join("→")} と進むと、はっきり打ちやすくなるんだ。`
-              : `この後 ${ctx.pvCoords.join("→")} と進むと、少し打ちやすくなるんだ。`,
+              ? `この後 ${ctx.pvCoords.join("→")} と打っていくと、はっきり打ちやすくなるんだ。`
+              : `この後 ${ctx.pvCoords.join("→")} と打っていくと、少し打ちやすくなるんだ。`,
           emotion: e.present,
         });
       }
@@ -603,14 +604,34 @@ export function buildThreatViewMessage(
 /**
  * 「攻めの流れ」ビューのセリフ（betterMove。盤の番号と対で読む）。
  */
-export function buildFlowViewMessage(
+export function buildFlowViewMessages(
   character: CoachCharacter,
   flow: { coord: string; shape: string | null }[],
-): CoachExplanationMessage {
-  return {
-    text: attackFlowText(flow, character),
-    emotion: EMOTION[character].present,
-  };
+  hasReplies = false,
+): CoachExplanationMessage[] {
+  const body = attackFlowText(flow, character);
+  // 盤の×（相手の受けの想定）の説明。自分の番号だけだと白の応手を
+  // 無視した計画に見える（2026-08-02 ボス指摘）。
+  const noteByCharacter =
+    character === "fubuki"
+      ? "×は相手の受けの想定だよ。"
+      : "×は相手が受けるとこの想定なのだ！";
+  const note = hasReplies ? noteByCharacter : "";
+  const messages: CoachExplanationMessage[] = [
+    { text: `${note}${body}`, emotion: EMOTION[character].present },
+  ];
+  // 途中に四を含む流れは、四の意味（先手を取って次の形につなぐ）を補足する
+  // （「この四の意味が見いだせない」2026-08-02 ボス指摘）。
+  if (flow.some((step) => step.shape === "四")) {
+    messages.push({
+      text:
+        character === "fubuki"
+          ? "途中の四は、受けさせて先手を取る手だよ。"
+          : "途中の四は先手を取る手なのだ！",
+      emotion: EMOTION[character].present,
+    });
+  }
+  return messages;
 }
 
 /**
