@@ -694,6 +694,48 @@ describe("buildExplanation", () => {
     });
   });
 
+  describe("達四点を「狙える」と語らない", () => {
+    test("SOLO_F4（達四点）の gain は攻めとして言及しない", () => {
+      // H8 I9 I8 H7 G10 H9 F9 で「G8ならF8とJ8の達四を狙えるんだ」と説明した
+      // （2026-08-02 ボス指摘）。達四点は自分の活三が立っている間だけ存在し、
+      // 相手は当然その活三を受けるので、狙いとして語ると見逃し頼みになる。
+      const diff: ProspectDiff = {
+        best: {
+          perspective: "black",
+          points: [
+            {
+              position: { row: 7, col: 5 }, // F8
+              selfCategory: "SOLO_F4",
+              opponentCategory: "WEAK",
+              score: 2000,
+            },
+            {
+              position: { row: 7, col: 9 }, // J8
+              selfCategory: "SOLO_F4",
+              opponentCategory: "WEAK",
+              score: 2000,
+            },
+          ],
+        },
+        played: { perspective: "black", points: [] },
+      };
+      const text = textOf(
+        buildExplanation(
+          {
+            category: "betterMove",
+            bestMove: BEST,
+            playedMove: PLAYED,
+            scoreDiff: 500,
+          },
+          "fubuki",
+          { prospectDiff: diff },
+        ),
+      );
+      expect(text).not.toContain("達四を狙える");
+      expect(text).not.toContain("達四");
+    });
+  });
+
   describe("prospectサマリの切り詰め（順位落ちを差分と誤認しない）", () => {
     const intervention: CoachIntervention = {
       category: "betterMove",

@@ -311,7 +311,9 @@ for (const { title, intervention, opts } of samples) {
       const markSummary = view.marks
         .map((mk) => `${mk.markType}${mk.label ? `「${mk.label}」` : ""}`)
         .join(", ");
-      lines.push(`  - 盤面マーク: ${markSummary}`);
+      lines.push(
+        markSummary ? `  - 盤面マーク: ${markSummary}` : "  - 盤面マーク: なし",
+      );
     }
     if (exp.sequence) {
       lines.push(`- 盤上手順: ${exp.sequence.length}手（先頭=最善手）`);

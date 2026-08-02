@@ -86,7 +86,10 @@ const DEFENSIVE_CATEGORY_TERM: Record<string, string> = {
  */
 const OFFENSIVE_CATEGORY_TERM: Record<string, string> = {
   FOUR_THREE: "四三", // 四と活三の複合（受けきれない＝勝ち）
-  SOLO_F4: "達四", // 両端が空いた四（止められない）
+  // SOLO_F4（達四点）は載せない: 達四点は自分の活三が立っている間だけ存在し、
+  // 相手は当然その活三を受けるので「達四を狙える」は相手の見逃し頼み
+  // （単独の四と同じ構図。2026-08-02 ボス指摘: G8 の説明が「F8とJ8の達四を
+  // 狙える」になっていた。語るべきは活三そのもの＝attackFlow/PV 側が担う）。
   DOUBLE_FOUR_WHITE: "四四", // 片方を止めてももう片方で五
   DOUBLE_THREE_WHITE: "三三", // 白の三三（攻めが続く）
   SOLO_F3: "活三", // 受けさせながら四三を狙える
@@ -230,8 +233,10 @@ export function attackFlowText(
   if (shapes.length === 0) {
     return "";
   }
-  const unique = [...new Set(shapes)];
-  const chain = unique.join("→");
+  // 連続する同じ形だけ畳む（全体の Set だと 活三→四→活三 が「活三→四」に
+  // なり、流れの終着が変わって見える。2026-08-02 の実プレイ）。
+  const collapsed = shapes.filter((s, i) => i === 0 || s !== shapes[i - 1]);
+  const chain = collapsed.join("→");
   if (shapes.length === 1) {
     return character === "fubuki"
       ? `この番号の順に打つと、${chain}が作れるんだ。`
@@ -239,7 +244,7 @@ export function attackFlowText(
   }
   // 形が1種類しか出ないのに「活三と攻めが続く」では日本語が繋がらないので、
   // 作りながら続ける言い回しにする（2026-08-02 の実プレイ）。
-  if (unique.length === 1) {
+  if (collapsed.length === 1) {
     return character === "fubuki"
       ? `この番号の順に打つと、${chain}を作りながら攻めが続くんだ。`
       : `この番号の順なら${chain}を作りながら攻め続けられるのだ！`;
