@@ -8,7 +8,11 @@ import { describe, expect, test } from "vitest";
 
 import type { Position } from "@/types/game";
 
-import { findLosingMove, type CoachMoveRecord } from "./coachLosingChain";
+import {
+  findLosingMove,
+  upsertMoveRecord,
+  type CoachMoveRecord,
+} from "./coachLosingChain";
 
 const A: Position = { row: 7, col: 7 };
 const B: Position = { row: 8, col: 8 };
@@ -79,5 +83,35 @@ describe("findLosingMove", () => {
   test("順不同で渡しても最後の手番を選ぶ", () => {
     const records = [record(4, true), record(0, false), record(2, false, B)];
     expect(findLosingMove(records, 6)?.moveIndex).toBe(2);
+  });
+});
+
+describe("upsertMoveRecord", () => {
+  test("同じ手番の古い記録を置き換える", () => {
+    const records = [record(0, false), record(2, false, B)];
+    const next = upsertMoveRecord(records, record(2, false, B, B));
+    expect(next).toHaveLength(2);
+    expect(next.find((r) => r.moveIndex === 2)?.playedMove).toEqual(B);
+  });
+
+  test("新しい手番なら追加する", () => {
+    const next = upsertMoveRecord([record(0, false)], record(2, false, B));
+    expect(next.map((r) => r.moveIndex)).toEqual([0, 2]);
+  });
+
+  test("提示手どおりの打ち直しで記録を置き換えると、敗着はさらに前へ遡る", () => {
+    // 2026-08-02 の実プレイ: 19 手目 I11 → 打ち直しで F9（提示手そのもの）を
+    // 着手したのに古い I11 の記録が残り、「19手目のI11が分かれ目。F9に打って
+    // いれば」と、すでに打ち直し済みの手を敗着として指摘した。
+    // 提示手どおりの打ち直しは評価をスキップするので、best=played の記録で
+    // 明示的に上書きする必要がある。
+    let records: readonly CoachMoveRecord[] = [
+      record(8, false, B), // 9手目: 提示 B に対し PLAYED を選び「このまま進む」
+      record(18, false, A), // 19手目: 提示 A に対し PLAYED → このあと打ち直し
+    ];
+    // 打ち直しで 19 手目に提示手 A そのものを着手（評価スキップ経路）。
+    records = upsertMoveRecord(records, record(18, false, A, A));
+    // 19手目は最善を打った扱いになり、敗着は 9 手目まで遡る。
+    expect(findLosingMove(records, 24)?.moveIndex).toBe(8);
   });
 });

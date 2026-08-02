@@ -33,6 +33,20 @@ function isSamePosition(a: Position, b: Position): boolean {
 }
 
 /**
+ * 同じ手番の古い記録を置き換えて返す（moveIndex が鍵）。
+ *
+ * 打ち直しで同じ手番を打ち直したとき、古い記録が残ると「すでに打ち直した手」を
+ * 敗着として指摘してしまう。評価をスキップする経路（提示手どおりの打ち直し）でも
+ * 必ずこれで上書きすること。
+ */
+export function upsertMoveRecord(
+  records: readonly CoachMoveRecord[],
+  record: CoachMoveRecord,
+): readonly CoachMoveRecord[] {
+  return [...records.filter((r) => r.moveIndex !== record.moveIndex), record];
+}
+
+/**
  * 敗勢に至る分かれ目（敗着）を返す。
  *
  * `allCandidatesLose` が false だった最後の手番 = そこでは回避できたのに、打った

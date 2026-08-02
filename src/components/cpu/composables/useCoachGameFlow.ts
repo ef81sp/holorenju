@@ -54,6 +54,7 @@ import {
 import { findMissedImmediateWin } from "@/logic/cpu/coach/coachImmediateWin";
 import {
   findLosingMove,
+  upsertMoveRecord,
   type CoachMoveRecord,
 } from "@/logic/cpu/coach/coachLosingChain";
 import { decidePraise, type CoachPraise } from "@/logic/cpu/coach/coachPraise";
@@ -189,7 +190,7 @@ export function useCoachGameFlow(
   // 直前に提示した最善手（同じ手を打ち直したら評価スキップ用）。
   let pendingRedo: { moveIndex: number; bestMove: Position } | null = null;
   // 敗着の特定用の評価記録（05 §3）。探索は増やさず、評価済みの情報を残すだけ。
-  let moveRecords: CoachMoveRecord[] = [];
+  let moveRecords: readonly CoachMoveRecord[] = [];
   // 敗勢の提示は1局に1回だけ（毎手言われるとうるさく、敗勢は解消しない）。
   let lostPositionNotified = false;
 
@@ -420,16 +421,12 @@ export function useCoachGameFlow(
    * 上書きする（moveIndex が鍵）。
    */
   function recordEvaluation(moveIndex: number, evaluated: EvaluatedMove): void {
-    const record: CoachMoveRecord = {
+    moveRecords = upsertMoveRecord(moveRecords, {
       moveIndex,
       allCandidatesLose: allCandidatesLose(evaluated),
       bestMove: evaluated.bestMove,
       playedMove: evaluated.position,
-    };
-    moveRecords = [
-      ...moveRecords.filter((r) => r.moveIndex !== moveIndex),
-      record,
-    ];
+    });
   }
 
   /**
@@ -555,6 +552,15 @@ export function useCoachGameFlow(
       isSamePosition(playedMove, pendingRedo.bestMove)
     ) {
       pendingRedo = null;
+      // 評価をスキップする分、敗着特定用の記録もここで上書きする。古い記録
+      // （打ち直し前の実手）が残ると、あとで lostPosition になったときに
+      // 「すでに打ち直した手」を敗着として指摘してしまう（2026-08-02 実プレイ）。
+      moveRecords = upsertMoveRecord(moveRecords, {
+        moveIndex,
+        allCandidatesLose: false,
+        bestMove: playedMove,
+        playedMove,
+      });
       const approval = buildApprovalMessage(
         toCoachCharacter(cpuCharacter.value),
       );
