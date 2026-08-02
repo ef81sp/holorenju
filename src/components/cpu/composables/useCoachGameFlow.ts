@@ -185,7 +185,7 @@ export function useCoachGameFlow(
   /** プレイヤーが自分でビューを選んだか（prospect 到着時に上書きしてよいかの判断） */
   let viewSelectedByUser = false;
   /** 未表示の解説メッセージ（1つずつ見せる） */
-  let messageQueue: CoachExplanationMessage[] = [];
+  let messageQueue: (CoachExplanationMessage & { glossTerm?: string })[] = [];
   /** 最後のメッセージに添える選択肢 */
   let pendingChoices: { id: string; text: string }[] | null = null;
   /** 指摘が無かった手への称賛（CPU 応手の解放時に見せる） */
@@ -265,7 +265,7 @@ export function useCoachGameFlow(
    */
   function appendGlossaryMessages(
     messages: CoachExplanationMessage[],
-  ): CoachExplanationMessage[] {
+  ): (CoachExplanationMessage & { glossTerm?: string })[] {
     const gloss = glossFor(
       messages.map((m) => m.text),
       explainedTerms,
@@ -273,12 +273,17 @@ export function useCoachGameFlow(
     if (gloss.length === 0) {
       return messages;
     }
-    for (const g of gloss) {
-      explainedTerms.add(g.term);
-    }
+    // 「説明済み」の記録はキュー時ではなく**表示時**に行う
+    // （showNextExplanationMessage）。キュー時に記録すると、prospect 深掘りの
+    // 到着でキューが差し替わったとき、未表示のグロスが説明済み扱いのまま
+    // 消える（2026-08-02 の実プレイで発生）。
     return [
       ...messages,
-      ...gloss.map((g) => ({ text: g.text, emotion: GLOSS_EMOTION })),
+      ...gloss.map((g) => ({
+        text: g.text,
+        emotion: GLOSS_EMOTION,
+        glossTerm: g.term,
+      })),
     ];
   }
 
@@ -369,6 +374,11 @@ export function useCoachGameFlow(
     const next = messageQueue.shift();
     if (!next) {
       return;
+    }
+    // グロスは実際に表示された時点で「説明済み」にする（キュー差し替えで
+    // 未表示のまま消えても、次の機会にまた出せる）。
+    if (next.glossTerm) {
+      explainedTerms.add(next.glossTerm);
     }
     const isLast = messageQueue.length === 0;
     showCoachMessage({
