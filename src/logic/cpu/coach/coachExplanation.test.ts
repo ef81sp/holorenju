@@ -694,6 +694,95 @@ describe("buildExplanation", () => {
     });
   });
 
+  describe("prospectサマリの切り詰め（順位落ちを差分と誤認しない）", () => {
+    const intervention: CoachIntervention = {
+      category: "betterMove",
+      bestMove: BEST,
+      playedMove: PLAYED,
+      scoreDiff: 500,
+    };
+    const threatPoint: Position = { row: 10, col: 11 }; // L11 相当
+
+    function removalDiff(best: ProspectDiff["best"]): ProspectDiff {
+      return {
+        best,
+        played: {
+          perspective: "black",
+          points: [
+            {
+              position: threatPoint,
+              selfCategory: "WEAK",
+              opponentCategory: "SOLO_F3",
+              score: 900,
+            },
+          ],
+        },
+      };
+    }
+
+    test("best側リストが切り詰め済みで最小スコア以下の点は「止められる」と言わない", () => {
+      // 2026-08-02 の実プレイ: M12（跳び四）で自分の点が上位16点を占拠し、
+      // 相手のL11活三が順位落ちしただけなのに「M12ならL11の活三を止められる」
+      // と語った。順位落ちと真の弱体化は区別できないので断定しない。
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", {
+          prospectDiff: removalDiff({
+            perspective: "black",
+            truncated: true,
+            points: [
+              {
+                position: { row: 1, col: 1 },
+                selfCategory: "FOUR_THREE",
+                opponentCategory: "WEAK",
+                score: 5000,
+              },
+            ],
+          }),
+        }),
+      );
+      expect(text).not.toMatch(/止められる|消せる/);
+    });
+
+    test("切り詰めでも相手側最小スコアより強い点が消えたなら弱体化と断定してよい", () => {
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", {
+          prospectDiff: removalDiff({
+            perspective: "black",
+            truncated: true,
+            points: [
+              {
+                position: { row: 1, col: 1 },
+                selfCategory: "FOUR_THREE",
+                opponentCategory: "WEAK",
+                score: 500, // played側の 900 より小さい → 順位落ちでは説明できない
+              },
+            ],
+          }),
+        }),
+      );
+      expect(text).toMatch(/止められる|消せる/);
+    });
+
+    test("切り詰めが無ければ従来どおりリストに無い点は消えたとみなす", () => {
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", {
+          prospectDiff: removalDiff({
+            perspective: "black",
+            points: [
+              {
+                position: { row: 1, col: 1 },
+                selfCategory: "FOUR_THREE",
+                opponentCategory: "WEAK",
+                score: 5000,
+              },
+            ],
+          }),
+        }),
+      );
+      expect(text).toMatch(/止められる|消せる/);
+    });
+  });
+
   describe("挙げた狙い点の記憶（mentionedTargets / playedWasSuggested）", () => {
     const gainPoint: Position = { row: 9, col: 9 };
     const intervention: CoachIntervention = {

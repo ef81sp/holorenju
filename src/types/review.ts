@@ -284,6 +284,13 @@ export interface ProspectSummary {
   perspective: "black" | "white";
   /** |スコア寄与| 降順の上位空点 */
   points: ProspectSummaryPoint[];
+  /**
+   * 取得上限で切り詰められた可能性があるか（points.length >= 上限）。
+   *
+   * true のとき「リストに無い＝その点が弱くなった」とは限らない（他の点に
+   * 押し出されただけかもしれない）。差分解説はこの旗で断定を避ける。
+   */
+  truncated?: boolean;
 }
 
 /**
@@ -304,6 +311,8 @@ export interface ProspectSummaryResult extends ReviewWorkerResultBase {
   mode: "prospectSummary";
   perspective: "black" | "white";
   points: ProspectSummaryPoint[];
+  /** 取得上限で切り詰められた可能性（points.length >= 上限） */
+  truncated: boolean;
 }
 
 /**

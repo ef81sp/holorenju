@@ -103,11 +103,12 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
         }
       }
       // 着手直後は相手手番のため stm=opponent。視点は着手した色。
+      const maxPoints = prospectMaxPoints ?? DEFAULT_PROSPECT_MAX_POINTS;
       const points = searchEngine.getProspectSummary(
         boardAfter,
         color,
         "opponent",
-        prospectMaxPoints ?? DEFAULT_PROSPECT_MAX_POINTS,
+        maxPoints,
       );
       const response: ProspectSummaryResult = {
         mode: "prospectSummary",
@@ -115,6 +116,8 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
         requestId,
         perspective: color,
         points,
+        // 上限まで埋まっている＝入りきらなかった点があるかもしれない。
+        truncated: points.length >= maxPoints,
       };
       self.postMessage(response);
       return;

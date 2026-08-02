@@ -162,6 +162,7 @@ export function useCoachEvaluator(): UseCoachEvaluatorReturn {
         resolve({
           perspective: result.perspective,
           points: result.points,
+          truncated: result.truncated,
         });
       }
       return;

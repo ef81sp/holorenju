@@ -121,6 +121,24 @@ function rankMapByPosition(
  * 実手の座標は除外する（打ち直せば空くので最善手後のサマリには載るが、「その手より
  * 提示手が良い」と言った直後に実手を「狙える点」として挙げると矛盾して聞こえる）。
  */
+/**
+ * 「反対側のサマリにその点が無い」を差分の根拠にしてよいか。
+ *
+ * サマリは |スコア| 上位の切り詰めリストなので、リストに無いのは
+ * (a) 実際に弱くなった か (b) 他の点に押し出された（順位落ち） のどちらか。
+ * リストが上限まで埋まっていて（truncated）、かつその点のスコアが相手側
+ * リストの最小値以下なら (b) と区別できないため、断定しない。
+ * （M12 の跳び四で自分の点がリストを占拠し、相手の活三が順位落ちしただけ
+ * なのに「止められる」と誤って語った 2026-08-02 の実プレイ。）
+ */
+function absenceIsConclusive(other: ProspectSummary, score: number): boolean {
+  if (!other.truncated || other.points.length === 0) {
+    return true;
+  }
+  const minAbs = Math.abs(other.points[other.points.length - 1]?.score ?? 0);
+  return Math.abs(score) > minAbs;
+}
+
 function analyzeProspectDiff(
   diff: ProspectDiff,
   playedMove: Position,
@@ -141,8 +159,14 @@ function analyzeProspectDiff(
         return [];
       }
       // 実手側が同座標で同等以上の強さを持つなら「育った」とは言えない。
+      const playedRank = playedSelfRanks.get(positionKey(pt.position));
+      if (playedRank !== undefined && playedRank >= termRank(term)) {
+        return [];
+      }
+      // 実手側リストに無いのが順位落ちの可能性なら断定しない。
       if (
-        (playedSelfRanks.get(positionKey(pt.position)) ?? 0) >= termRank(term)
+        playedRank === undefined &&
+        !absenceIsConclusive(diff.played, pt.score)
       ) {
         return [];
       }
@@ -163,7 +187,12 @@ function analyzeProspectDiff(
         return [];
       }
       // 最善手側でも相手に同等以上を許すなら「消せた」とは言えない。
-      if ((bestOppRanks.get(positionKey(pt.position)) ?? 0) >= termRank(term)) {
+      const bestRank = bestOppRanks.get(positionKey(pt.position));
+      if (bestRank !== undefined && bestRank >= termRank(term)) {
+        return [];
+      }
+      // 最善手側リストに無いのが順位落ちの可能性なら断定しない。
+      if (bestRank === undefined && !absenceIsConclusive(diff.best, pt.score)) {
         return [];
       }
       return [
