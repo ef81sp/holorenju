@@ -1,5 +1,5 @@
 /**
- * coachImmediateWin（五の見逃し即時チェック）のテスト
+ * immediateWin（即五チェック）のテスト
  */
 
 import { describe, expect, test } from "vitest";
@@ -8,7 +8,7 @@ import type { BoardState, StoneColor } from "@/types/game";
 
 import { createBoardFromRecord } from "@/logic/gameRecordParser";
 
-import { findImmediateWin, findMissedImmediateWin } from "./coachImmediateWin";
+import { findImmediateWin, findMissedImmediateWin } from "./immediateWin";
 
 /** 棋譜から盤面を作る（黒=奇数手、白=偶数手）。 */
 function boardOf(record: string): BoardState {

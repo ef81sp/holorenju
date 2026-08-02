@@ -51,7 +51,6 @@ import {
   type CoachFlowResult,
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
-import { findMissedImmediateWin } from "@/logic/cpu/coach/coachImmediateWin";
 import {
   findLosingMove,
   upsertMoveRecord,
@@ -59,6 +58,7 @@ import {
 } from "@/logic/cpu/coach/coachLosingChain";
 import { decidePraise, type CoachPraise } from "@/logic/cpu/coach/coachPraise";
 import { shouldSkipCoaching } from "@/logic/cpu/coach/coachSkip";
+import { findMissedImmediateWin } from "@/logic/cpu/core/immediateWin";
 import { PATTERN_SCORES } from "@/logic/cpu/evaluation/patternScores";
 import { formatMove } from "@/logic/gameRecordParser";
 import { allCandidatesLose } from "@/logic/reviewLogic";
