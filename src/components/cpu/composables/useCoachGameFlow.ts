@@ -15,7 +15,7 @@
 
 import { ref, type Ref } from "vue";
 
-import type { CharacterType } from "@/types/character";
+import type { CharacterType, EmotionId } from "@/types/character";
 import type {
   CoachChoice,
   CoachExplanation,
@@ -52,6 +52,7 @@ import {
   type CoachFlowResult,
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
+import { glossFor } from "@/logic/cpu/coach/coachGlossary";
 import {
   findLosingMove,
   upsertMoveRecord,
@@ -88,6 +89,9 @@ const DEFAULT_DEADLINE_MS = 8000;
 
 /** 正解打ち直しの承認セリフを見せてから CPU が着手するまでの間（ミリ秒） */
 const APPROVAL_LINGER_MS = 1200;
+
+/** 用語グロスの表情 ID（coachDialogues の EMOTION.fubuki.present と揃える）。 */
+const GLOSS_EMOTION: EmotionId = 19;
 
 /**
  * ボス指示（2026-08-02）: コーチはフブキ専用。対局相手が誰でも常にフブキの
@@ -208,6 +212,8 @@ export function useCoachGameFlow(
   let lastMentionedTargets: ReadonlySet<string> = new Set();
   // 敗勢の提示は1局に1回だけ（毎手言われるとうるさく、敗勢は解消しない）。
   let lostPositionNotified = false;
+  // 1局につき用語グロスを出した用語（初出だけ説明するため）。
+  let explainedTerms = new Set<string>();
 
   function clearDeadline(): void {
     if (deadlineTimer) {
@@ -252,6 +258,31 @@ export function useCoachGameFlow(
   }
 
   /**
+   * 連珠用語の初出に一言グロスを挟む（07 用語グロス）。
+   *
+   * メッセージ列を表示キューに積む直前に呼び、未説明の用語があればビュー本文の
+   * 末尾にグロス文を足す。1局につき各用語は初出の1回だけ（`explainedTerms` に記録）。
+   */
+  function appendGlossaryMessages(
+    messages: CoachExplanationMessage[],
+  ): CoachExplanationMessage[] {
+    const gloss = glossFor(
+      messages.map((m) => m.text),
+      explainedTerms,
+    );
+    if (gloss.length === 0) {
+      return messages;
+    }
+    for (const g of gloss) {
+      explainedTerms.add(g.term);
+    }
+    return [
+      ...messages,
+      ...gloss.map((g) => ({ text: g.text, emotion: GLOSS_EMOTION })),
+    ];
+  }
+
+  /**
    * 介入セリフを吹き出しへ流す。マークは呼び出し側で管理する。
    *
    * 吹き出しは実質 2〜3 行しか入らないため、解説を1つに連結すると溢れて
@@ -286,10 +317,10 @@ export function useCoachGameFlow(
     }));
     activeViewId.value = explanation.views[0]?.id ?? "";
     // 導入（共通）→ 選択中ビューの本文、の順に見せる。
-    messageQueue = [
+    messageQueue = appendGlossaryMessages([
       explanation.lead,
       ...(explanation.views[0]?.messages ?? []),
-    ];
+    ]);
     applyViewMarks(explanation.views[0]);
     showNextExplanationMessage();
   }
@@ -329,7 +360,7 @@ export function useCoachGameFlow(
     activeViewId.value = viewId;
     viewSelectedByUser = true;
     applyViewMarks(view);
-    messageQueue = [...view.messages];
+    messageQueue = appendGlossaryMessages([...view.messages]);
     showNextExplanationMessage();
   }
 
@@ -440,10 +471,10 @@ export function useCoachGameFlow(
           applyViewMarks(view);
           if (isAwaitingContinue.value) {
             // まだ導入を読んでいる → 続きを深掘り版に差し替える。
-            messageQueue = [...view.messages];
+            messageQueue = appendGlossaryMessages([...view.messages]);
             return;
           }
-          messageQueue = view.messages.slice(-1);
+          messageQueue = appendGlossaryMessages(view.messages.slice(-1));
           showNextExplanationMessage();
         })
         .catch(() => {
@@ -837,6 +868,7 @@ export function useCoachGameFlow(
     moveRecords = [];
     lostPositionNotified = false;
     lastMentionedTargets = new Set();
+    explainedTerms = new Set();
     state = initialCoachFlowState();
     state.phase = "settled";
   }
