@@ -164,6 +164,8 @@ export interface CoachDialogueContext {
   scoreDiff: number;
   /** 詰み手順を盤に出したか（missedWin） */
   hasSequence: boolean;
+  /** 敗着の手番を特定できたか（lostPosition。false なら断定なしの告知だけ） */
+  hasLosingMove: boolean;
   /** 敗着の手数表示（lostPosition。1始まりの「N手目」） */
   losingMoveNumber: number;
   /** 敗着の実手が最善手とほぼ同等だったか（lostPosition。断定を避ける） */
@@ -272,6 +274,17 @@ function threatLine(
   return character === "fubuki"
     ? `このままだと${line}と攻められて受けが無いんだ。`
     : `このままだと${line}って攻められたら止まらないよ！`;
+}
+
+/** lostPosition の本文を選ぶ。優先順: 敗着不明 → 最善同等 → 断定。 */
+function lostPositionDetail(
+  ctx: CoachDialogueContext,
+  variants: { unknown: string; nearBest: string; blame: string },
+): string {
+  if (!ctx.hasLosingMove) {
+    return variants.unknown;
+  }
+  return ctx.losingMoveNearBest ? variants.nearBest : variants.blame;
 }
 
 /**
@@ -493,9 +506,13 @@ const BUILDERS: Record<
         // 実手が最善とほぼ同等（着手時は指摘していない）なら「分かれ目」と
         // 断定せず、戻って別の手を試す提案にする（コーチ自身が同等と扱った手を
         // 後から敗着扱いすると矛盾する。2026-08-02 の実プレイ）。
-        text: ctx.losingMoveNearBest
-          ? `${ctx.losingMoveNumber}手目の頃はまだ戦えたんだ。そこまで戻って、今度は${ctx.bestCoord}を試してみる？`
-          : `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目。${ctx.bestCoord}に打っていれば戦えたんだ。そこまで戻ってみる？`,
+        // 敗着を特定できないとき（全手番で最善どおり等）は断定なしの告知だけ。
+        text: lostPositionDetail(ctx, {
+          unknown:
+            "どこか一手のせいというより、少しずつ差が開いちゃったんだ。ここからは最後までやってみよう。",
+          nearBest: `${ctx.losingMoveNumber}手目の頃はまだ戦えたんだ。そこまで戻って、今度は${ctx.bestCoord}を試してみる？`,
+          blame: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目。${ctx.bestCoord}に打っていれば戦えたんだ。そこまで戻ってみる？`,
+        }),
         emotion: e.present,
       },
     ],
@@ -505,9 +522,12 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: ctx.losingMoveNearBest
-          ? `${ctx.losingMoveNumber}手目まで戻って、今度は${ctx.bestCoord}を試してみるのだ！`
-          : `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目！${ctx.bestCoord}なら違ったのに〜。そこまで戻る？`,
+        text: lostPositionDetail(ctx, {
+          unknown:
+            "一手のミスっていうより、じわじわ差が付いちゃったのだ…最後までやるのだ！",
+          nearBest: `${ctx.losingMoveNumber}手目まで戻って、今度は${ctx.bestCoord}を試してみるのだ！`,
+          blame: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目！${ctx.bestCoord}なら違ったのに〜。そこまで戻る？`,
+        }),
         emotion: e.present,
       },
     ],

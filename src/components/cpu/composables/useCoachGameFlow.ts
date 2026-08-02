@@ -247,19 +247,24 @@ export function useCoachGameFlow(
    */
   function showExplanationMessage(
     explanation: CoachExplanation,
-    category: CoachIntervention["category"],
+    intervention: CoachIntervention,
   ): void {
     // 敗勢は「今の手を打ち直す」ではなく「敗着まで戻る」を選ばせる（05 §4）。
-    pendingChoices =
-      category === "lostPosition"
-        ? [
-            { id: "rewind", text: "その手まで戻る" },
-            { id: "continue", text: "このまま続ける" },
-          ]
-        : [
-            { id: "redo", text: "打ち直す" },
-            { id: "proceed", text: "このまま進む" },
-          ];
+    // 敗着が特定できない敗勢は戻り先が無いので「このまま続ける」のみ。
+    if (intervention.category === "lostPosition") {
+      pendingChoices =
+        intervention.losingMoveIndex === undefined
+          ? [{ id: "continue", text: "このまま続ける" }]
+          : [
+              { id: "rewind", text: "その手まで戻る" },
+              { id: "continue", text: "このまま続ける" },
+            ];
+    } else {
+      pendingChoices = [
+        { id: "redo", text: "打ち直す" },
+        { id: "proceed", text: "このまま進む" },
+      ];
+    }
     currentExplanation = explanation;
     viewSelectedByUser = false;
     explanationViews.value = explanation.views.map((v) => ({
@@ -370,7 +375,7 @@ export function useCoachGameFlow(
       playedWasSuggested,
     });
     lastMentionedTargets = new Set(explanation.mentionedTargets ?? []);
-    showExplanationMessage(explanation, intervention.category);
+    showExplanationMessage(explanation, intervention);
 
     // betterMove は prospect 内訳を非同期取得し、有意な差分があればセリフを差し替える。
     // マークは変えず、世代・フェーズが一致するときのみ更新（stale 破棄）。
@@ -459,7 +464,14 @@ export function useCoachGameFlow(
     }
     const losing = findLosingMove(moveRecords, currentMoveIndex);
     if (!losing) {
-      return null;
+      // 分かれ目を示せない（全手番で最善どおり等）。それでも黙って負けさせず、
+      // 敗勢だけは伝える（巻き戻し先が無いので選択肢は「このまま続ける」のみ）。
+      return {
+        category: "lostPosition",
+        bestMove: evaluated.bestMove,
+        playedMove: evaluated.position,
+        scoreDiff: evaluated.scoreDiff,
+      };
     }
     return {
       category: "lostPosition",
@@ -744,7 +756,9 @@ export function useCoachGameFlow(
       if (losingMoveIndex === undefined) {
         return;
       }
-      lostPositionNotified = true;
+      // 巻き戻しは敗勢を解消するので「1局1回」フラグは立てない。あとで別の
+      // 敗勢に落ちたらそれは新しい出来事として改めて伝える（フラグを立てると
+      // 巻き戻し後の敗勢で何も言えず、無言のまま負ける。2026-08-02 実プレイ）。
       recordEvent("rewind");
       const count = cpuGameStore.moveHistory.length - losingMoveIndex;
       // 巻き戻した手番の記録は無効になる（打ち直しで別の手を打つため）。

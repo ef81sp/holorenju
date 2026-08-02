@@ -268,6 +268,15 @@ const samples: {
       losingMoveNearBest: true,
     },
   },
+  {
+    title: "lostPosition（敗着を特定できない → 断定なしの告知のみ）",
+    intervention: {
+      category: "lostPosition",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: -100000,
+    },
+  },
 ];
 
 const lines: string[] = [];

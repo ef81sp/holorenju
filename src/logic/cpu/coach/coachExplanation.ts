@@ -287,6 +287,14 @@ function buildMarks(
   sequence: Position[] | undefined,
   targets: Position[],
 ): CoachMark[] {
+  // 敗着を特定できない敗勢告知は「ここに打てば」と言える点が無いので
+  // マークを出さない（bestMove を丸で示すと打てば助かるように見える）。
+  if (
+    intervention.category === "lostPosition" &&
+    intervention.losingMoveIndex === undefined
+  ) {
+    return [];
+  }
   const marks: CoachMark[] = [
     {
       positions: [intervention.bestMove],
@@ -415,6 +423,7 @@ export function buildExplanation(
     })),
     scoreDiff: intervention.scoreDiff,
     hasSequence: sequence !== undefined,
+    hasLosingMove: intervention.losingMoveIndex !== undefined,
     losingMoveNumber,
     losingMoveNearBest: intervention.losingMoveNearBest ?? false,
     playedWasSuggested: opts?.playedWasSuggested ?? false,

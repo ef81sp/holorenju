@@ -856,6 +856,26 @@ describe("buildExplanation", () => {
       expect(text).toContain("19手目の頃はまだ戦えたんだ");
       expect(text).toContain(`今度は${formatMove(BEST)}を試してみる？`);
     });
+
+    test("敗着を特定できないときは断定なしで告知し、座標もマークも出さない", () => {
+      // 全手番で最善どおりに打っていても負けることはある。黙って負けさせない
+      // （2026-08-02 の実プレイ: 巻き戻し後の敗勢で無言のまま終局した）。
+      const exp = buildExplanation(
+        {
+          category: "lostPosition",
+          bestMove: BEST,
+          playedMove: PLAYED,
+          scoreDiff: -100000,
+        },
+        "fubuki",
+      );
+      const text = textOf(exp);
+      expect(text).toContain("もう受けが無いんだ");
+      expect(text).toContain("少しずつ差が開いちゃったんだ");
+      expect(text).not.toContain("手目");
+      expect(text).not.toContain(formatMove(BEST));
+      expect(defaultMarks(exp)).toEqual([]);
+    });
   });
 
   describe("打ち直し待ちのガイド", () => {
