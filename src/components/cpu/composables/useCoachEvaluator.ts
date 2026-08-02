@@ -29,6 +29,9 @@ import type {
 import ReviewWorker from "@/logic/cpu/review.worker?worker";
 import { buildEvaluatedMove } from "@/logic/reviewLogic";
 
+/** prospect サマリを全空点ぶん取得する指定（15×15）。 */
+const PROSPECT_ALL_POINTS = 225;
+
 /**
  * coach 単発評価のリクエストを構築する（テスト可能な純関数）。
  *
@@ -79,6 +82,11 @@ export function buildProspectRequest(
     prospectSummaryOnly: true,
     requestId,
     candidatePosition,
+    // 全空点を取得する（探索なしの1パスなのでコストは無視できる）。
+    // 上位N切り詰めだと「両者に価値がある拮抗点」がネットスコア相殺で
+    // リストから消え、相手の脅威が残っているのに「消せる」と誤認する
+    // （2026-08-02 の実プレイ: M12 後の L11 活三）。
+    prospectMaxPoints: PROSPECT_ALL_POINTS,
   };
 }
 

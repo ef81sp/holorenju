@@ -47,6 +47,8 @@ describe("buildProspectRequest", () => {
       prospectSummaryOnly: true,
       requestId: 9,
       candidatePosition: undefined,
+      // 全空点取得（上位N切り詰めは拮抗点を隠すため。2026-08-02）
+      prospectMaxPoints: 225,
     });
     expect(req.coach).toBeUndefined();
   });

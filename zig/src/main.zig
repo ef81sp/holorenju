@@ -112,8 +112,12 @@ export fn extractProspectFeatures(perspective: u8, stm_is_perspective: u8) u32 {
 
 // --- 空点プロスペクト内訳サマリ（指導対局モード=coach 用。docs/coach-mode/04 §3.1） ---
 
-/// サマリ最大件数。1件 = 5×i32 LE（row, col, catPersp, catOpp, score）。
-const PROSPECT_SUMMARY_MAX: u32 = 32;
+/// サマリ最大件数（全空点 = 15×15）。1件 = 5×i32 LE（row, col, catPersp, catOpp, score）。
+///
+/// 上位N切り詰めだと「両者に価値がある拮抗点」がネットスコア相殺で落ち、
+/// coach の差分解説が相手の脅威を「消せた」と誤認する（2026-08-02）。
+/// バッファは 225×5×4 = 4.5KB で固定コストとして許容。
+const PROSPECT_SUMMARY_MAX: u32 = 225;
 const PROSPECT_SUMMARY_FIELDS: u32 = 5;
 var prospect_summary_buffer: [PROSPECT_SUMMARY_MAX * PROSPECT_SUMMARY_FIELDS * 4]u8 =
     .{0} ** (PROSPECT_SUMMARY_MAX * PROSPECT_SUMMARY_FIELDS * 4);
