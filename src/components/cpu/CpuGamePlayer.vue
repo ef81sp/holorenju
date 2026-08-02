@@ -351,54 +351,82 @@ const gameEndMessage = computed(() => {
             :message="dialogStore.currentMessage"
           />
 
-          <!-- 解説の切り替え（狙い / 攻めの流れ / 相手の攻め。07） -->
-          <div
-            v-if="isCoachActive && explanationViews.length > 1"
-            class="coach-views"
-          >
-            <button
-              v-for="view in explanationViews"
-              :key="view.id"
-              class="control-button coach-view-button"
-              :class="{ 'is-active': view.id === activeViewId }"
-              @click="selectExplanationView(view.id)"
+          <!-- 指導対局が有効な対局中のみ、コーチ系UIを常設表示する。
+               指導OFFの通常対局では表示しない（従来どおり）。 -->
+          <template v-if="cpuGameStore.coachEnabled">
+            <!-- 解説の切り替え（狙い / 攻めの流れ / 相手の攻め。07）。
+                 表示内容がその都度変わる動的ボタンのため、常設化はせず
+                 発生時のみ描画する。 -->
+            <div
+              v-if="isCoachActive && explanationViews.length > 1"
+              class="coach-views"
             >
-              {{ view.label }}
-            </button>
-          </div>
-
-          <!-- 指導介入の選択肢（打ち直す / このまま進む） -->
-          <div
-            v-if="isCoachActive && dialogStore.currentMessage?.choices?.length"
-            class="coach-choices"
-          >
-            <button
-              v-for="choice in dialogStore.currentMessage.choices"
-              :key="choice.id"
-              class="control-button coach-choice-button"
-              @click="handleCoachChoice(choice.id)"
-            >
-              {{ choice.text }}
-            </button>
-          </div>
-
-          <!-- 用語パネル（解説に出てきた連珠用語の一言説明。07） -->
-          <div
-            v-if="isCoachActive && glossaryEntries.length > 0"
-            class="coach-glossary"
-          >
-            <!-- 見出しは置かない: 右カラムは高さが乏しく、「活三 — 説明」の
-                 形で内容が自明なため本文にスペースを譲る（2026-08-02 実機）。 -->
-            <dl class="coach-glossary-list">
-              <template
-                v-for="entry in glossaryEntries"
-                :key="entry.term"
+              <button
+                v-for="view in explanationViews"
+                :key="view.id"
+                class="control-button coach-view-button"
+                :class="{ 'is-active': view.id === activeViewId }"
+                @click="selectExplanationView(view.id)"
               >
-                <dt class="coach-glossary-term">{{ entry.term }}</dt>
-                <dd class="coach-glossary-text">{{ entry.text }}</dd>
+                {{ view.label }}
+              </button>
+            </div>
+
+            <!-- 指導介入の選択肢（打ち直す / このまま進む 等）。
+                 出たり消えたりでレイアウトが動くのを避けるため常設し、
+                 選択肢が無いときは既定ラベルを disabled で表示する。 -->
+            <div class="coach-choices">
+              <template v-if="dialogStore.currentMessage?.choices?.length">
+                <button
+                  v-for="choice in dialogStore.currentMessage.choices"
+                  :key="choice.id"
+                  class="control-button coach-choice-button"
+                  @click="handleCoachChoice(choice.id)"
+                >
+                  {{ choice.text }}
+                </button>
               </template>
-            </dl>
-          </div>
+              <template v-else>
+                <button
+                  class="control-button coach-choice-button"
+                  disabled
+                >
+                  打ち直す
+                </button>
+                <button
+                  class="control-button coach-choice-button"
+                  disabled
+                >
+                  このまま進む
+                </button>
+              </template>
+            </div>
+
+            <!-- 用語パネル（解説に出てきた連珠用語の一言説明。07）。
+                 常設し、用語が無いときはプレースホルダを表示する。 -->
+            <div class="coach-glossary">
+              <!-- 見出しは置かない: 右カラムは高さが乏しく、「活三 — 説明」の
+                   形で内容が自明なため本文にスペースを譲る（2026-08-02 実機）。 -->
+              <dl
+                v-if="glossaryEntries.length > 0"
+                class="coach-glossary-list"
+              >
+                <template
+                  v-for="entry in glossaryEntries"
+                  :key="entry.term"
+                >
+                  <dt class="coach-glossary-term">{{ entry.term }}</dt>
+                  <dd class="coach-glossary-text">{{ entry.text }}</dd>
+                </template>
+              </dl>
+              <p
+                v-else
+                class="coach-glossary-placeholder"
+              >
+                解説に出てきた連珠用語をここに説明するよ
+              </p>
+            </div>
+          </template>
 
           <div class="game-controls">
             <button
@@ -616,6 +644,14 @@ const gameEndMessage = computed(() => {
 
 .coach-glossary-list {
   margin: 0;
+}
+
+/* 用語がまだ出てきていないときのプレースホルダ。 */
+.coach-glossary-placeholder {
+  margin: 0;
+  font-size: var(--size-12);
+  color: var(--color-text-secondary);
+  opacity: 0.6;
 }
 
 /* 右カラムは狭いので「用語 — 説明」を1つの折り返し行に流し込む。 */
