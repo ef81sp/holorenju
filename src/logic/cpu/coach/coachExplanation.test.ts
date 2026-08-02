@@ -642,7 +642,9 @@ describe("buildExplanation", () => {
       expect(exp.views).toHaveLength(1);
     });
 
-    test("攻めの流れビューは自分の手に 1・2 と番号を振る（形の無い提示手も含む）", () => {
+    test("攻めの流れビューは振り返りと同じ仮石表示（白黒+通し番号）にする", () => {
+      // 振り返りツールの PV プレビューと同じ見せ方: 自分の手も相手の受けも
+      // 実石＋通し番号の仮石で見せる。盤面マークは起点の circle 1個だけ。
       const second: Position = { row: 9, col: 9 };
       const reply: Position = { row: 8, col: 9 };
       const exp = buildExplanation(flowIntervention, "fubuki", {
@@ -652,29 +654,43 @@ describe("buildExplanation", () => {
           { position: second, shape: "四三" },
         ],
       });
-      const flowMarks = exp.views[1]?.marks ?? [];
-      const numbered = flowMarks.filter((m) => m.markType === "circle");
-      expect(numbered.map((m) => m.label)).toEqual(["1", "2"]);
-      expect(numbered[1]?.positions[0]).toEqual(second);
-      // 相手の受け（PV 想定）は×で見せる。実手の cross は受けの×と紛れる
-      // ためこのビューでは出さない（2026-08-02 ボス指摘）。
-      const crosses = flowMarks.filter((m) => m.markType === "cross");
-      expect(crosses.map((m) => m.positions[0])).toEqual([reply]);
-      // セリフで×の意味を明示する。
-      expect(joinText(exp.views[1]?.messages ?? [])).toContain(
-        "×は相手の受けの想定",
+      const [, flowView] = exp.views;
+      expect(flowView?.stones).toEqual([
+        { position: BEST, color: "black", label: "1" },
+        { position: reply, color: "white", label: "2" },
+        { position: second, color: "black", label: "3" },
+      ]);
+      expect(flowView?.marks).toEqual([
+        { positions: [BEST], markType: "circle" },
+      ]);
+      expect(joinText(flowView?.messages ?? [])).toContain(
+        "盤の番号の順に進む想定だよ",
       );
     });
 
-    test("受けの想定が無ければ×を出さず、×の説明もしない", () => {
+    test("playerColor を渡すと仮石の色が反転する", () => {
+      const second: Position = { row: 9, col: 9 };
+      const exp = buildExplanation(flowIntervention, "fubuki", {
+        attackFlow: [
+          { position: BEST, shape: "活三" },
+          { position: second, shape: "四三" },
+        ],
+        playerColor: "white",
+      });
+      const [flowView] = exp.views;
+      expect(flowView?.stones).toEqual([
+        { position: BEST, color: "white", label: "1" },
+        { position: second, color: "white", label: "2" },
+      ]);
+    });
+
+    test("受けの想定が無ければ×の説明はしない", () => {
       const exp = buildExplanation(flowIntervention, "fubuki", {
         attackFlow: [
           { position: BEST, shape: "活三" },
           { position: { row: 9, col: 9 }, shape: "四三" },
         ],
       });
-      const flowMarks = exp.views[0]?.marks ?? [];
-      expect(flowMarks.some((m) => m.markType === "cross")).toBe(false);
       expect(joinText(exp.views[0]?.messages ?? [])).not.toContain("×");
     });
 

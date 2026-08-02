@@ -14,6 +14,7 @@ import type {
   CoachExplanationOptions,
   CoachExplanationView,
   CoachIntervention,
+  CoachFlowStone,
   CoachMark,
 } from "@/types/coach";
 import type { Position } from "@/types/game";
@@ -282,28 +283,32 @@ function buildNumberedMarks(
 }
 
 /**
- * 攻めの流れビューのマーク。自分の手は番号付き丸、相手の受け（PV 想定）は×。
+ * 攻めの流れビューの仮石（振り返りツールの PV プレビューと同じ表示）。
  *
+ * 白黒の実石 + 通し番号で盤に出す（自分の手＝奇数、相手の受け＝偶数）。
  * 自分の手だけを並べると白の応手を無視した計画に見える（2026-08-02 ボス指摘）
- * ため、想定受けを×で見せてセリフで「相手の受けの想定」と明示する。
- * 実手の cross はここでは出さない（受けの×と紛れる。実手は「この手の狙い」
- * ビューが示す）。
+ * ため、想定受けも相手色の石として番号付きで見せる。
  */
-function buildFlowMarks(
+function buildFlowStones(
   steps: readonly { position: Position; reply?: Position }[],
-): CoachMark[] {
-  const marks: CoachMark[] = [];
-  for (const [i, step] of steps.entries()) {
-    marks.push({
-      positions: [step.position],
-      markType: "circle",
-      label: String(i + 1),
+  playerColor: "black" | "white",
+): CoachFlowStone[] {
+  const opponent = playerColor === "black" ? "white" : "black";
+  const stones: CoachFlowStone[] = [];
+  let n = 1;
+  for (const step of steps) {
+    stones.push({
+      position: step.position,
+      color: playerColor,
+      label: String(n),
     });
+    n++;
     if (step.reply) {
-      marks.push({ positions: [step.reply], markType: "cross" });
+      stones.push({ position: step.reply, color: opponent, label: String(n) });
+      n++;
     }
   }
-  return marks;
+  return stones;
 }
 
 /** bestMove / 実手 / 手順番号 / 両ミセ標的の盤面マークを組み立てる。 */
@@ -517,7 +522,11 @@ export function buildExplanation(
         })),
         attackFlow.some((step) => step.reply !== undefined),
       ),
-      marks: buildFlowMarks(attackFlow),
+      // 起点（提示手）に青丸。手順そのものは仮石で見せる。
+      marks: attackFlow[0]
+        ? [{ positions: [attackFlow[0].position], markType: "circle" }]
+        : [],
+      stones: buildFlowStones(attackFlow, opts?.playerColor ?? "black"),
     });
   }
 

@@ -20,6 +20,7 @@ import type {
   CoachChoice,
   CoachExplanation,
   CoachExplanationMessage,
+  CoachFlowStone,
   CoachIntervention,
 } from "@/types/coach";
 import type { BoardState, Position } from "@/types/game";
@@ -123,6 +124,8 @@ export interface UseCoachGameFlowReturn {
   activeViewId: Ref<string>;
   /** 解説のビューを切り替える */
   selectExplanationView: (viewId: string) => void;
+  /** 現在のビューの仮石（攻めの流れ。振り返りツールと同じ石+番号表示） */
+  flowStones: Ref<CoachFlowStone[]>;
   /** プレイヤー着手後に評価と CPU 思考を並列開始する */
   runCoachedMove: () => Promise<void>;
   /** 介入 UI の選択（"redo" / "proceed"）を処理する */
@@ -166,6 +169,8 @@ export function useCoachGameFlow(
   const explanationViews = ref<{ id: string; label: string }[]>([]);
   /** 選択中のビュー */
   const activeViewId = ref("");
+  /** 選択中のビューの仮石（攻めの流れ。振り返りツールと同じ石+番号表示） */
+  const flowStones = ref<CoachFlowStone[]>([]);
   /** プレイヤーが自分でビューを選んだか（prospect 到着時に上書きしてよいかの判断） */
   let viewSelectedByUser = false;
   /** 未表示の解説メッセージ（1つずつ見せる） */
@@ -228,6 +233,7 @@ export function useCoachGameFlow(
       case "undo":
         clearDialogue();
         boardStore.clearMarks();
+        flowStones.value = [];
         cpuGameStore.undoMoves(effect.count);
         break;
       case "settle":
@@ -286,6 +292,7 @@ export function useCoachGameFlow(
     view: CoachExplanation["views"][number] | undefined,
   ): void {
     boardStore.clearMarks();
+    flowStones.value = view?.stones ?? [];
     if (!view) {
       return;
     }
@@ -373,6 +380,7 @@ export function useCoachGameFlow(
     const explanation = buildExplanation(intervention, cpuCharacter.value, {
       attackFlow,
       playedWasSuggested,
+      playerColor: playerColor(),
     });
     lastMentionedTargets = new Set(explanation.mentionedTargets ?? []);
     showExplanationMessage(explanation, intervention);
@@ -398,6 +406,7 @@ export function useCoachGameFlow(
             prospectDiff,
             attackFlow,
             playedWasSuggested,
+            playerColor: playerColor(),
           });
           // prospect で狙い点が増えることがある（次手の一言判定用に合算）。
           lastMentionedTargets = new Set([
@@ -516,6 +525,7 @@ export function useCoachGameFlow(
 
   /** 打ち直し待ちの間、提示手のマークとガイドセリフを盤に残す。 */
   function showRedoGuide(bestMove: Position): void {
+    flowStones.value = [];
     boardStore.addMarks(
       buildRedoGuideMarks(bestMove).map((mark) => ({
         positions: mark.positions,
@@ -535,6 +545,7 @@ export function useCoachGameFlow(
   function finish(): void {
     clearDeadline();
     boardStore.clearMarks();
+    flowStones.value = [];
     isActive.value = false;
     isAwaitingContinue.value = false;
     messageQueue = [];
@@ -572,6 +583,7 @@ export function useCoachGameFlow(
 
     // 打ち直し待ちのガイドマークは着手した時点で役目を終える。
     boardStore.clearMarks();
+    flowStones.value = [];
 
     const moveIndex = cpuGameStore.moveCount - 1;
     const playedMove = cpuGameStore.moveHistory[moveIndex] ?? null;
@@ -793,6 +805,7 @@ export function useCoachGameFlow(
     if (isActive.value) {
       cancelEval();
       boardStore.clearMarks();
+      flowStones.value = [];
       clearDialogue();
     }
     isActive.value = false;
@@ -816,6 +829,7 @@ export function useCoachGameFlow(
     explanationViews,
     activeViewId,
     selectExplanationView,
+    flowStones,
     runCoachedMove,
     selectCoachChoice,
     cancel,

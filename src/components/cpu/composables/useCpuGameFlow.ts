@@ -15,6 +15,7 @@ import { computed, ref, type ComputedRef, type Ref } from "vue";
 import type { CutinType } from "@/components/common/CutinOverlay.vue";
 import type { useBoardAnnouncer } from "@/composables/useBoardAnnouncer";
 import type { CharacterType } from "@/types/character";
+import type { CoachFlowStone } from "@/types/coach";
 import type { BattleResult, CpuDifficulty } from "@/types/cpu";
 import type { Position } from "@/types/game";
 
@@ -90,6 +91,8 @@ export interface UseCpuGameFlowReturn {
   activeViewId: Ref<string>;
   /** 解説のビューを切り替える */
   selectExplanationView: (viewId: string) => void;
+  /** 現在のビューの仮石（攻めの流れ。振り返りツールと同じ石+番号表示） */
+  flowStones: Ref<CoachFlowStone[]>;
   /** ゲームを開始（onMounted / リマッチ共通の中核処理） */
   startGame: () => void;
   /** プレイヤーの着手処理 */
@@ -371,6 +374,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     explanationViews: coachFlow.explanationViews,
     activeViewId: coachFlow.activeViewId,
     selectExplanationView: coachFlow.selectExplanationView,
+    flowStones: coachFlow.flowStones,
     startGame,
     handlePlaceStone,
     cpuMove,

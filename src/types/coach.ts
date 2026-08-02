@@ -149,6 +149,18 @@ export interface CoachMark {
  * 「狙い」「攻めの流れ」「相手の攻め」など、話の切り口ごとにセリフと盤面マークを
  * 束ねたもの。右パネルのボタンで切り替える。
  */
+/**
+ * 流れビューの仮石（振り返りツールの PV プレビューと同じ表示）。
+ *
+ * 白黒の実石 + 通し番号ラベルで盤に出す（自分の手＝奇数、相手の受け＝偶数）。
+ */
+export interface CoachFlowStone {
+  position: Position;
+  color: "black" | "white";
+  /** 石上の通し番号（"1" 始まり） */
+  label: string;
+}
+
 export interface CoachExplanationView {
   /** 識別子（切り替えの選択状態に使う） */
   id: string;
@@ -158,6 +170,8 @@ export interface CoachExplanationView {
   messages: CoachExplanationMessage[];
   /** このビューの盤面マーク */
   marks: CoachMark[];
+  /** このビューの仮石（攻めの流れ。振り返りツールと同じ石+番号表示） */
+  stones?: CoachFlowStone[];
 }
 
 /**
@@ -213,4 +227,6 @@ export interface CoachExplanationOptions {
    * コーチが自分で挙げた点を黙って否定しないための文脈（2026-08-02）。
    */
   playedWasSuggested?: boolean;
+  /** プレイヤーの石色（攻めの流れの仮石の色に使う。省略時 black） */
+  playerColor?: "black" | "white";
 }

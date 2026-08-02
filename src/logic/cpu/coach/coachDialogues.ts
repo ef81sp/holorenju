@@ -216,6 +216,13 @@ function removalText(m: ProspectMention, bestCoord: string): string {
     : `相手の${m.coord}の${m.term}`;
 }
 
+/** 攻めの流れビューの書き出し（受け想定が無い場合）。 */
+function startingLeadText(character: CoachCharacter): string {
+  return character === "fubuki"
+    ? "この番号の順に打つと、"
+    : "この番号の順に打てば";
+}
+
 /**
  * 攻めの流れを示す一文（betterMove）。
  *
@@ -225,6 +232,7 @@ function removalText(m: ProspectMention, bestCoord: string): string {
 export function attackFlowText(
   flow: { coord: string; shape: string | null }[],
   character: CoachCharacter,
+  hasReplies = false,
 ): string {
   // 座標は盤の番号で追ってもらい、セリフでは形の並びだけを語る。
   const shapes = flow
@@ -237,21 +245,24 @@ export function attackFlowText(
   // なり、流れの終着が変わって見える。2026-08-02 の実プレイ）。
   const collapsed = shapes.filter((s, i) => i === 0 || s !== shapes[i - 1]);
   const chain = collapsed.join("→");
+  // 仮石表示（相手の受けも番号に含む）のときは「番号の順に打つと」が
+  // 相手の番号まで自分が打つように読めるため「この流れで」に変える。
+  const lead = hasReplies ? "この流れで" : startingLeadText(character);
   if (shapes.length === 1) {
     return character === "fubuki"
-      ? `この番号の順に打つと、${chain}が作れるんだ。`
-      : `この番号の順に打てば${chain}が作れるのだ！`;
+      ? `${lead}${chain}が作れるんだ。`
+      : `${lead}${chain}が作れるのだ！`;
   }
   // 形が1種類しか出ないのに「活三と攻めが続く」では日本語が繋がらないので、
   // 作りながら続ける言い回しにする（2026-08-02 の実プレイ）。
   if (collapsed.length === 1) {
     return character === "fubuki"
-      ? `この番号の順に打つと、${chain}を作りながら攻めが続くんだ。`
-      : `この番号の順なら${chain}を作りながら攻め続けられるのだ！`;
+      ? `${lead}${chain}を作りながら攻めが続くんだ。`
+      : `${lead}${chain}を作りながら攻め続けられるのだ！`;
   }
   return character === "fubuki"
-    ? `この番号の順に打つと、${chain}と攻めが続くんだ。`
-    : `この番号の順なら${chain}って攻め続けられるのだ！`;
+    ? `${lead}${chain}と攻めが続くんだ。`
+    : `${lead}${chain}って攻め続けられるのだ！`;
 }
 
 /**
@@ -609,13 +620,13 @@ export function buildFlowViewMessages(
   flow: { coord: string; shape: string | null }[],
   hasReplies = false,
 ): CoachExplanationMessage[] {
-  const body = attackFlowText(flow, character);
-  // 盤の×（相手の受けの想定）の説明。自分の番号だけだと白の応手を
-  // 無視した計画に見える（2026-08-02 ボス指摘）。
+  const body = attackFlowText(flow, character, hasReplies);
+  // 盤の仮石（相手の受けの想定を相手色の石で表示）の説明。自分の手だけだと
+  // 白の応手を無視した計画に見える（2026-08-02 ボス指摘）。
   const noteByCharacter =
     character === "fubuki"
-      ? "×は相手の受けの想定だよ。"
-      : "×は相手が受けるとこの想定なのだ！";
+      ? "盤の番号の順に進む想定だよ。相手の石は受けだね。"
+      : "盤の番号の順に進む想定なのだ！相手の石は受けだよ！";
   const note = hasReplies ? noteByCharacter : "";
   const messages: CoachExplanationMessage[] = [
     { text: `${note}${body}`, emotion: EMOTION[character].present },

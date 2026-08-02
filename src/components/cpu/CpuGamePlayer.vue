@@ -10,7 +10,9 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 
 import BackButton from "@/components/common/BackButton.vue";
 import FeatureConfirmDialog from "@/components/common/FeatureConfirmDialog.vue";
-import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
+import RenjuBoard, {
+  type StoneLabel,
+} from "@/components/game/RenjuBoard/RenjuBoard.vue";
 import CutinOverlay from "@/components/common/CutinOverlay.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import SettingsControl from "@/components/common/SettingsControl.vue";
@@ -75,6 +77,37 @@ const displayMarks = computed<Mark[]>(() => {
   return marks;
 });
 
+// 指導対局の「攻めの流れ」仮石（振り返りツールと同じ石+番号表示）。
+// 空点にのみ合成する（実石を上書きしない）。
+const displayBoardState = computed(() => {
+  const stones = flowStones.value;
+  if (stones.length === 0) {
+    return boardStore.board;
+  }
+  const board = boardStore.board.map((row) => [...row]);
+  for (const stone of stones) {
+    if (!board[stone.position.row]?.[stone.position.col]) {
+      const row = board[stone.position.row];
+      if (row) {
+        row[stone.position.col] = stone.color;
+      }
+    }
+  }
+  return board;
+});
+
+// 仮石の通し番号ラベル。
+const stoneLabels = computed<Map<string, StoneLabel>>(() => {
+  const labels = new Map<string, StoneLabel>();
+  for (const stone of flowStones.value) {
+    labels.set(`${stone.position.row},${stone.position.col}`, {
+      text: stone.label,
+      color: stone.color === "black" ? "#ffffff" : "#000000",
+    });
+  }
+  return labels;
+});
+
 // レイアウトコンポーネントの参照
 const layoutRef = ref<InstanceType<typeof GamePlayerLayout> | null>(null);
 
@@ -103,6 +136,7 @@ const {
   explanationViews,
   activeViewId,
   selectExplanationView,
+  flowStones,
   startGame,
   handlePlaceStone,
   handleUndo,
@@ -277,7 +311,8 @@ const gameEndMessage = computed(() => {
           :disabled="isBoardDisabled"
           :stage-size="boardSize"
           :player-color="playerColor"
-          :board-state="boardStore.board"
+          :board-state="displayBoardState"
+          :stone-labels="stoneLabels"
           :marks="displayMarks"
           :cursor-position="
             keyboardNav.isCursorActivated.value
