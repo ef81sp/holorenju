@@ -15,7 +15,7 @@
 
 import { ref, type Ref } from "vue";
 
-import type { CharacterType, EmotionId } from "@/types/character";
+import type { CharacterType } from "@/types/character";
 import type {
   CoachChoice,
   CoachExplanation,
@@ -52,7 +52,7 @@ import {
   type CoachFlowResult,
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
-import { glossFor } from "@/logic/cpu/coach/coachGlossary";
+import { termsIn } from "@/logic/cpu/coach/coachGlossary";
 import {
   findLosingMove,
   upsertMoveRecord,
@@ -93,9 +93,6 @@ const DEFAULT_DEADLINE_MS = 8000;
 
 /** 正解打ち直しの承認セリフを見せてから CPU が着手するまでの間（ミリ秒） */
 const APPROVAL_LINGER_MS = 1200;
-
-/** 用語グロスの表情 ID（coachDialogues の EMOTION.fubuki.present と揃える）。 */
-const GLOSS_EMOTION: EmotionId = 19;
 
 /**
  * ボス指示（2026-08-02）: コーチはフブキ専用。対局相手が誰でも常にフブキの
@@ -141,6 +138,8 @@ export interface UseCoachGameFlowReturn {
   selectExplanationView: (viewId: string) => void;
   /** 現在のビューの仮石（攻めの流れ。振り返りツールと同じ石+番号表示） */
   flowStones: Ref<CoachFlowStone[]>;
+  /** 現在表示中の解説に登場する連珠用語のグロス（右パネル表示用。07） */
+  glossaryEntries: Ref<{ term: string; text: string }[]>;
   /** プレイヤー着手後に評価と CPU 思考を並列開始する */
   runCoachedMove: () => Promise<void>;
   /** 介入 UI の選択（"redo" / "proceed"）を処理する */
@@ -186,10 +185,12 @@ export function useCoachGameFlow(
   const activeViewId = ref("");
   /** 選択中のビューの仮石（攻めの流れ。振り返りツールと同じ石+番号表示） */
   const flowStones = ref<CoachFlowStone[]>([]);
+  /** 現在表示中の解説に登場する連珠用語のグロス（右パネル表示用。07） */
+  const glossaryEntries = ref<{ term: string; text: string }[]>([]);
   /** プレイヤーが自分でビューを選んだか（prospect 到着時に上書きしてよいかの判断） */
   let viewSelectedByUser = false;
   /** 未表示の解説メッセージ（1つずつ見せる） */
-  let messageQueue: (CoachExplanationMessage & { glossTerm?: string })[] = [];
+  let messageQueue: CoachExplanationMessage[] = [];
   /** 最後のメッセージに添える選択肢 */
   let pendingChoices: { id: string; text: string }[] | null = null;
   /** 指摘が無かった手への称賛（CPU 応手の解放時に見せる） */
@@ -216,8 +217,6 @@ export function useCoachGameFlow(
   let lastMentionedTargets: ReadonlySet<string> = new Set();
   // 敗勢の提示は1局に1回だけ（毎手言われるとうるさく、敗勢は解消しない）。
   let lostPositionNotified = false;
-  // 1局につき用語グロスを出した用語（初出だけ説明するため）。
-  let explainedTerms = new Set<string>();
 
   function clearDeadline(): void {
     if (deadlineTimer) {
@@ -251,6 +250,7 @@ export function useCoachGameFlow(
         clearDialogue();
         boardStore.clearMarks();
         flowStones.value = [];
+        glossaryEntries.value = [];
         cpuGameStore.undoMoves(effect.count);
         break;
       case "settle":
@@ -262,33 +262,20 @@ export function useCoachGameFlow(
   }
 
   /**
-   * 連珠用語の初出に一言グロスを挟む（07 用語グロス）。
+   * 右側の用語パネルを更新する（07 用語パネル）。
    *
-   * メッセージ列を表示キューに積む直前に呼び、未説明の用語があればビュー本文の
-   * 末尾にグロス文を足す。1局につき各用語は初出の1回だけ（`explainedTerms` に記録）。
+   * lead + 現在表示中のビューの全メッセージのテキストから用語を求め直す。
+   * パネルは受動表示なので「初出だけ」のような制限は無く、表示中の解説に
+   * 出てくる用語を毎回すべて出す。
    */
-  function appendGlossaryMessages(
-    messages: CoachExplanationMessage[],
-  ): (CoachExplanationMessage & { glossTerm?: string })[] {
-    const gloss = glossFor(
-      messages.map((m) => m.text),
-      explainedTerms,
+  function updateGlossaryEntries(
+    lead: CoachExplanationMessage | undefined,
+    viewMessages: CoachExplanationMessage[],
+  ): void {
+    const texts = [lead?.text, ...viewMessages.map((m) => m.text)].filter(
+      (t): t is string => t !== undefined,
     );
-    if (gloss.length === 0) {
-      return messages;
-    }
-    // 「説明済み」の記録はキュー時ではなく**表示時**に行う
-    // （showNextExplanationMessage）。キュー時に記録すると、prospect 深掘りの
-    // 到着でキューが差し替わったとき、未表示のグロスが説明済み扱いのまま
-    // 消える（2026-08-02 の実プレイで発生）。
-    return [
-      ...messages,
-      ...gloss.map((g) => ({
-        text: g.text,
-        emotion: GLOSS_EMOTION,
-        glossTerm: g.term,
-      })),
-    ];
+    glossaryEntries.value = termsIn(texts);
   }
 
   /**
@@ -326,10 +313,14 @@ export function useCoachGameFlow(
     }));
     activeViewId.value = explanation.views[0]?.id ?? "";
     // 導入（共通）→ 選択中ビューの本文、の順に見せる。
-    messageQueue = appendGlossaryMessages([
+    messageQueue = [
       explanation.lead,
       ...(explanation.views[0]?.messages ?? []),
-    ]);
+    ];
+    updateGlossaryEntries(
+      explanation.lead,
+      explanation.views[0]?.messages ?? [],
+    );
     applyViewMarks(explanation.views[0]);
     showNextExplanationMessage();
   }
@@ -369,7 +360,8 @@ export function useCoachGameFlow(
     activeViewId.value = viewId;
     viewSelectedByUser = true;
     applyViewMarks(view);
-    messageQueue = appendGlossaryMessages([...view.messages]);
+    messageQueue = [...view.messages];
+    updateGlossaryEntries(currentExplanation.lead, view.messages);
     showNextExplanationMessage();
   }
 
@@ -378,11 +370,6 @@ export function useCoachGameFlow(
     const next = messageQueue.shift();
     if (!next) {
       return;
-    }
-    // グロスは実際に表示された時点で「説明済み」にする（キュー差し替えで
-    // 未表示のまま消えても、次の機会にまた出せる）。
-    if (next.glossTerm) {
-      explainedTerms.add(next.glossTerm);
     }
     const isLast = messageQueue.length === 0;
     showCoachMessage({
@@ -505,12 +492,13 @@ export function useCoachGameFlow(
           }
           activeViewId.value = view.id;
           applyViewMarks(view);
+          updateGlossaryEntries(deep.lead, view.messages);
           if (isAwaitingContinue.value) {
             // まだ導入を読んでいる → 続きを深掘り版に差し替える。
-            messageQueue = appendGlossaryMessages([...view.messages]);
+            messageQueue = [...view.messages];
             return;
           }
-          messageQueue = appendGlossaryMessages(view.messages.slice(-1));
+          messageQueue = view.messages.slice(-1);
           showNextExplanationMessage();
         })
         .catch(() => {
@@ -600,6 +588,8 @@ export function useCoachGameFlow(
   /** 打ち直し待ちの間、提示手のマークとガイドセリフを盤に残す。 */
   function showRedoGuide(bestMove: Position): void {
     flowStones.value = [];
+    // 解説は終わったので用語パネルも消す（07）。
+    glossaryEntries.value = [];
     boardStore.addMarks(
       buildRedoGuideMarks(bestMove).map((mark) => ({
         positions: mark.positions,
@@ -620,6 +610,7 @@ export function useCoachGameFlow(
     clearDeadline();
     boardStore.clearMarks();
     flowStones.value = [];
+    glossaryEntries.value = [];
     isActive.value = false;
     isAwaitingContinue.value = false;
     messageQueue = [];
@@ -893,6 +884,7 @@ export function useCoachGameFlow(
       cancelEval();
       boardStore.clearMarks();
       flowStones.value = [];
+      glossaryEntries.value = [];
       clearDialogue();
     }
     isActive.value = false;
@@ -905,7 +897,6 @@ export function useCoachGameFlow(
     moveRecords = [];
     lostPositionNotified = false;
     lastMentionedTargets = new Set();
-    explainedTerms = new Set();
     state = initialCoachFlowState();
     state.phase = "settled";
   }
@@ -918,6 +909,7 @@ export function useCoachGameFlow(
     activeViewId,
     selectExplanationView,
     flowStones,
+    glossaryEntries,
     runCoachedMove,
     selectCoachChoice,
     cancel,

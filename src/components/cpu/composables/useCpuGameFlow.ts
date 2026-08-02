@@ -93,6 +93,8 @@ export interface UseCpuGameFlowReturn {
   selectExplanationView: (viewId: string) => void;
   /** 現在のビューの仮石（攻めの流れ。振り返りツールと同じ石+番号表示） */
   flowStones: Ref<CoachFlowStone[]>;
+  /** 現在表示中の解説に登場する連珠用語のグロス（右パネル表示用。07） */
+  glossaryEntries: Ref<{ term: string; text: string }[]>;
   /** ゲームを開始（onMounted / リマッチ共通の中核処理） */
   startGame: () => void;
   /** プレイヤーの着手処理 */
@@ -375,6 +377,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     activeViewId: coachFlow.activeViewId,
     selectExplanationView: coachFlow.selectExplanationView,
     flowStones: coachFlow.flowStones,
+    glossaryEntries: coachFlow.glossaryEntries,
     startGame,
     handlePlaceStone,
     cpuMove,

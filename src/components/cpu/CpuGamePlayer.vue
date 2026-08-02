@@ -137,6 +137,7 @@ const {
   activeViewId,
   selectExplanationView,
   flowStones,
+  glossaryEntries,
   startGame,
   handlePlaceStone,
   handleUndo,
@@ -381,6 +382,23 @@ const gameEndMessage = computed(() => {
             </button>
           </div>
 
+          <!-- 用語パネル（解説に出てきた連珠用語の一言説明。07） -->
+          <div
+            v-if="isCoachActive && glossaryEntries.length > 0"
+            class="coach-glossary"
+          >
+            <div class="coach-glossary-title">用語</div>
+            <dl class="coach-glossary-list">
+              <template
+                v-for="entry in glossaryEntries"
+                :key="entry.term"
+              >
+                <dt class="coach-glossary-term">{{ entry.term }}</dt>
+                <dd class="coach-glossary-text">{{ entry.text }}</dd>
+              </template>
+            </dl>
+          </div>
+
           <div class="game-controls">
             <button
               class="control-button"
@@ -580,6 +598,43 @@ const gameEndMessage = computed(() => {
 
 .coach-choice-button {
   flex: 1;
+}
+
+/* 用語パネル（右パネル下部。学習シナリオの情報パネルに寄せた見た目）。 */
+.coach-glossary {
+  padding: var(--size-8);
+  background: var(--color-background-secondary);
+  border-radius: var(--size-8);
+  max-height: var(--size-150);
+  overflow-y: auto;
+}
+
+.coach-glossary-title {
+  font-size: var(--size-12);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  margin-bottom: var(--size-4);
+}
+
+.coach-glossary-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+}
+
+.coach-glossary-term {
+  font-size: var(--size-12);
+  font-weight: 500;
+  color: var(--color-text-primary);
+  margin: 0;
+}
+
+.coach-glossary-text {
+  font-size: var(--size-11);
+  color: var(--color-text-secondary);
+  margin: 0 0 var(--size-4) 0;
+  line-height: 1.4;
 }
 
 .coach-choice-button:first-child {
