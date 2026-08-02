@@ -341,7 +341,7 @@ const BUILDERS: Record<
       {
         text: `そこからは${ctx.winTypeLabel}で、相手に受けが無いんだ。${sequenceHint(
           ctx.hasSequence,
-          "盤の番号が手順だよ。",
+          "盤の番号の順に進むんだ。相手の石は受けだよ。",
         )}`,
         emotion: e.present,
       },
@@ -499,7 +499,7 @@ export function buildThreatViewMessage(
     };
   }
   return {
-    text: `相手はこの番号の順に${threatLabel}で攻めてくるんだ。`,
+    text: `相手は盤の番号の順に${threatLabel}で攻めてくるんだ。自分の色の石は受けの想定だよ。`,
     emotion: EMOTION[character].think,
   };
 }

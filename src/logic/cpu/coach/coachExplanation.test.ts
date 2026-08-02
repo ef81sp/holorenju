@@ -95,19 +95,32 @@ describe("buildExplanation", () => {
       expect(bestMark).toBeDefined();
     });
 
-    test("盤の番号マークは自分の攻め手だけ（相手の受け手には振らない）", () => {
+    test("勝ち筋は仮石（白黒+通し番号）で手順を見せる。盤面マークは起点circle+実手crossのみ", () => {
       const exp = buildExplanation(intervention, "fubuki");
-      const numbered = defaultMarks(exp).filter(
-        (m) => m.markType === "circle" && m.label && /^\d+$/.test(m.label),
-      );
-      // 手順 [攻め BEST, 受け(8,8), 攻め(9,9)] → 番号は BEST=1 と (9,9)=2 のみ。
-      expect(numbered.map((m) => m.label)).toEqual(["1", "2"]);
-      expect(numbered[1]?.positions[0]).toEqual({ row: 9, col: 9 });
-      expect(
-        defaultMarks(exp).some(
-          (m) => m.positions[0]?.row === 8 && m.label === "2",
-        ),
-      ).toBe(false);
+      const [aimView] = exp.views;
+      // 手順 [攻め BEST, 受け(8,8), 攻め(9,9)] → 自分=black, 相手=white が交互。
+      expect(aimView?.stones).toEqual([
+        { position: BEST, color: "black", label: "1" },
+        { position: { row: 8, col: 8 }, color: "white", label: "2" },
+        { position: { row: 9, col: 9 }, color: "black", label: "3" },
+      ]);
+      // 仮石の「1」と重複するので circle にラベルは付けない。
+      expect(defaultMarks(exp)).toEqual([
+        { positions: [BEST], markType: "circle" },
+        { positions: [PLAYED], markType: "cross" },
+      ]);
+    });
+
+    test("playerColor を渡すと勝ち筋の仮石の色も反転する", () => {
+      const exp = buildExplanation(intervention, "fubuki", {
+        playerColor: "white",
+      });
+      const [aimView] = exp.views;
+      expect(aimView?.stones).toEqual([
+        { position: BEST, color: "white", label: "1" },
+        { position: { row: 8, col: 8 }, color: "black", label: "2" },
+        { position: { row: 9, col: 9 }, color: "white", label: "3" },
+      ]);
     });
 
     test("VCF などの内部名はセリフに出さない", () => {
@@ -756,8 +769,9 @@ describe("buildExplanation", () => {
       expect(flowAt).toBeGreaterThan(removalAt);
     });
 
-    test("被詰みは「相手の攻め」ビューを持ち、相手の攻め手に番号を振る", () => {
+    test("被詰みは「相手の攻め」ビューを持ち、仮石（相手色始まり+通し番号）で手順を見せる", () => {
       const attack1: Position = { row: 5, col: 5 };
+      const defense1: Position = { row: 6, col: 6 };
       const attack2: Position = { row: 4, col: 4 };
       const exp = buildExplanation(
         {
@@ -766,17 +780,24 @@ describe("buildExplanation", () => {
           playedMove: PLAYED,
           scoreDiff: 5000,
           opponentThreat: "vcf",
-          opponentThreatSequence: [attack1, { row: 6, col: 6 }, attack2],
+          opponentThreatSequence: [attack1, defense1, attack2],
         },
         "fubuki",
       );
       expect(exp.views.map((v) => v.id)).toEqual(["aim", "threat"]);
-      const marks = exp.views[1]?.marks ?? [];
-      expect(
-        marks.filter((m) => m.markType === "circle").map((m) => m.label),
-      ).toEqual(["1", "2"]);
+      const [, threatView] = exp.views;
+      // 相手が先頭（black 側がプレイヤーの既定色なので相手=white）。
+      expect(threatView?.stones).toEqual([
+        { position: attack1, color: "white", label: "1" },
+        { position: defense1, color: "black", label: "2" },
+        { position: attack2, color: "white", label: "3" },
+      ]);
+      // マークは実手への cross のみ（手順番号は仮石が担う）。
+      expect(threatView?.marks).toEqual([
+        { positions: [PLAYED], markType: "cross" },
+      ]);
       // 誰の手かはセリフで明示する。
-      expect(joinText(exp.views[1]?.messages ?? [])).toContain("相手");
+      expect(joinText(threatView?.messages ?? [])).toContain("相手");
     });
 
     test("導入は共通で、ビューごとの本文と分かれている", () => {

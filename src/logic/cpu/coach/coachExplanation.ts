@@ -58,9 +58,6 @@ const THREAT_LABEL: Record<ForcedLossType, string> = {
   "double-four": "四四",
 };
 
-/** 盤に出す手順マークの上限（見づらさ回避。自分の攻め手を数える） */
-const MAX_SEQUENCE_MARKS = 6;
-
 /** betterMove の予想手順で示す手数の上限 */
 const MAX_PV_MOVES = 4;
 
@@ -260,25 +257,6 @@ const DEFAULT_VIEW_LABEL: Record<CoachIntervention["category"], string> = {
 };
 
 /**
- * 手順を番号付きで盤に描くマーク（07 §5）。
- *
- * 実手の cross は「そこは違う」を示すので全ビューで共通に出す。
- */
-function buildNumberedMarks(
-  positions: readonly Position[],
-  playedMove: Position,
-): CoachMark[] {
-  return [
-    ...positions.map((position, i) => ({
-      positions: [position],
-      markType: "circle" as const,
-      label: String(i + 1),
-    })),
-    { positions: [playedMove], markType: "cross" as const },
-  ];
-}
-
-/**
  * 攻めの流れビューの仮石（振り返りツールの PV プレビューと同じ表示）。
  *
  * 白黒の実石 + 通し番号で盤に出す（自分の手＝奇数、相手の受け＝偶数）。
@@ -307,10 +285,33 @@ function buildFlowStones(
   return stones;
 }
 
-/** bestMove / 実手 / 手順番号 / 両ミセ標的の盤面マークを組み立てる。 */
+/**
+ * 交互手順（自分/相手の手が交互に並ぶ Position 配列）を仮石に変換する。
+ *
+ * missedWin の mainLine（自分の攻めが先頭）と allowedLoss の相手の攻め手順
+ * （相手の攻めが先頭）の両方で使う共通ヘルパー（先頭の色をパラメータ化）。
+ */
+function buildAlternatingStones(
+  moves: readonly Position[],
+  firstColor: "black" | "white",
+): CoachFlowStone[] {
+  const secondColor = firstColor === "black" ? "white" : "black";
+  return moves.map((position, i) => ({
+    position,
+    color: i % 2 === 0 ? firstColor : secondColor,
+    label: String(i + 1),
+  }));
+}
+
+/**
+ * bestMove / 実手 / 両ミセ標的の盤面マークを組み立てる。
+ *
+ * 手順番号は仮石（`CoachFlowStone`）側が担うため、ここでは振らない
+ * （2026-08-02: missedWin/allowedLoss の手順表示を仮石に統一）。
+ */
 function buildMarks(
   intervention: CoachIntervention,
-  sequence: Position[] | undefined,
+  hasSequence: boolean,
   targets: Position[],
 ): CoachMark[] {
   // 敗着を特定できない敗勢告知は「ここに打てば」と言える点が無いので
@@ -325,29 +326,11 @@ function buildMarks(
     {
       positions: [intervention.bestMove],
       markType: "circle",
-      // 手順があるなら先頭手として番号を振る。
-      label: sequence ? "1" : BEST_MOVE_MARK_LABEL,
+      // 手順（仮石）があるなら番号「1」と重複するのでラベルを付けない。
+      label: hasSequence ? undefined : BEST_MOVE_MARK_LABEL,
     },
     { positions: [intervention.playedMove], markType: "cross" },
   ];
-
-  if (sequence) {
-    // sequence は [攻め1, 受け1, 攻め2, …] の交互列。相手の受け手まで同じ丸で
-    // 並べると「①②③と自分が順に打つ」ように見えるため、自分の攻め手だけに
-    // 番号を振る（先頭 = bestMove は上で "1" 済み）。
-    const attacks = sequence.filter((_, i) => i % 2 === 0);
-    const limit = Math.min(attacks.length, MAX_SEQUENCE_MARKS);
-    for (let i = 1; i < limit; i++) {
-      const pos = attacks[i];
-      if (pos) {
-        marks.push({
-          positions: [pos],
-          markType: "circle",
-          label: String(i + 1),
-        });
-      }
-    }
-  }
 
   targets.slice(0, TARGET_LABELS.length).forEach((target, i) => {
     marks.push({
@@ -380,6 +363,9 @@ export function buildExplanation(
   let threatLabel = "";
   let threatCoords: string[] = [];
   let threatPositions: Position[] = [];
+  // 「相手の攻め」ビューの仮石用（攻め・受けが交互に並ぶ生の交互列。
+  // 攻め手3つぶん=最大5要素まで。攻め手だけの threatPositions とは別に持つ）。
+  let threatStones: Position[] = [];
   // lostPosition は「敗着の手番」を 1 始まりで見せる（内部は 0 始まり）。
   const losingMoveNumber = (intervention.losingMoveIndex ?? 0) + 1;
   let targetCoords: string[] = [];
@@ -403,10 +389,15 @@ export function buildExplanation(
         ? THREAT_LABEL[intervention.opponentThreat]
         : "詰み";
       // sequence は [攻撃1, 防御1, 攻撃2, …] の交互列（search/types.ts）。
-      // 全部並べると相手が受け手まで打つように読めるので攻め手だけを取る。
-      threatPositions = (intervention.opponentThreatSequence ?? [])
-        .filter((_, i) => i % 2 === 0)
-        .slice(0, MAX_THREAT_MOVES);
+      // セリフでは受け手を読み違えないよう攻め手だけを取る。
+      {
+        const rawThreatSequence = intervention.opponentThreatSequence ?? [];
+        threatPositions = rawThreatSequence
+          .filter((_, i) => i % 2 === 0)
+          .slice(0, MAX_THREAT_MOVES);
+        // 仮石は攻め手3つぶん（=交互列の先頭から最大5要素）まで見せる。
+        threatStones = rawThreatSequence.slice(0, MAX_THREAT_MOVES * 2 - 1);
+      }
       threatCoords = threatPositions.map((p) => formatMove(p));
       break;
     case "missedDoubleMise":
@@ -481,27 +472,38 @@ export function buildExplanation(
     ctx,
   );
   const [leadMessage, ...detailMessages] = baseMessages;
-  const baseMarks = buildMarks(intervention, sequence, targetPositions);
+  const baseMarks = buildMarks(
+    intervention,
+    sequence !== undefined,
+    targetPositions,
+  );
+  const playerColor = opts?.playerColor ?? "black";
+
+  // 既定ビューの仮石。betterMove は攻めの流れ、missedWin は詰み手順を見せる
+  // （2026-08-02: missedWin/allowedLoss も攻めの流れと同じ仮石表示に統一）。
+  let aimStones: CoachFlowStone[] | undefined = undefined;
+  if (intervention.category === "betterMove" && attackFlow.length > 0) {
+    aimStones = buildFlowStones(attackFlow, playerColor);
+  } else if (intervention.category === "missedWin" && sequence) {
+    aimStones = buildAlternatingStones(sequence, playerColor);
+  }
 
   const views: CoachExplanationView[] = [];
 
   // 既定ビュー（この手の狙い / 受け方 / 勝ち筋…）。
   // betterMove は「狙い」と「攻めの流れ」を1つのビューに統合している
   // （狙いと攻めの流れは実質同じ内容なので分けない。2026-08-02 ボス指摘）。
-  // 攻めの流れがあるときは仮石（buildFlowStones）も添える。
   views.push({
     id: "aim",
     label: DEFAULT_VIEW_LABEL[intervention.category],
     messages: detailMessages,
     marks: baseMarks,
-    stones:
-      intervention.category === "betterMove" && attackFlow.length > 0
-        ? buildFlowStones(attackFlow, opts?.playerColor ?? "black")
-        : undefined,
+    stones: aimStones,
   });
 
-  // 「相手の攻め」ビュー: 相手がどう攻めてくるかを盤の番号で見せる（07 §5）。
+  // 「相手の攻め」ビュー: 相手がどう攻めてくるかを仮石の番号で見せる（07 §5）。
   if (intervention.category === "allowedLoss" && threatPositions.length > 0) {
+    const opponentColor = playerColor === "black" ? "white" : "black";
     views.push({
       id: "threat",
       label: "相手の攻め",
@@ -512,7 +514,11 @@ export function buildExplanation(
           threatPositions.map((p) => formatMove(p)),
         ),
       ],
-      marks: buildNumberedMarks(threatPositions, intervention.playedMove),
+      marks: [{ positions: [intervention.playedMove], markType: "cross" }],
+      stones:
+        threatStones.length > 0
+          ? buildAlternatingStones(threatStones, opponentColor)
+          : undefined,
     });
   }
 
