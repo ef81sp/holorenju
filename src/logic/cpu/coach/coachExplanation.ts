@@ -449,6 +449,7 @@ export function buildExplanation(
     playedWasSuggested: opts?.playedWasSuggested ?? false,
     prospectGains,
     prospectRemovals,
+    playedAssessment: opts?.playedAssessment,
   };
 
   // この解説が「自分がこれから打つ手」として名指しする座標。

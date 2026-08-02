@@ -994,6 +994,89 @@ describe("buildExplanation", () => {
     });
   });
 
+  describe("実手の対比説明（playedAssessment、07）", () => {
+    const intervention: CoachIntervention = {
+      category: "betterMove",
+      bestMove: BEST,
+      playedMove: PLAYED,
+      scoreDiff: 500,
+      principalVariation: [BEST, { row: 8, col: 8 }],
+    };
+    const defenseFirstDiff: ProspectDiff = {
+      best: {
+        perspective: "black",
+        points: [
+          {
+            position: BEST,
+            selfCategory: "WEAK",
+            opponentCategory: "WEAK",
+            score: 100,
+          },
+        ],
+      },
+      played: {
+        perspective: "black",
+        points: [
+          {
+            position: BEST,
+            selfCategory: "WEAK",
+            opponentCategory: "FOUR_THREE",
+            score: 4000,
+          },
+        ],
+      },
+    };
+
+    test("浮いた手（aimless）は実手の座標入りで語る", () => {
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", {
+          playedAssessment: { kind: "aimless" },
+        }),
+      );
+      expect(text).toContain(formatMove(PLAYED));
+      expect(text).toContain("攻めにも受けにもつながらない");
+    });
+
+    test("受けが主文のとき（prospectRemovals あり）は形は作ったが優先順位が違うと語る", () => {
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", {
+          prospectDiff: defenseFirstDiff,
+          playedAssessment: { kind: "shapeButWrongTiming", shape: "活三" },
+        }),
+      );
+      expect(text).toContain(formatMove(PLAYED));
+      expect(text).toContain("活三");
+      expect(text).toContain("今は");
+      expect(text).toContain(formatMove(BEST));
+    });
+
+    test("攻め同士の比較（受けが主文でない）では形の対比を語らない", () => {
+      const text = textOf(
+        buildExplanation(intervention, "fubuki", {
+          playedAssessment: { kind: "shapeButWrongTiming", shape: "活三" },
+        }),
+      );
+      expect(text).not.toContain("も分かるけど");
+    });
+
+    test("playedWasSuggested のときは対比文を出さない（重複回避）", () => {
+      const exp = buildExplanation(intervention, "fubuki", {
+        playedWasSuggested: true,
+        playedAssessment: { kind: "aimless" },
+      });
+      expect(exp.lead.text).toContain("さっき狙いに挙げた");
+      expect(textOf(exp)).not.toContain("攻めにも受けにもつながらない");
+    });
+
+    test("判定できない（null）ときは何も語らない", () => {
+      const withNull = buildExplanation(intervention, "fubuki", {
+        playedAssessment: null,
+      });
+      const without = buildExplanation(intervention, "fubuki", {});
+      expect(textOf(withNull)).toBe(textOf(without));
+    });
+  });
+
   describe("lostPosition", () => {
     const base: CoachIntervention = {
       category: "lostPosition",

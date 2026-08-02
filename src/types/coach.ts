@@ -4,6 +4,8 @@
  * 設計: docs/coach-mode/00-overview.md, docs/coach-mode/01-phase1-evaluator.md
  */
 
+import type { PlayedAssessment } from "@/logic/cpu/coach/coachPlayedAssessment";
+
 import type { EmotionId } from "./character";
 import type { Position } from "./game";
 import type {
@@ -229,4 +231,11 @@ export interface CoachExplanationOptions {
   playedWasSuggested?: boolean;
   /** プレイヤーの石色（攻めの流れの仮石の色に使う。省略時 black） */
   playerColor?: "black" | "white";
+  /**
+   * 実手の対比評価（betterMove の「自分の手の何が足りなかったか」）。
+   *
+   * `coachPlayedAssessment.assessPlayedMove` の出力をそのまま渡す。
+   * 判定できないとき（言えることが無い）は undefined/null のまま何も語らない。
+   */
+  playedAssessment?: PlayedAssessment;
 }

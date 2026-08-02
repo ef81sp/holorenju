@@ -59,6 +59,10 @@ import {
   type CoachMoveRecord,
 } from "@/logic/cpu/coach/coachLosingChain";
 import {
+  assessPlayedMove,
+  type PlayedAssessment,
+} from "@/logic/cpu/coach/coachPlayedAssessment";
+import {
   decidePraise,
   praiseShape,
   type CoachPraise,
@@ -415,10 +419,30 @@ export function useCoachGameFlow(
     );
   }
 
+  /**
+   * 実手の対比評価（betterMove の「自分の手の何が足りなかったか」）。
+   *
+   * 追加の探索はせず、既存の同期判定（shapeOf / 相手脅威検出）を実手に
+   * 適用するだけ（07）。betterMove 以外では言えることが無いので呼ばない。
+   */
+  function playedAssessmentOf(
+    intervention: CoachIntervention,
+  ): PlayedAssessment {
+    if (intervention.category !== "betterMove" || !currentPlayed) {
+      return null;
+    }
+    return assessPlayedMove(
+      boardWithoutMove(currentPlayed),
+      currentPlayed,
+      playerColor(),
+    );
+  }
+
   function showIntervention(intervention: CoachIntervention): void {
     currentIntervention = intervention;
     const generation = activeGeneration;
     const attackFlow = attackFlowOf(intervention);
+    const playedAssessment = playedAssessmentOf(intervention);
     // 実手が直前の解説で名指しした点なら導入で一言添える。
     const playedWasSuggested = currentPlayed
       ? lastMentionedTargets.has(formatMove(currentPlayed))
@@ -429,6 +453,7 @@ export function useCoachGameFlow(
       attackFlow,
       playedWasSuggested,
       playerColor: playerColor(),
+      playedAssessment,
     });
     lastMentionedTargets = new Set(explanation.mentionedTargets ?? []);
     showExplanationMessage(explanation, intervention);
@@ -455,6 +480,7 @@ export function useCoachGameFlow(
             attackFlow,
             playedWasSuggested,
             playerColor: playerColor(),
+            playedAssessment,
           });
           // prospect で狙い点が増えることがある（次手の一言判定用に合算）。
           lastMentionedTargets = new Set([

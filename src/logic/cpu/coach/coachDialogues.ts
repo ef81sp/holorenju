@@ -15,6 +15,7 @@ import type {
 } from "@/types/coach";
 import type { ForcedWinType } from "@/types/review";
 
+import type { PlayedAssessment } from "./coachPlayedAssessment";
 import type { CoachPraise } from "./coachPraise";
 
 /**
@@ -187,6 +188,8 @@ export interface CoachDialogueContext {
   prospectGains?: ProspectMention[];
   /** 最善手が消せる相手の高カテゴリ点（betterMove の prospect 深掘り） */
   prospectRemovals?: ProspectMention[];
+  /** 実手の対比評価（betterMove。「自分の手の何が足りなかったか」を1文で言う） */
+  playedAssessment?: PlayedAssessment;
 }
 
 /**
@@ -291,6 +294,32 @@ function lostPositionDetail(
 }
 
 /**
+ * 実手の対比文（betterMove）。「自分の手の何が足りなかったか」を1文で言う。
+ *
+ * 「浮いた手」（形も作らず受けにも働いていない）はいつでも言えるが、「形は
+ * 作ったが優先順位が違う」は受けが主文のとき（`prospectRemovals` があり、
+ * 直後に受けの文を語る＝ `prospectDefenseFirst`。04 §3.2）だけ言う。攻め同士の
+ * 比較では「今はそれではない」の理由を正しく言語化できないため。
+ *
+ * `playedWasSuggested`（さっき狙いに挙げた点だった）が導入で既に事情を説明
+ * しているときは重複・冗長になるので出さない。
+ */
+function playedAssessmentText(ctx: CoachDialogueContext): string {
+  const assessment = ctx.playedAssessment;
+  if (!assessment || ctx.playedWasSuggested) {
+    return "";
+  }
+  if (assessment.kind === "aimless") {
+    return `${ctx.playedCoord}は攻めにも受けにもつながらないんだ。`;
+  }
+  const prospectDefenseFirst = (ctx.prospectRemovals?.length ?? 0) > 0;
+  if (!prospectDefenseFirst) {
+    return "";
+  }
+  return `${ctx.playedCoord}の${assessment.shape}も分かるけど、今は${ctx.bestCoord}が先なんだ。`;
+}
+
+/**
  * betterMove の導入文を選ぶ。優先順: 直前に狙いとして挙げた点への一言 →
  * 点差バンド（強/弱）。
  */
@@ -388,6 +417,13 @@ const BUILDERS: Record<
       const messages: CoachExplanationMessage[] = [
         { text: lead, emotion: e.think },
       ];
+
+      // 実手の対比文（自分の手の何が足りなかったか）。受け文よりさらに前、
+      // 本文の1文目に置く（07）。
+      const assessmentText = playedAssessmentText(ctx);
+      if (assessmentText) {
+        messages.push({ text: assessmentText, emotion: e.think });
+      }
 
       // 「狙い」と「攻めの流れ」は実質同じ内容なので1ビューに統合する
       // （ボス指摘 2026-08-02）。順序: 受け（流れが持たない固有情報）→

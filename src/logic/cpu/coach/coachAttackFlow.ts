@@ -40,8 +40,13 @@ export interface AttackStep {
   reply?: Position;
 }
 
-/** 流れとして語るために必要な「攻めが続く形」。四だけの筋は語らない。 */
-const CONTINUING_SHAPES = new Set(["四三", "活三", "達四"]);
+/**
+ * 流れとして語るために必要な「攻めが続く形」。四だけの筋は語らない。
+ *
+ * `coachPlayedAssessment` でも「形として持ち上げてよい形」の判定に流用する
+ * （四を「形」と持ち上げない方針は攻めの流れと同じ理由のため）。
+ */
+export const CONTINUING_SHAPES = new Set(["四三", "活三", "達四"]);
 
 /** 盤に出す攻め手の上限（吹き出しは 2〜3 行しか入らない）。 */
 const MAX_STEPS = 3;

@@ -248,6 +248,32 @@ const samples: {
     },
   },
   {
+    title: "betterMove（実手の対比: 浮いた手 = 攻めにも受けにもつながらない）",
+    intervention: {
+      category: "betterMove",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: 450,
+      principalVariation: [best, { row: 8, col: 8 }],
+    },
+    opts: { playedAssessment: { kind: "aimless" } },
+  },
+  {
+    title:
+      "betterMove（実手の対比: 形は作ったが今はそれではない。受けが主文のときだけ出す）",
+    intervention: {
+      category: "betterMove",
+      bestMove: best,
+      playedMove: played,
+      scoreDiff: 2600,
+      principalVariation: [best, { row: 8, col: 8 }],
+    },
+    opts: {
+      prospectDiff: defensiveProspectDiff,
+      playedAssessment: { kind: "shapeButWrongTiming", shape: "活三" },
+    },
+  },
+  {
     title: "lostPosition（着手前から敗勢。敗着まで戻す提案）",
     intervention: {
       category: "lostPosition",
