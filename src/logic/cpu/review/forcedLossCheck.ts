@@ -141,6 +141,21 @@ function findWhiteWinningMoves(board: BoardState): WhiteWinningMoves {
 }
 
 /**
+ * `color` に四（止め四/活四）があるか。
+ *
+ * あれば相手は四を止めるしかなく、相手の詰み（四追い・追い詰め・両ミセ等）は
+ * その手番では実行できない（L1 ガード）。fullEval・候補の検査・指導対局の評価で
+ * 同じ判定を使う。
+ */
+export function hasOwnFour(
+  board: BoardState,
+  color: "black" | "white",
+): boolean {
+  const threats = detectOpponentThreats(board, color);
+  return threats.fours.length > 0 || threats.openFours.length > 0;
+}
+
+/**
  * 相手の必勝手順（VCF→Mise-VCF→VCT）を検出する
  *
  * 脅威優先度と防御条件の対応:
@@ -309,10 +324,7 @@ export function checkForcedLossVCTOnly(
   wasmSearchEngine: WasmSearchEngine,
   options?: { vctOptions?: VCTSearchOptions; skipStoneThreshold?: boolean },
 ): ForcedLossResult | undefined {
-  const selfThreats = detectOpponentThreats(boardAfter, color);
-  const selfHasFour =
-    selfThreats.fours.length > 0 || selfThreats.openFours.length > 0;
-  if (selfHasFour) {
+  if (hasOwnFour(boardAfter, color)) {
     return undefined;
   }
   if (!options?.skipStoneThreshold && stoneCountAfter < VCT_STONE_THRESHOLD) {
@@ -405,8 +417,7 @@ export function checkCandidateForcedLoss(
     // L1ガード: 自分に四/活四があれば相手の全脅威をスキップ
     // （四を止めなければ即負けのため、相手はVCF/VCT/両ミセ等を実行できない）
     // L2（個別脅威の活三/ミセ手チェック）は各探索関数・filterByCounterThreats で処理
-    const selfThreats = detectOpponentThreats(board, color);
-    if (selfThreats.fours.length > 0 || selfThreats.openFours.length > 0) {
+    if (hasOwnFour(board, color)) {
       return undefined;
     }
     return checkForcedLoss(
