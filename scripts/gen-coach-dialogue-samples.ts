@@ -112,6 +112,28 @@ const samples: { title: string; intervention: CoachIntervention }[] = [
     },
   },
   {
+    title: "相手の活三を止めなかった（allowedLoss / 次の 1 手で達四）",
+    intervention: {
+      category: "allowedLoss",
+      bestMove: best,
+      playedMove: played,
+      opponentThreat: "vcf",
+      opponentThreatSequence: [best],
+      opponentOpenFour: true,
+    },
+  },
+  {
+    title: "自分の活三を伸ばさなかった（missedWin / 達四）",
+    intervention: {
+      category: "missedWin",
+      bestMove: best,
+      playedMove: played,
+      forcedWinType: "vcf",
+      forcedWinTree: { attackerMove: best, defenses: [] },
+      ownOpenFour: true,
+    },
+  },
+  {
     title: "相手の詰みを許した（allowedLoss / 決め手が四 1 つ）",
     intervention: {
       category: "allowedLoss",

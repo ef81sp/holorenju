@@ -151,6 +151,8 @@ function buildMarks(
  * 呼ばない（初学者には別の言葉に聞こえる）。
  */
 const SINGLE_FOUR_LABEL = "止められない四";
+/** 決め手の四が、活三を伸ばす達四と分かっているときの呼び方。 */
+const OPEN_FOUR_LABEL = "達四";
 
 /** 自分の詰みの呼び方（missedWin）。`winLine` は詰み木の本線。 */
 function winTypeLabelOf(
@@ -164,7 +166,7 @@ function winTypeLabelOf(
   // 本線が 1 手だけなら、決め手はその四 1 つ（達四・四四）。四三は
   // [四三, 受け, 達四] の 3 手になるので、四を重ねる手順として「四追い」と呼ぶ。
   if (type === "vcf" && winLine.length === 1) {
-    return SINGLE_FOUR_LABEL;
+    return intervention.ownOpenFour ? OPEN_FOUR_LABEL : SINGLE_FOUR_LABEL;
   }
   return WIN_TYPE_LABEL[type];
 }
@@ -179,7 +181,7 @@ function threatLabelOf(
     return "詰み";
   }
   if (type === "vcf" && sequence.length === 1) {
-    return SINGLE_FOUR_LABEL;
+    return intervention.opponentOpenFour ? OPEN_FOUR_LABEL : SINGLE_FOUR_LABEL;
   }
   return THREAT_LABEL[type];
 }
@@ -221,6 +223,7 @@ export function buildExplanation(
   const threatStones = threatSequence.slice(0, MAX_THREAT_MOVES * 2 - 1);
   const threatLabel = threatLabelOf(intervention, threatSequence);
   const opponentFive = intervention.opponentImmediateFive ?? false;
+  const opponentOpenFour = intervention.opponentOpenFour ?? false;
 
   const targetPositions =
     intervention.category === "missedDoubleMise"
@@ -236,6 +239,8 @@ export function buildExplanation(
     targetCoords: targetPositions.map((p) => formatMove(p)),
     hasFlowView,
     opponentFive,
+    opponentOpenFour,
+    ownOpenFour: intervention.ownOpenFour ?? false,
   };
 
   const [lead, ...detailMessages] = buildDialogueMessages(
@@ -284,6 +289,7 @@ export function buildExplanation(
           threatLabel,
           ctx.threatCoords,
           opponentFive,
+          opponentOpenFour,
         ),
       ],
       marks: [playedMark],

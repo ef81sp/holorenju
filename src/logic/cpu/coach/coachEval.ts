@@ -90,6 +90,25 @@ function doubleMiseTargetsOf(
 }
 
 /**
+ * 決め手 1 手の詰み（四追いの手順が 1 手だけ）が、活三を伸ばす達四か。
+ *
+ * 1 手で決まる四は達四か四四。活三の受けの点に打つ手なら達四と見る。初学者の
+ * 一番多い失着（相手の活三の放置）と、一番多い勝ち逃し（自分の活三を伸ばさない）を
+ * 「止められない四」ではなく「活三」「達四」の言葉で言うために区別する。
+ *
+ * @param board 攻める側の手番の盤
+ */
+function isOpenFourFromOpenThree(
+  board: BoardState,
+  move: Position,
+  attacker: Color,
+): boolean {
+  return detectOpponentThreats(board, attacker).openThrees.some((point) =>
+    isSamePosition(point, move),
+  );
+}
+
+/**
  * 追い詰めの詰み木（受けの分岐つき）を、詰みと確定した初手から取る。
  *
  * 検出（手順 1）は分岐を集めずに速く回し、木はここで別に取る。時間切れや、
@@ -189,6 +208,10 @@ export function precomputeCoachEval(
     tree,
     doubleMiseMoves,
     doubleMiseTargets,
+    openFour:
+      forcedWinType === "vcf" &&
+      forcedWin.sequence.length === 1 &&
+      isOpenFourFromOpenThree(board, firstMove, color),
   };
   return { ownWin };
 }
@@ -343,14 +366,23 @@ export function executeCoachEval(
   const opponentFive = withStone(board, played, color, () =>
     findImmediateWin(board, opponentColor),
   );
+  const immediateFive =
+    loss.sequence.length === 1 &&
+    opponentFive !== null &&
+    firstThreat !== undefined &&
+    isSamePosition(opponentFive, firstThreat);
   const opponentWin: CoachOpponentWin = {
     type: loss.type,
     sequence: loss.sequence,
-    immediateFive:
+    immediateFive,
+    openFour:
+      !immediateFive &&
+      loss.type === "vcf" &&
       loss.sequence.length === 1 &&
-      opponentFive !== null &&
       firstThreat !== undefined &&
-      isSamePosition(opponentFive, firstThreat),
+      withStone(board, played, color, () =>
+        isOpenFourFromOpenThree(board, firstThreat, opponentColor),
+      ),
   };
 
   // ── 5. 受けの検査 ──

@@ -45,6 +45,10 @@ export interface CoachIntervention {
   opponentThreatSequence?: Position[];
   /** 相手が次の 1 手で五を作れるか（allowedLoss 用。四が止まっていない） */
   opponentImmediateFive?: boolean;
+  /** 相手が次の 1 手で達四を作れるか（allowedLoss 用。活三が止まっていない） */
+  opponentOpenFour?: boolean;
+  /** 見逃した詰みが、活三を伸ばす達四 1 手か（missedWin 用） */
+  ownOpenFour?: boolean;
 }
 
 /**
@@ -165,6 +169,8 @@ export interface CoachOwnWin {
   doubleMiseMoves: Position[];
   /** 両ミセで四三ができる点（type が double-mise のとき） */
   doubleMiseTargets?: Position[];
+  /** 詰みが、活三を伸ばす達四 1 手か */
+  openFour?: boolean;
 }
 
 /**
@@ -181,6 +187,8 @@ export interface CoachOpponentWin {
   sequence: Position[];
   /** 相手が次の 1 手で五を作れるか（四が止まっていない） */
   immediateFive: boolean;
+  /** 相手が次の 1 手で達四を作れるか（活三が止まっていない） */
+  openFour: boolean;
 }
 
 /**

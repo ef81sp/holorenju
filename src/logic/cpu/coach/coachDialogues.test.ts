@@ -26,6 +26,8 @@ function ctx(
     targetCoords: [],
     hasFlowView: false,
     opponentFive: false,
+    opponentOpenFour: false,
+    ownOpenFour: false,
     ...partial,
   };
 }
@@ -105,6 +107,54 @@ describe("buildDialogueMessages", () => {
         expect(message.text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
       }
     }
+  });
+});
+
+describe("活三と達四（決め手 1 手の四を形の名前で言う）", () => {
+  test("相手の活三を止めていないときは、活三と達四の言葉で言う", () => {
+    const [lead, body] = buildDialogueMessages(
+      "allowedLoss",
+      "fubuki",
+      ctx({
+        playedCoord: "O15",
+        bestCoord: "G9",
+        threatCoords: ["G9"],
+        threatLabel: "達四",
+        opponentOpenFour: true,
+      }),
+    );
+    expect(lead?.text).toBe("あっ、O15だと相手の活三が止まっていないよ。");
+    expect(body?.text).toBe(
+      "G9に打たれると達四になって、もう受けが無いんだ。先にそこを止めよう。",
+    );
+  });
+
+  test("相手の達四の点と受けの点が違うときは、両方を言う", () => {
+    const [, body] = buildDialogueMessages(
+      "allowedLoss",
+      "fubuki",
+      ctx({ bestCoord: "K9", threatCoords: ["G9"], opponentOpenFour: true }),
+    );
+    expect(body?.text).toBe(
+      "G9に打たれると達四になって、もう受けが無いんだ。K9で止めておこう。",
+    );
+  });
+
+  test("自分の活三を伸ばさなかったときは、達四になったと言う", () => {
+    const [lead] = buildDialogueMessages(
+      "missedWin",
+      "fubuki",
+      ctx({ bestCoord: "G8", ownOpenFour: true }),
+    );
+    expect(lead?.text).toBe(
+      "ここはG8に打てば、活三が達四になって勝ちだったんだ。",
+    );
+  });
+
+  test("相手の攻めのビューも達四と言う", () => {
+    expect(
+      buildThreatViewMessage("fubuki", "達四", ["G9"], false, true).text,
+    ).toContain("達四になるんだ");
   });
 });
 

@@ -64,6 +64,14 @@ describe("executeCoachEval: 自分の詰み", () => {
     expect(category(BLACK_OPEN_THREE, "C3")).toBe("missedWin");
   });
 
+  test("活三を伸ばす達四は、達四と分かる形で返す", () => {
+    expect(evaluate(BLACK_OPEN_THREE, "C3").ownWin?.openFour).toBe(true);
+    // 追い詰め（三三）は達四 1 手の詰みではない。
+    expect(
+      evaluate("H8 C4 A15 D4 O15 E5 O1 E6 A1", "O8").ownWin?.openFour,
+    ).toBe(false);
+  });
+
   test("提示する初手は達四の点で、詰み木が付く", () => {
     const { ownWin } = evaluate(BLACK_OPEN_THREE, "C3");
     expect(["G8", "K8"]).toContain(formatMove(ownWin!.firstMove));
@@ -98,6 +106,7 @@ describe("executeCoachEval: 相手の詰み", () => {
     expect(result.opponentWin?.type).toBe("vcf");
     // 相手の決め手は達四で、次の 1 手で五ができるわけではない。
     expect(result.opponentWin?.immediateFive).toBe(false);
+    expect(result.opponentWin?.openFour).toBe(true);
     expect(["G9", "K9"]).toContain(formatMove(result.safeDefense!));
     expect(category(WHITE_OPEN_THREE, "C3")).toBe("allowedLoss");
   });

@@ -71,6 +71,13 @@ export interface CoachDialogueContext {
    * 「四追いを許す」では通じない（五の点が空いているだけ）ので言い分ける。
    */
   opponentFive: boolean;
+  /**
+   * 相手が次の 1 手で達四を作れるか（allowedLoss。相手の活三を止めていない）。
+   * 初学者の一番多い失着なので、「活三が止まっていない」と形の名前で言う。
+   */
+  opponentOpenFour: boolean;
+  /** 見逃した詰みが、自分の活三を伸ばす達四 1 手か（missedWin） */
+  ownOpenFour: boolean;
 }
 
 /**
@@ -130,7 +137,9 @@ const BUILDERS: Record<
   missedWin: {
     fubuki: (ctx, e) => [
       {
-        text: `ここは${ctx.bestCoord}に打てば、${ctx.winTypeLabel}で勝ちがあったんだ。`,
+        text: ctx.ownOpenFour
+          ? `ここは${ctx.bestCoord}に打てば、活三が達四になって勝ちだったんだ。`
+          : `ここは${ctx.bestCoord}に打てば、${ctx.winTypeLabel}で勝ちがあったんだ。`,
         emotion: e.think,
       },
       {
@@ -153,6 +162,20 @@ const BUILDERS: Record<
             text: `${ctx.bestCoord}に打たれると五が並んで負けちゃうんだ。先にそこを止めよう。`,
             emotion: e.present,
           },
+        ];
+      }
+      if (ctx.opponentOpenFour) {
+        const [threat] = ctx.threatCoords;
+        const where =
+          threat === undefined || threat === ctx.bestCoord
+            ? `${ctx.bestCoord}に打たれると達四になって、もう受けが無いんだ。先にそこを止めよう。`
+            : `${threat}に打たれると達四になって、もう受けが無いんだ。${ctx.bestCoord}で止めておこう。`;
+        return [
+          {
+            text: `あっ、${ctx.playedCoord}だと相手の活三が止まっていないよ。`,
+            emotion: e.think,
+          },
+          { text: where, emotion: e.present },
         ];
       }
       return [
@@ -228,6 +251,21 @@ export function buildFlowViewMessage(
   };
 }
 
+function singleThreatText(
+  coord: string,
+  threatLabel: string,
+  opponentFive: boolean,
+  opponentOpenFour: boolean,
+): string {
+  if (opponentFive) {
+    return `相手は${coord}に打てば五が並ぶんだ。`;
+  }
+  if (opponentOpenFour) {
+    return `相手は${coord}に打てば達四になるんだ。両はしが空いた四は止められないよ。`;
+  }
+  return `相手は${coord}に打てば${threatLabel}が決まっちゃうんだ。`;
+}
+
 /**
  * 「相手の攻め」ビューのセリフ（allowedLoss。盤の番号と対で読む）。
  */
@@ -236,15 +274,19 @@ export function buildThreatViewMessage(
   threatLabel: string,
   threatCoords: string[],
   opponentFive = false,
+  opponentOpenFour = false,
 ): CoachExplanationMessage {
   // 攻め手が1つだけなら「この番号の順に」は大げさ（番号が①しか無い）。
   // その1点を名指しで言う（2026-08-02 の実プレイ）。
   const [first] = threatCoords;
   if (threatCoords.length === 1 && first !== undefined) {
     return {
-      text: opponentFive
-        ? `相手は${first}に打てば五が並ぶんだ。`
-        : `相手は${first}に打てば${threatLabel}が決まっちゃうんだ。`,
+      text: singleThreatText(
+        first,
+        threatLabel,
+        opponentFive,
+        opponentOpenFour,
+      ),
       emotion: EMOTION[character].think,
     };
   }

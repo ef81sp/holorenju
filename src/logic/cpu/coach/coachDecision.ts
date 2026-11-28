@@ -64,6 +64,7 @@ export function decideIntervention(
       category: "missedWin",
       forcedWinType: ownWin.type,
       forcedWinTree: ownWin.tree,
+      ownOpenFour: ownWin.openFour,
     };
   }
 
@@ -77,6 +78,7 @@ export function decideIntervention(
       opponentThreat: opponentWin.type,
       opponentThreatSequence: opponentWin.sequence,
       opponentImmediateFive: opponentWin.immediateFive,
+      opponentOpenFour: opponentWin.openFour,
     };
   }
 

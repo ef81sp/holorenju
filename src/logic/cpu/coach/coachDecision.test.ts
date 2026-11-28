@@ -87,7 +87,12 @@ describe("decideIntervention", () => {
     const sequence = [DEFENSE, { row: 6, col: 7 }, { row: 6, col: 8 }];
     const got = decideIntervention(
       result({
-        opponentWin: { type: "vcf", sequence, immediateFive: false },
+        opponentWin: {
+          type: "vcf",
+          sequence,
+          immediateFive: false,
+          openFour: false,
+        },
         safeDefense: DEFENSE,
       }),
       PLAYED,
@@ -110,6 +115,7 @@ describe("decideIntervention", () => {
             type: "vcf",
             sequence: [DEFENSE],
             immediateFive: true,
+            openFour: false,
           },
         }),
         PLAYED,
