@@ -30,9 +30,13 @@ function createReviewWorker(): WorkerLike {
       worker.terminate();
     },
     onmessage: null,
+    onerror: null,
   };
   worker.onmessage = (event: MessageEvent): void => {
     adapter.onmessage?.({ data: event.data });
+  };
+  worker.onerror = (): void => {
+    adapter.onerror?.();
   };
   return adapter;
 }

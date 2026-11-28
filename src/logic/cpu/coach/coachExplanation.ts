@@ -161,6 +161,45 @@ function buildMarks(
 }
 
 /**
+ * 決め手が四 1 つだけの勝ち（達四・四四）の呼び方。
+ *
+ * 探索上は四追い（vcf）の一種だが、四を重ねて追う手順ではないので「四追い」とは
+ * 呼ばない（初学者には別の言葉に聞こえる）。
+ */
+const SINGLE_FOUR_LABEL = "止められない四";
+
+/** 自分の詰みの呼び方（missedWin）。`winLine` は詰み木の本線。 */
+function winTypeLabelOf(
+  intervention: CoachIntervention,
+  winLine: Position[],
+): string {
+  const type = intervention.forcedWinType;
+  if (!type) {
+    return "詰み";
+  }
+  // 本線が [四, 受け, 五] 以内なら、決め手は最初の四 1 つ。
+  if (type === "vcf" && winLine.length > 0 && winLine.length <= 3) {
+    return SINGLE_FOUR_LABEL;
+  }
+  return WIN_TYPE_LABEL[type];
+}
+
+/** 相手の詰みの呼び方（allowedLoss）。`sequence` は [攻め, 受け, …] の交互列。 */
+function threatLabelOf(
+  intervention: CoachIntervention,
+  sequence: Position[],
+): string {
+  const type = intervention.opponentThreat;
+  if (!type) {
+    return "詰み";
+  }
+  if (type === "vcf" && sequence.length === 1) {
+    return SINGLE_FOUR_LABEL;
+  }
+  return THREAT_LABEL[type];
+}
+
+/**
  * 介入内容から解説（導入・ビュー）を生成する。
  */
 export function buildExplanation(
@@ -193,9 +232,8 @@ export function buildExplanation(
     .slice(0, MAX_THREAT_MOVES);
   // 仮石は攻め手 3 つぶん（= 交互列の先頭から最大 5 要素）まで見せる。
   const threatStones = threatSequence.slice(0, MAX_THREAT_MOVES * 2 - 1);
-  const threatLabel = intervention.opponentThreat
-    ? THREAT_LABEL[intervention.opponentThreat]
-    : "詰み";
+  const threatLabel = threatLabelOf(intervention, threatSequence);
+  const opponentFive = intervention.opponentImmediateFive ?? false;
 
   const targetPositions =
     intervention.category === "missedDoubleMise"
@@ -205,13 +243,12 @@ export function buildExplanation(
   const ctx: CoachDialogueContext = {
     bestCoord: formatMove(intervention.bestMove),
     playedCoord: formatMove(intervention.playedMove),
-    winTypeLabel: intervention.forcedWinType
-      ? WIN_TYPE_LABEL[intervention.forcedWinType]
-      : "詰み",
+    winTypeLabel: winTypeLabelOf(intervention, winLine),
     threatLabel,
     threatCoords: threatPositions.map((p) => formatMove(p)),
     targetCoords: targetPositions.map((p) => formatMove(p)),
     hasFlowView,
+    opponentFive,
   };
 
   const [lead, ...detailMessages] = buildDialogueMessages(
@@ -250,7 +287,12 @@ export function buildExplanation(
       id: "threat",
       label: "相手の攻め",
       messages: [
-        buildThreatViewMessage(charKey, threatLabel, ctx.threatCoords),
+        buildThreatViewMessage(
+          charKey,
+          threatLabel,
+          ctx.threatCoords,
+          opponentFive,
+        ),
       ],
       marks: [playedMark],
       stones: buildAlternatingStones(threatStones, opponentColor),

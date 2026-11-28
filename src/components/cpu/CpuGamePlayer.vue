@@ -356,9 +356,10 @@ const gameEndMessage = computed(() => {
           <template v-if="cpuGameStore.coachEnabled">
             <!-- 解説の切り替え（要点 / 詰みの流れ / 相手の攻め。08 §4）。
                  表示内容がその都度変わる動的ボタンのため、常設化はせず
-                 発生時のみ描画する。 -->
+                 発生時のみ描画する。打ち直し待ちの間も残す（打ち直す前に
+                 詰みの流れを見直せるように）。 -->
             <div
-              v-if="isCoachActive && explanationViews.length > 1"
+              v-if="explanationViews.length > 1"
               class="coach-views"
             >
               <button

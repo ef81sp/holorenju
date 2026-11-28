@@ -29,7 +29,7 @@ export type CoachCharacter = "fubuki";
 interface CoachEmotionSet {
   think: EmotionId;
   present: EmotionId;
-  praise: EmotionId;
+  approve: EmotionId;
 }
 
 /**
@@ -37,7 +37,7 @@ interface CoachEmotionSet {
  * 指摘=思案系 / 提示=明るい系 / 承認=喜び系。
  */
 const EMOTION: Record<CoachCharacter, CoachEmotionSet> = {
-  fubuki: { think: 1, present: 19, praise: 26 },
+  fubuki: { think: 1, present: 19, approve: 26 },
 };
 
 /** 「詰みの流れ」ビューのボタン文言（セリフの案内と揃える）。 */
@@ -66,6 +66,11 @@ export interface CoachDialogueContext {
   targetCoords: string[];
   /** 「詰みの流れ」ビューがあるか（ボタンの案内を言うか） */
   hasFlowView: boolean;
+  /**
+   * 相手が次の 1 手で五を作れるか（allowedLoss）。探索上は四追いの一種だが、
+   * 「四追いを許す」では通じない（五の点が空いているだけ）ので言い分ける。
+   */
+  opponentFive: boolean;
 }
 
 /**
@@ -87,6 +92,14 @@ function threatLine(threatCoords: string[], bestCoord: string): string {
   }
   const line = [first, ...rest].join("→");
   return `このままだと${line}と攻められて受けが無いんだ。`;
+}
+
+/** 両ミセの狙いを示す一文。標的点が 2 つ取れなければ座標を言わない。 */
+function doubleMiseAim(targetCoords: string[]): string {
+  const [first, second] = targetCoords;
+  return first !== undefined && second !== undefined
+    ? `${first}と${second}の両方を狙う手なんだ。`
+    : "四三を 2 か所で狙う手なんだ。";
 }
 
 type DialogueBuilder = (
@@ -129,21 +142,35 @@ const BUILDERS: Record<
     ],
   },
   allowedLoss: {
-    fubuki: (ctx, e) => [
-      {
-        // 「の筋」を足さない: threatLabel 側が既に「禁手を突く筋」のような
-        // 筋を含む語を持つため（"…筋の筋" になる）。
-        text: `あっ、${ctx.playedCoord}だと相手に${ctx.threatLabel}を許しちゃうよ。`,
-        emotion: e.think,
-      },
-      {
-        // 脅威（このままだとどう負けるか）→ 受け（どこで消せたか）の順で語る。
-        // 逆順だと「J9に受けておけば消せた。F9を打たれると受けが無い」のように
-        // 受けた後でも負けると読めてしまう（2026-08-02 の実プレイ）。
-        text: `${threatLine(ctx.threatCoords, ctx.bestCoord)}${ctx.bestCoord}に受けておけば消せたんだ。`,
-        emotion: e.present,
-      },
-    ],
+    fubuki: (ctx, e) => {
+      if (ctx.opponentFive) {
+        return [
+          {
+            text: `あっ、${ctx.playedCoord}だと相手の四が止まっていないよ。`,
+            emotion: e.think,
+          },
+          {
+            text: `${ctx.bestCoord}に打たれると五が並んで負けちゃうんだ。先にそこを止めよう。`,
+            emotion: e.present,
+          },
+        ];
+      }
+      return [
+        {
+          // 「の筋」を足さない: threatLabel 側が既に「禁手を突く筋」のような
+          // 筋を含む語を持つため（"…筋の筋" になる）。
+          text: `あっ、${ctx.playedCoord}だと相手に${ctx.threatLabel}を許しちゃうよ。`,
+          emotion: e.think,
+        },
+        {
+          // 脅威（このままだとどう負けるか）→ 受け（どこで消せたか）の順で語る。
+          // 逆順だと「J9に受けておけば消せた。F9を打たれると受けが無い」のように
+          // 受けた後でも負けると読めてしまう（2026-08-02 の実プレイ）。
+          text: `${threatLine(ctx.threatCoords, ctx.bestCoord)}${ctx.bestCoord}に受けておけば消せたんだ。`,
+          emotion: e.present,
+        },
+      ];
+    },
   },
   missedDoubleMise: {
     fubuki: (ctx, e) => [
@@ -152,7 +179,7 @@ const BUILDERS: Record<
         emotion: e.think,
       },
       {
-        text: `${ctx.targetCoords[0] ?? ""}と${ctx.targetCoords[1] ?? ""}の両方を狙う手なんだ。片方受けられても、もう片方で四三が作れるよ。`,
+        text: `${doubleMiseAim(ctx.targetCoords)}片方受けられても、もう片方で四三が作れるよ。`,
         emotion: e.present,
       },
     ],
@@ -181,7 +208,7 @@ export function buildApprovalMessage(
 ): CoachExplanationMessage {
   return {
     text: "そうそう、その手だよ！ばっちりだねぇ。",
-    emotion: EMOTION[character].praise,
+    emotion: EMOTION[character].approve,
   };
 }
 
@@ -204,13 +231,16 @@ export function buildThreatViewMessage(
   character: CoachCharacter,
   threatLabel: string,
   threatCoords: string[],
+  opponentFive = false,
 ): CoachExplanationMessage {
   // 攻め手が1つだけなら「この番号の順に」は大げさ（番号が①しか無い）。
   // その1点を名指しで言う（2026-08-02 の実プレイ）。
   const [first] = threatCoords;
   if (threatCoords.length === 1 && first !== undefined) {
     return {
-      text: `相手は${first}に打てば${threatLabel}が決まっちゃうんだ。`,
+      text: opponentFive
+        ? `相手は${first}に打てば五が並ぶんだ。`
+        : `相手は${first}に打てば${threatLabel}が決まっちゃうんだ。`,
       emotion: EMOTION[character].think,
     };
   }

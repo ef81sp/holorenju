@@ -90,6 +90,37 @@ const samples: { title: string; intervention: CoachIntervention }[] = [
       forcedWinTree: tree("H8", "K8", "G8"),
     },
   },
+  {
+    title: "詰みの見逃し（missedWin / 決め手が四 1 つ）",
+    intervention: {
+      category: "missedWin",
+      bestMove: best,
+      playedMove: played,
+      forcedWinType: "vcf",
+      forcedWinTree: tree("H8", "G8", "L8"),
+    },
+  },
+  {
+    title: "相手の四を止めなかった（allowedLoss / 次の 1 手で五）",
+    intervention: {
+      category: "allowedLoss",
+      bestMove: best,
+      playedMove: played,
+      opponentThreat: "vcf",
+      opponentThreatSequence: [best],
+      opponentImmediateFive: true,
+    },
+  },
+  {
+    title: "相手の詰みを許した（allowedLoss / 決め手が四 1 つ）",
+    intervention: {
+      category: "allowedLoss",
+      bestMove: best,
+      playedMove: played,
+      opponentThreat: "vcf",
+      opponentThreatSequence: [p("F6")],
+    },
+  },
   ...THREAT_TYPES.map((opponentThreat) => ({
     title: `相手の詰みを許した（allowedLoss / ${opponentThreat}）`,
     intervention: {

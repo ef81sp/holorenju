@@ -24,6 +24,7 @@ function ctx(
     threatCoords: [],
     targetCoords: [],
     hasFlowView: false,
+    opponentFive: false,
     ...partial,
   };
 }

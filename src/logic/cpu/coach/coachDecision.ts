@@ -3,12 +3,35 @@
  *
  * docs/coach-mode/08-forced-win-only.md §2。
  *
- * 入力は詰み探索だけの評価（`coachEval.executeCoachEval`）が返す事実の列。この関数は
- * 「事実 → 介入要否・カテゴリ」への写像だけを行い、探索も盤面の操作もしない。
+ * 優先度は missedFive（`decideMissedFive`。探索前の即時判定）→ 評価の結果による
+ * 判定（`decideIntervention`）。後者の入力は詰み探索だけの評価
+ * （`coachEval.executeCoachEval`）が返す事実の列で、探索も盤面の操作もしない。
  */
 
 import type { CoachEvalResult, CoachIntervention } from "@/types/coach";
-import type { Position } from "@/types/game";
+import type { BoardState, Position } from "@/types/game";
+
+import { findMissedImmediateWin } from "../core/immediateWin";
+
+/**
+ * 五の見逃し（探索前の即時判定）。
+ *
+ * 五の点は盤 1 枚の全走査で分かるので、評価（worker）を待たずに決める。一番
+ * わかりやすい「そこに打てば五だった」を、評価の所要時間に左右させない。
+ * 優先度は最上位: これが成立したら評価の結果は見ない。
+ *
+ * @param boardBeforeMove 実手を打つ前の盤面
+ */
+export function decideMissedFive(
+  boardBeforeMove: BoardState,
+  color: "black" | "white",
+  playedMove: Position,
+): CoachIntervention | null {
+  const winPoint = findMissedImmediateWin(boardBeforeMove, color, playedMove);
+  return winPoint
+    ? { category: "missedFive", bestMove: winPoint, playedMove }
+    : null;
+}
 
 /**
  * 詰み探索だけの評価（`coachEval`）から介入カテゴリを決める（docs/coach-mode/08 §2）。
@@ -53,6 +76,7 @@ export function decideIntervention(
       category: "allowedLoss",
       opponentThreat: opponentWin.type,
       opponentThreatSequence: opponentWin.sequence,
+      opponentImmediateFive: opponentWin.immediateFive,
     };
   }
 

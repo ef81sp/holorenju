@@ -143,3 +143,8 @@ export interface RandomSource {
 export const defaultRandom: RandomSource = {
   random: () => Math.random(),
 };
+
+/** 2 つの座標が同じ交点か。 */
+export function isSamePosition(a: Position, b: Position): boolean {
+  return a.row === b.row && a.col === b.col;
+}

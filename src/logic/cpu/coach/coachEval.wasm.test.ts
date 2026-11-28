@@ -96,6 +96,8 @@ describe("executeCoachEval: 相手の詰み", () => {
     const result = evaluate(WHITE_OPEN_THREE, "C3");
     expect(result.ownWin).toBeNull();
     expect(result.opponentWin?.type).toBe("vcf");
+    // 相手の決め手は達四で、次の 1 手で五ができるわけではない。
+    expect(result.opponentWin?.immediateFive).toBe(false);
     expect(["G9", "K9"]).toContain(formatMove(result.safeDefense!));
     expect(category(WHITE_OPEN_THREE, "C3")).toBe("allowedLoss");
   });
@@ -184,6 +186,23 @@ describe("executeCoachEval: 実手の後に自分の四がある", () => {
   });
 });
 
+describe("executeCoachEval: 五は四に優先する", () => {
+  // 白の四（H9 I9 J9 K9、G9 は黒）で五の点は L9。黒には止め三（C1 D1 E1、B1 は白）。
+  const WHITE_FOUR_BLACK_HAS_FOUR = "C1 H9 D1 I9 E1 J9 G9 K9 A15 B1";
+
+  test("相手の五が残っているのに自分の四を打ったら allowedLoss（受けは五の点）", () => {
+    const result = evaluate(WHITE_FOUR_BLACK_HAS_FOUR, "F1");
+    expect(result.opponentWin).not.toBeNull();
+    expect(formatMove(result.safeDefense!)).toBe("L9");
+    expect(result.opponentWin?.immediateFive).toBe(true);
+    expect(category(WHITE_FOUR_BLACK_HAS_FOUR, "F1")).toBe("allowedLoss");
+  });
+
+  test("五の点を止めれば介入しない", () => {
+    expect(category(WHITE_FOUR_BLACK_HAS_FOUR, "L9")).toBeNull();
+  });
+});
+
 describe("executeCoachEval: 先読み", () => {
   test.each([
     [BLACK_OPEN_THREE, "C3"],
@@ -244,6 +263,18 @@ describe("defenseCandidates", () => {
     );
     expect(got[0]).toBe("G9");
     expect(got).toContain("K9");
+  });
+
+  test("実手の点は受けの候補にしない", () => {
+    const { board } = createBoardFromRecord(WHITE_OPEN_THREE);
+    const got = defenseCandidates(
+      board,
+      "black",
+      [parseMove("G9")],
+      parseMove("K9"),
+    ).map((p) => formatMove(p));
+    expect(got).toContain("G9");
+    expect(got).not.toContain("K9");
   });
 
   test("打つと自分の四ができる点を除く", () => {

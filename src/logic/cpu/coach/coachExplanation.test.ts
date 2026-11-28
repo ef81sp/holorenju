@@ -170,9 +170,14 @@ describe("buildExplanation: 詰みの流れ（要求時）", () => {
   });
 
   test("詰みの種類を連珠用語で言う", () => {
-    expect(textsOf(missedWin({ forcedWinType: "vcf" })).join("")).toContain(
-      "四追い",
-    );
+    expect(
+      textsOf(
+        missedWin({
+          forcedWinType: "vcf",
+          forcedWinTree: tree("G8", "F8", "K8", "L8", "K7"),
+        }),
+      ).join(""),
+    ).toContain("四追い");
     expect(textsOf(missedWin({ forcedWinType: "vct" })).join("")).toContain(
       "追い詰め",
     );
@@ -228,6 +233,55 @@ describe("buildExplanation: 相手の攻め（要求時）", () => {
       "fubuki",
     ).views[0]!.messages[0]!;
     expect(text).toBe("G9に受けておけば消せたんだ。");
+  });
+});
+
+describe("buildExplanation: 呼び方を事実に合わせる", () => {
+  test("相手の五の点は「四追い」と呼ばず、四が止まっていないと言う", () => {
+    const texts = textsOf(
+      allowedLoss({
+        bestMove: p("G3"),
+        opponentThreatSequence: [p("G3")],
+        opponentImmediateFive: true,
+      }),
+    ).join("");
+    expect(texts).not.toContain("四追い");
+    expect(texts).toContain("四が止まっていない");
+    expect(texts).toContain("五");
+  });
+
+  test("相手の決め手が 1 手だけ（達四・四四）なら「止められない四」と呼ぶ", () => {
+    const texts = textsOf(
+      allowedLoss({ opponentThreatSequence: [p("I10")] }),
+    ).join("");
+    expect(texts).not.toContain("四追い");
+    expect(texts).toContain("止められない四");
+  });
+
+  test("自分の達四 1 手の勝ちも「四追い」と呼ばない", () => {
+    const texts = textsOf(
+      missedWin({ forcedWinTree: tree("G8", "F8", "K8") }),
+    ).join("");
+    expect(texts).not.toContain("四追い");
+    expect(texts).toContain("止められない四");
+  });
+
+  test("四を重ねて追う手順は「四追い」と呼ぶ", () => {
+    const texts = textsOf(
+      missedWin({ forcedWinTree: tree("G8", "F8", "K8", "L8", "K7") }),
+    ).join("");
+    expect(texts).toContain("四追い");
+  });
+
+  test("両ミセの標的点が 2 つ取れなくても文が崩れない", () => {
+    const texts = textsOf({
+      category: "missedDoubleMise",
+      bestMove: p("I6"),
+      playedMove: p("C3"),
+      doubleMiseTargets: [p("K8")],
+    }).join("");
+    expect(texts).not.toContain("との");
+    expect(texts).toContain("四三");
   });
 });
 

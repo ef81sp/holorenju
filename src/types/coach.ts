@@ -43,6 +43,8 @@ export interface CoachIntervention {
   opponentThreat?: ForcedLossType;
   /** 実手が許した相手の詰み手順（allowedLoss 用。[攻め, 受け, …] の交互列） */
   opponentThreatSequence?: Position[];
+  /** 相手が次の 1 手で五を作れるか（allowedLoss 用。四が止まっていない） */
+  opponentImmediateFive?: boolean;
 }
 
 /**
@@ -167,6 +169,8 @@ export interface CoachOpponentWin {
   type: ForcedLossType;
   /** [攻め, 受け, 攻め, …] の交互列 */
   sequence: Position[];
+  /** 相手が次の 1 手で五を作れるか（四が止まっていない） */
+  immediateFive: boolean;
 }
 
 /**
@@ -182,16 +186,46 @@ export interface CoachEvalResult {
   safeDefense: Position | null;
 }
 
+/**
+ * worker への要求（`review.worker` が `coachMode` の有無で振り返りの要求と見分ける）。
+ *
+ * - warmup: WASM を読み込むだけ（最初の探索に読み込みの時間を乗せない）
+ * - precompute: `moveHistory` の局面（プレイヤーの着手前）で、自分の詰みの検出と
+ *   初手の検査を先に走らせる
+ * - eval: `moveHistory` の `moveIndex` 番目を実手として評価する。`precomputed` が
+ *   あればその続きから走る
+ */
+export type CoachWorkerRequest =
+  | { coachMode: "warmup" }
+  | { coachMode: "precompute"; requestId: number; moveHistory: string }
+  | {
+      coachMode: "eval";
+      requestId: number;
+      moveHistory: string;
+      moveIndex: number;
+      precomputed?: CoachPrecomputeResult;
+    };
+
+/** worker の応答: warmup の完了。 */
+export interface CoachWarmupResponse {
+  mode: "coachWarmup";
+}
+
 /** worker の応答: 先読み（評価に失敗したら result は null）。 */
 export interface CoachPrecomputeResponse {
   mode: "coachPrecompute";
-  requestId?: number;
+  requestId: number;
   result: CoachPrecomputeResult | null;
 }
 
 /** worker の応答: 評価（評価に失敗したら result は null）。 */
 export interface CoachEvalResponse {
   mode: "coachEval";
-  requestId?: number;
+  requestId: number;
   result: CoachEvalResult | null;
 }
+
+export type CoachWorkerResponse =
+  | CoachWarmupResponse
+  | CoachPrecomputeResponse
+  | CoachEvalResponse;

@@ -58,6 +58,9 @@ const VCT_FALLBACK_MAX_FIRST_MOVES = 40;
  */
 const VCT_FALLBACK_MAX_NODES = 2_000_000;
 
+/** フォールバックの初手 1 手あたりの VCT 探索の時間上限（ms） */
+const VCT_FALLBACK_PER_MOVE_MS = 5_000;
+
 /**
  * 脅威手を1手ずつ findVCTSequenceFromFirstMove で検証する
  *
@@ -88,19 +91,20 @@ function findVCTByFirstMoveIteration(
   // 使い切ったら途中で打ち切る。
   const startedAt = performance.now();
   const remainingMs = (): number => budgetMs - (performance.now() - startedAt);
-  const perMoveOptions: VCTSearchOptions = {
+  // 元は Infinity。密局面で maxNodes が消化されず単発タスクが 60-120s に伸びる
+  // 問題の対策 (#104)。fallback iteration 全体では複数手ぶん時間が積み上がるので、
+  // 1 手あたりは短めに切る。ループ全体の予算が有限（coach）なら、探索を始める
+  // たびに残り時間を見て、それを超えない上限を渡す（ループに入った時点の予算で
+  // 固定すると、予算切れの直前に始めた探索が満額走って超過する）。
+  const perMoveOptionsFor = (): VCTSearchOptions => ({
     ...options,
-    // 元は Infinity。密局面で maxNodes が消化されず単発タスクが 60-120s に伸びる
-    // 問題の対策 (#104)。fallback iteration 全体では複数手ぶん時間が積み上がるので、
-    // 1 手あたりは短めに切る。ループ全体の予算（coach は有限）がそれより
-    // 短ければ、1 手もその予算を超えない。
-    timeLimit: Math.min(5_000, budgetMs),
+    timeLimit: Math.min(VCT_FALLBACK_PER_MOVE_MS, remainingMs()),
     maxNodes: VCT_FALLBACK_MAX_NODES,
     vcfOptions: {
       ...options.vcfOptions,
     },
     collectBranches: false,
-  };
+  });
   const searchFrom = (
     firstMove: Position,
     searchOptions: VCTSearchOptions,
@@ -129,7 +133,7 @@ function findVCTByFirstMoveIteration(
       break;
     }
     const threat = threats[i]!;
-    const result = searchFrom(threat, perMoveOptions);
+    const result = searchFrom(threat, perMoveOptionsFor());
     if (result && validateVCTSequence(board, color, result.sequence)) {
       const withTree = searchFrom(threat, treeOptionsFor());
       // 収集モードは ct=none の子探索も全受け展開になるため、手順が

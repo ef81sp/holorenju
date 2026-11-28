@@ -13,17 +13,24 @@
  * - 要らなくなった探索が走っていたら worker を止めて作り直す（残すと新しい局面の
  *   先読みや評価がその後ろで待たされる）
  *
+ * worker は最初の要求が来るまで作らない（指導オフの対局では作られない）。
+ *
  * Vue には依らない（`useCoachEvaluator` が包む）。
  */
 
-import type { CoachEvalResult, CoachPrecomputeResult } from "@/types/coach";
-import type { ReviewEvalRequest } from "@/types/review";
+import type {
+  CoachEvalResult,
+  CoachPrecomputeResult,
+  CoachWorkerRequest,
+} from "@/types/coach";
 
 /** この窓口が使う worker の最小の形（テストで偽物に差し替える）。 */
 export interface WorkerLike {
-  postMessage: (request: ReviewEvalRequest) => void;
+  postMessage: (request: CoachWorkerRequest) => void;
   terminate: () => void;
   onmessage: ((event: { data: unknown }) => void) | null;
+  /** worker が異常終了したとき（読み込みの失敗、捕まえられなかった例外） */
+  onerror: (() => void) | null;
 }
 
 export interface CoachEvalClient {
@@ -36,7 +43,10 @@ export interface CoachEvalClient {
    * 最終手（直前のプレイヤーの着手）を評価する。打ち切られたら null。
    */
   evaluateMove: (moveHistory: string) => Promise<CoachEvalResult | null>;
-  /** 走っている評価を打ち切る（締切の超過）。先読みの結果は残す。 */
+  /**
+   * 評価を打ち切る（締切の超過）。評価が待っている先読みも含め、走っている探索は
+   * worker ごと止める。終わっている先読みの結果は残す。
+   */
   abortEvaluation: () => void;
   /** 対局の区切り（中断・再戦・終局）。走っているものを止め、結果も捨てる。 */
   cancel: () => void;
@@ -60,10 +70,6 @@ interface PendingEval {
   sent: boolean;
 }
 
-function warmupRequest(): ReviewEvalRequest {
-  return { moveHistory: "", moveIndex: 0, playerFirst: true, warmup: true };
-}
-
 function splitMoves(history: string): string[] {
   return history.trim().split(/\s+/).filter(Boolean);
 }
@@ -76,32 +82,67 @@ export function createCoachEvalClient(
   let pre: Precompute | null = null;
   let pendingEval: PendingEval | null = null;
 
-  function startWorker(): void {
-    worker = createWorker();
-    worker.onmessage = (event): void => {
+  function startWorker(): WorkerLike {
+    const created = createWorker();
+    created.onmessage = (event): void => {
       handleMessage(event.data);
     };
-    worker.postMessage(warmupRequest());
+    created.onerror = (): void => {
+      // 作り直した後に、止めた古い worker のエラーが届いても無視する。
+      if (worker === created) {
+        handleWorkerError();
+      }
+    };
+    created.postMessage({ coachMode: "warmup" });
+    worker = created;
+    return created;
   }
 
-  function restartWorker(): void {
+  function stopWorker(): void {
     worker?.terminate();
-    startWorker();
+    worker = null;
   }
 
-  function post(request: ReviewEvalRequest): void {
-    worker?.postMessage(request);
+  function post(request: CoachWorkerRequest): void {
+    (worker ?? startWorker()).postMessage(request);
+  }
+
+  function isPrecomputeRunning(): boolean {
+    return pre !== null && pre.result === undefined;
   }
 
   /** worker が探索中か（先読みが走っている、または評価を送って応答待ち）。 */
   function isWorkerBusy(): boolean {
-    const precomputeRunning = pre !== null && pre.result === undefined;
-    return precomputeRunning || pendingEval?.sent === true;
+    return isPrecomputeRunning() || pendingEval?.sent === true;
   }
 
   function dropPendingEval(): void {
     pendingEval?.resolve(null);
     pendingEval = null;
+  }
+
+  /** 走っている先読みを捨てる（終わっている結果は残す）。 */
+  function dropRunningPrecompute(): void {
+    if (isPrecomputeRunning()) {
+      pre = null;
+    }
+  }
+
+  /**
+   * worker が探索中なら止める。次の要求で作り直される。
+   * 呼ぶ側は、止めた探索に対応する待ち（評価・先読み）を先に片付けておく。
+   */
+  function stopIfBusy(wasBusy: boolean): void {
+    if (wasBusy) {
+      stopWorker();
+    }
+  }
+
+  function handleWorkerError(): void {
+    // 応答はもう来ない。待っているものを「結果なし」で片付け、次の要求で作り直す。
+    dropPendingEval();
+    dropRunningPrecompute();
+    stopWorker();
   }
 
   function handleMessage(data: unknown): void {
@@ -140,19 +181,11 @@ export function createCoachEvalClient(
       return;
     }
     // 別の局面に変わった。古い探索（先読み・評価）が走っていれば止める。
-    const busy = isWorkerBusy();
+    const wasBusy = isWorkerBusy();
     dropPendingEval();
-    if (busy) {
-      restartWorker();
-    }
+    stopIfBusy(wasBusy);
     pre = { key, id: ++nextId, result: undefined, waiters: [] };
-    post({
-      moveHistory: key,
-      moveIndex: 0,
-      playerFirst: true,
-      coachMode: "precompute",
-      requestId: pre.id,
-    });
+    post({ coachMode: "precompute", requestId: pre.id, moveHistory: key });
   }
 
   function evaluateMove(moveHistory: string): Promise<CoachEvalResult | null> {
@@ -165,15 +198,11 @@ export function createCoachEvalClient(
     if (pendingEval) {
       const wasSent = pendingEval.sent;
       dropPendingEval();
-      if (wasSent) {
-        restartWorker();
-      }
+      stopIfBusy(wasSent);
     }
     // 着手前の局面の先読みでなければ使えない。走っていれば止める。
     if (pre && pre.key !== prefix) {
-      if (pre.result === undefined) {
-        restartWorker();
-      }
+      stopIfBusy(isPrecomputeRunning());
       pre = null;
     }
 
@@ -187,12 +216,11 @@ export function createCoachEvalClient(
         }
         entry.sent = true;
         post({
+          coachMode: "eval",
+          requestId: id,
           moveHistory: history,
           moveIndex,
-          playerFirst: true,
-          coachMode: "eval",
-          coachPrecomputed: pre?.result ?? undefined,
-          requestId: id,
+          precomputed: pre?.result ?? undefined,
         });
       };
       if (pre && pre.result === undefined) {
@@ -208,30 +236,25 @@ export function createCoachEvalClient(
     if (!pendingEval) {
       return;
     }
-    const wasSent = pendingEval.sent;
+    // 評価そのものか、評価が待っている先読みが走っている。どちらも止める。
+    const wasBusy = isWorkerBusy();
     dropPendingEval();
-    if (wasSent) {
-      restartWorker();
-    }
+    dropRunningPrecompute();
+    stopIfBusy(wasBusy);
   }
 
   function cancel(): void {
-    const busy = isWorkerBusy();
+    const wasBusy = isWorkerBusy();
     dropPendingEval();
     pre = null;
-    if (busy) {
-      restartWorker();
-    }
+    stopIfBusy(wasBusy);
   }
 
   function dispose(): void {
     dropPendingEval();
     pre = null;
-    worker?.terminate();
-    worker = null;
+    stopWorker();
   }
-
-  startWorker();
 
   return { precompute, evaluateMove, abortEvaluation, cancel, dispose };
 }

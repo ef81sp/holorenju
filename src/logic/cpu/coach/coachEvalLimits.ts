@@ -27,9 +27,9 @@ const NODE_CAP = 200_000;
 /**
  * 相手の詰みの検査（`checkForcedLoss`）の上限を作る。
  *
- * `checkForcedLoss` は四追い系で最悪 4 回探索する（相手の四追い → 自分の四追い
- * （フクミ手の確認）→ 相手のミセ四追い → 相手の初手の後に自分の四追いが残るか）。
- * 1 回あたりの上限を `perSearchMs` にすると、四追い系は `4 × perSearchMs` に収まる。
+ * `checkForcedLoss` は四追い系で最悪 `FORCED_LOSS_SEARCHES` 回探索する。1 回あたりの
+ * 上限を `perSearchMs` にすると、四追い系は `FORCED_LOSS_SEARCHES × perSearchMs` に
+ * 収まる。
  *
  * @param vctMs 相手の追い詰めの探索に使う時間。省略すると追い詰めは見ない
  */
@@ -69,8 +69,13 @@ export function forcedLossOptionsFor(
 }
 
 /**
- * 受けの候補 1 つの検査の上限。配分 `shareMs` の半分を四追い系（4 探索）、半分を
- * 追い詰めに使う。
+ * 受けの候補 1 つの検査の上限。配分 `shareMs` の半分を四追い系、半分を追い詰めに
+ * 使う。
+ *
+ * この検査だけは、打ち切りが危険な側に倒れる: 時間切れは「詰み無し」と返るので、
+ * 受けにならない手が検査を通ってしまう（自分の詰みの検出では、打ち切りは見逃しに
+ * 倒れるだけ）。候補を絞って 1 つあたりの時間を確保する。打ち切りを見分けて
+ * 「読み切れなかった受けは示さない」にするのは 08 §6.2。
  *
  * 受けの検査は相手の追い詰めまで見る。四追いだけ消えても追い詰めが残る受けを
  * 「ここに受ければ消せた」と提示しないため（2026-11-28 の新旧照合で、四追いしか
@@ -82,8 +87,14 @@ export function defenseCheckOptionsFor(
   return forcedLossOptionsFor(shareMs / 2 / FORCED_LOSS_SEARCHES, shareMs / 2);
 }
 
-/** `checkForcedLoss` 1 回の最悪の探索回数（上のコメント参照）。 */
-const FORCED_LOSS_SEARCHES = 4;
+/**
+ * `checkForcedLoss` 1 回の四追い系の最悪の探索回数。
+ *
+ * 相手の四追い → 自分の四追い（フクミ手の確認）→ 相手のミセ四追いの 3 回に加え、
+ * 両ミセ・ミセ四追い・三三（相手が白のとき）のそれぞれで「相手の初手の後に自分の
+ * 四追いが残るか」を 1 回ずつ探す（`retainsVCFAfterOpponentMove`）。
+ */
+const FORCED_LOSS_SEARCHES = 6;
 
 /**
  * 手順 1: 自分の詰み（四追い / ミセ四追い / 追い詰め）。
@@ -101,7 +112,7 @@ const OWN_WIN_VCT: VCTSearchOptions = {
   collectBranches: true,
 };
 export const COACH_OWN_WIN_LIMITS: ForcedWinSearchLimits = {
-  vcf: { maxDepth: 16, timeLimit: 1_500, maxNodes: NODE_CAP },
+  vcf: { maxDepth: 16, timeLimit: 1_000, maxNodes: NODE_CAP },
   miseVcf: {
     vcfOptions: { maxDepth: 12, timeLimit: 1_000, maxNodes: NODE_CAP },
     timeLimit: 1_500,
@@ -112,7 +123,7 @@ export const COACH_OWN_WIN_LIMITS: ForcedWinSearchLimits = {
 };
 
 /** 手順 2: 詰みの初手の検査（1 探索あたり）。 */
-export const COACH_FIRST_MOVE_CHECK_MS = 125;
+export const COACH_FIRST_MOVE_CHECK_MS = 80;
 
 /** 手順 3: 実手が詰みの手か。 */
 const PLAYED_VCT: VCTSearchOptions = {
@@ -129,11 +140,11 @@ export const COACH_PLAYED_WIN_LIMITS: PlayedForcedWinLimits = {
 };
 
 /** 手順 4: 実手の後の相手の詰み（1 探索あたり）。 */
-export const COACH_OPPONENT_WIN_MS = 250;
+export const COACH_OPPONENT_WIN_MS = 150;
 
 /** 手順 5: 受けの検査。候補の合計の予算と、検査する候補の数。 */
-export const COACH_DEFENSE_BUDGET_MS = 1_000;
-export const COACH_DEFENSE_MAX_CANDIDATES = 8;
+export const COACH_DEFENSE_BUDGET_MS = 1_500;
+export const COACH_DEFENSE_MAX_CANDIDATES = 6;
 
 /**
  * 受けの候補 `index`（0 始まり）に配る時間（ms）。

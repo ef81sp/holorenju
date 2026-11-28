@@ -20,14 +20,16 @@ import { ref, watch, type Ref } from "vue";
 import type { CharacterType } from "@/types/character";
 import type {
   CoachChoice,
-  CoachExplanation,
-  CoachExplanationMessage,
   CoachFlowStone,
   CoachIntervention,
 } from "@/types/coach";
 import type { BoardState, Position } from "@/types/game";
 
-import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
+import { isWithinBookRange } from "@/logic/cpu/bookGate";
+import {
+  decideIntervention,
+  decideMissedFive,
+} from "@/logic/cpu/coach/coachDecision";
 import {
   buildApprovalMessage,
   buildRedoGuideMessage,
@@ -48,12 +50,10 @@ import {
   type CoachFlowResult,
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
-import { termsIn } from "@/logic/cpu/coach/coachGlossary";
 import { shouldSkipCoaching } from "@/logic/cpu/coach/coachSkip";
-import { findMissedImmediateWin } from "@/logic/cpu/core/immediateWin";
+import { isSamePosition } from "@/logic/cpu/core/boardUtils";
 import { formatMove } from "@/logic/gameRecordParser";
 import { isOpeningMove } from "@/logic/reviewLogic";
-import { useBoardStore } from "@/stores/boardStore";
 import { useCpuGameStore } from "@/stores/cpuGameStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 
@@ -61,9 +61,7 @@ import type { CoachMessageOptions } from "./useCpuDialogue";
 import type { UseCpuPlayerReturn } from "./useCpuPlayer";
 
 import { useCoachEvaluator } from "./useCoachEvaluator";
-
-/** coach マーク用の dialogueIndex（禁手 -1・CPU 最終手 -2 と衝突させない） */
-const COACH_MARK_DIALOGUE_INDEX = -3;
+import { useCoachExplanationView } from "./useCoachExplanationView";
 
 /** デッドライン（CPU 応手準備完了からの猶予、ミリ秒） */
 // 評価 1 回の最悪の和（coachEvalLimits.worstCaseMs）より長く取る。CPU 思考と並列に
@@ -127,10 +125,6 @@ export interface UseCoachGameFlowReturn {
   cancel: () => void;
 }
 
-function isSamePosition(a: Position, b: Position): boolean {
-  return a.row === b.row && a.col === b.col;
-}
-
 export function useCoachGameFlow(
   deps: UseCoachGameFlowDeps,
 ): UseCoachGameFlowReturn {
@@ -147,7 +141,6 @@ export function useCoachGameFlow(
   const deadlineMs = deps.deadlineMs ?? DEFAULT_DEADLINE_MS;
 
   const cpuGameStore = useCpuGameStore();
-  const boardStore = useBoardStore();
   const preferencesStore = usePreferencesStore();
   const {
     precompute,
@@ -157,22 +150,7 @@ export function useCoachGameFlow(
   } = useCoachEvaluator();
 
   const isActive = ref(false);
-  /** 解説の続きが残っているか（吹き出しに送りインジケータを出す） */
-  const isAwaitingContinue = ref(false);
-  /** 解説の切り替えボタン（右パネル。1つだけなら出さない） */
-  const explanationViews = ref<{ id: string; label: string }[]>([]);
-  /** 選択中のビュー */
-  const activeViewId = ref("");
-  /** 選択中のビューの仮石（攻めの流れ。振り返りツールと同じ石+番号表示） */
-  const flowStones = ref<CoachFlowStone[]>([]);
-  /** 現在表示中の解説に登場する連珠用語のグロス（右パネル表示用。07） */
-  const glossaryEntries = ref<{ term: string; text: string }[]>([]);
-  /** 未表示の解説メッセージ（1つずつ見せる） */
-  let messageQueue: CoachExplanationMessage[] = [];
-  /** 最後のメッセージに添える選択肢 */
-  let pendingChoices: { id: string; text: string }[] | null = null;
-  /** 表示中の解説（ビュー切り替えのため保持） */
-  let currentExplanation: CoachExplanation | null = null;
+  const view = useCoachExplanationView(showCoachMessage);
 
   // 現在のライフサイクルの状態機械と付随情報。
   let state: CoachFlowState = initialCoachFlowState();
@@ -214,9 +192,7 @@ export function useCoachGameFlow(
         break;
       case "undo":
         clearDialogue();
-        boardStore.clearMarks();
-        flowStones.value = [];
-        glossaryEntries.value = [];
+        view.clearBoard();
         cpuGameStore.undoMoves(1);
         break;
       case "settle":
@@ -227,158 +203,49 @@ export function useCoachGameFlow(
     }
   }
 
-  /**
-   * 右側の用語パネルを更新する（07 用語パネル）。
-   *
-   * lead + 現在表示中のビューの全メッセージのテキストから用語を求め直す。
-   * パネルは受動表示なので「初出だけ」のような制限は無く、表示中の解説に
-   * 出てくる用語を毎回すべて出す。
-   */
-  function updateGlossaryEntries(
-    lead: CoachExplanationMessage | undefined,
-    viewMessages: CoachExplanationMessage[],
-  ): void {
-    const texts = [lead?.text, ...viewMessages.map((m) => m.text)].filter(
-      (t): t is string => t !== undefined,
-    );
-    glossaryEntries.value = termsIn(texts);
-  }
-
-  /**
-   * 介入セリフを吹き出しへ流す。マークは呼び出し側で管理する。
-   *
-   * 吹き出しは実質 2〜3 行しか入らないため、解説を1つに連結すると溢れて
-   * スクロールしないと読めない。1メッセージずつ見せ、最後のメッセージに
-   * 選択肢を添える（送りは `advanceMessage`）。
-   */
-  function showExplanationMessage(explanation: CoachExplanation): void {
-    pendingChoices = [
-      { id: "redo", text: "打ち直す" },
-      { id: "proceed", text: "このまま進む" },
-    ];
-    currentExplanation = explanation;
-    explanationViews.value = explanation.views.map((v) => ({
-      id: v.id,
-      label: v.label,
-    }));
-    activeViewId.value = explanation.views[0]?.id ?? "";
-    // 導入（共通）→ 選択中ビューの本文、の順に見せる。
-    messageQueue = [
-      explanation.lead,
-      ...(explanation.views[0]?.messages ?? []),
-    ];
-    updateGlossaryEntries(
-      explanation.lead,
-      explanation.views[0]?.messages ?? [],
-    );
-    applyViewMarks(explanation.views[0]);
-    showNextExplanationMessage();
-  }
-
-  /** ビューの盤面マークを差し替える。 */
-  function applyViewMarks(
-    view: CoachExplanation["views"][number] | undefined,
-  ): void {
-    boardStore.clearMarks();
-    flowStones.value = view?.stones ?? [];
-    if (!view) {
-      return;
-    }
-    boardStore.addMarks(
-      view.marks.map((mark) => ({
-        positions: mark.positions,
-        markType: mark.markType,
-        label: mark.label,
-      })),
-      COACH_MARK_DIALOGUE_INDEX,
-    );
-  }
-
-  /**
-   * 解説のビューを切り替える（右パネルのボタンから。07）。
-   *
-   * セリフと盤面マークを同時に差し替える。導入は再掲せず本文だけ出す。
-   */
-  function selectExplanationView(viewId: string): void {
-    if (!currentExplanation || activeViewId.value === viewId) {
-      return;
-    }
-    const view = currentExplanation.views.find((v) => v.id === viewId);
-    if (!view) {
-      return;
-    }
-    activeViewId.value = viewId;
-    applyViewMarks(view);
-    messageQueue = [...view.messages];
-    updateGlossaryEntries(currentExplanation.lead, view.messages);
-    showNextExplanationMessage();
-  }
-
-  /** キューの先頭を表示する。最後の1つには選択肢を添える。 */
-  function showNextExplanationMessage(): void {
-    const next = messageQueue.shift();
-    if (!next) {
-      return;
-    }
-    const isLast = messageQueue.length === 0;
-    showCoachMessage({
-      text: next.text,
-      emotion: next.emotion,
-      choices: isLast ? (pendingChoices ?? undefined) : undefined,
-    });
-    isAwaitingContinue.value = !isLast;
-  }
-
-  /** 続きのセリフへ送る（吹き出しのクリック / キー入力から呼ぶ）。 */
-  function advanceMessage(): void {
-    if (!isAwaitingContinue.value) {
-      return;
-    }
-    showNextExplanationMessage();
-  }
-
   function showIntervention(intervention: CoachIntervention): void {
     currentIntervention = intervention;
     const explanation = buildExplanation(intervention, cpuCharacter.value, {
       playerColor: playerColor(),
     });
-    showExplanationMessage(explanation);
+    view.showExplanation(explanation, [
+      { id: "redo", text: "打ち直す" },
+      { id: "proceed", text: "このまま進む" },
+    ]);
   }
 
   /** 打ち直し待ちの間、提示手のマークとガイドセリフを盤に残す。 */
   function showRedoGuide(bestMove: Position): void {
-    flowStones.value = [];
-    // 解説は終わったので用語パネルも消す（07）。
-    glossaryEntries.value = [];
-    boardStore.addMarks(
-      buildRedoGuideMarks(bestMove).map((mark) => ({
-        positions: mark.positions,
-        markType: mark.markType,
-        label: mark.label,
-      })),
-      COACH_MARK_DIALOGUE_INDEX,
+    view.showGuide(
+      buildRedoGuideMarks(bestMove),
+      buildRedoGuideMessage(
+        toCoachCharacter(cpuCharacter.value),
+        formatMove(bestMove),
+      ),
     );
-    const guide = buildRedoGuideMessage(
-      toCoachCharacter(cpuCharacter.value),
-      formatMove(bestMove),
-    );
-    showCoachMessage({ text: guide.text, emotion: guide.emotion });
   }
 
-  /** ライフサイクル終了の後始末。CPU 応手適用後・undo 後・打ち切り時に呼ぶ。 */
-  function finish(): void {
+  /** 進行中の状態を片付ける（finish と cancel の共通部分）。表示は呼び出し側が決める。 */
+  function endLifecycle(): void {
     clearDeadline();
-    boardStore.clearMarks();
-    flowStones.value = [];
-    glossaryEntries.value = [];
     isActive.value = false;
-    isAwaitingContinue.value = false;
-    messageQueue = [];
-    pendingChoices = null;
     currentIntervention = null;
-    currentExplanation = null;
-    explanationViews.value = [];
-    activeViewId.value = "";
+  }
+
+  /**
+   * ライフサイクル終了の後始末。CPU 応手適用後・undo 後に呼ぶ。
+   *
+   * 打ち直しで終わるときは解説を閉じず、打ち直しのガイドに切り替える（提示手の
+   * マークとセリフを残し、ビューの切替も使えるままにする。消えたままだと提示手を
+   * 覚えていないと打ち直せない）。
+   */
+  function finish(): void {
+    endLifecycle();
+    if (pendingRedo) {
+      showRedoGuide(pendingRedo.bestMove);
+    } else {
+      view.reset();
+    }
   }
 
   function recordEvent(choice: CoachChoice): void {
@@ -404,9 +271,8 @@ export function useCoachGameFlow(
       return;
     }
 
-    // 打ち直し待ちのガイドマークは着手した時点で役目を終える。
-    boardStore.clearMarks();
-    flowStones.value = [];
+    // 打ち直し待ちのガイド（マークとビューの切替）は着手した時点で役目を終える。
+    view.reset();
 
     const moveIndex = cpuGameStore.moveCount - 1;
     const playedMove = cpuGameStore.moveHistory[moveIndex] ?? null;
@@ -454,21 +320,14 @@ export function useCoachGameFlow(
     // 盤1枚の全走査で分かる判定なので、探索を待たずにここで済ませる（一番
     // わかりやすい「そこに打てば五だった」を、評価の所要時間に左右させない）。
     const missedFive = playedMove
-      ? findMissedImmediateWin(
+      ? decideMissedFive(
           boardWithoutMove(playedMove),
           playerColor(),
           playedMove,
         )
       : null;
-    if (missedFive && playedMove) {
-      dispatch(
-        generation,
-        onEvalResult(state, {
-          category: "missedFive",
-          bestMove: missedFive,
-          playedMove,
-        }),
-      );
+    if (missedFive) {
+      dispatch(generation, onEvalResult(state, missedFive));
       startCpuThinking(generation);
       return;
     }
@@ -565,10 +424,8 @@ export function useCoachGameFlow(
         moveIndex: currentMoveIndex,
         bestMove,
       };
+      // 後始末（finish）が打ち直しのガイドに切り替える。
       dispatch(generation, onRedo(state));
-      // undo/settle でマークとセリフが消えたあとに提示手のガイドを残す
-      // （消えたままだと提示手を覚えていないと打ち直せない）。
-      showRedoGuide(bestMove);
     } else if (choiceId === "proceed") {
       recordEvent("proceed");
       dispatch(generation, onProceed(state));
@@ -582,20 +439,13 @@ export function useCoachGameFlow(
   function cancel(): void {
     // 進行中の評価・CPU 応手コールバックを stale 化する。
     activeGeneration++;
-    clearDeadline();
     // 評価も先読みも止める（走っていなければ worker はそのまま）。
     cancelEval();
     if (isActive.value) {
-      boardStore.clearMarks();
-      flowStones.value = [];
-      glossaryEntries.value = [];
       clearDialogue();
     }
-    isActive.value = false;
-    isAwaitingContinue.value = false;
-    messageQueue = [];
-    pendingChoices = null;
-    currentIntervention = null;
+    endLifecycle();
+    view.reset();
     pendingRedo = null;
     state = initialCoachFlowState();
     state.phase = "settled";
@@ -610,7 +460,11 @@ export function useCoachGameFlow(
       cpuGameStore.coachEnabled &&
       !cpuGameStore.isGameOver &&
       cpuGameStore.isPlayerTurn &&
-      !isOpeningMove(cpuGameStore.moveCount)
+      !isOpeningMove(cpuGameStore.moveCount) &&
+      // ブック範囲の手番は、打った手がブックの手なら評価を省く（coachSkip）。
+      // 先読みしても使われないことが多いので走らせない。ブックを外れた手は
+      // 着手時に最初から評価する（序盤の探索は速い）。
+      !isWithinBookRange(playerColor(), cpuGameStore.moveCount)
         ? historyString()
         : null,
     (positionHistory) => {
@@ -623,13 +477,13 @@ export function useCoachGameFlow(
 
   return {
     isActive,
-    isAwaitingContinue,
-    advanceMessage,
-    explanationViews,
-    activeViewId,
-    selectExplanationView,
-    flowStones,
-    glossaryEntries,
+    isAwaitingContinue: view.isAwaitingContinue,
+    advanceMessage: view.advanceMessage,
+    explanationViews: view.explanationViews,
+    activeViewId: view.activeViewId,
+    selectExplanationView: view.selectExplanationView,
+    flowStones: view.flowStones,
+    glossaryEntries: view.glossaryEntries,
     runCoachedMove,
     selectCoachChoice,
     cancel,

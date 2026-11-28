@@ -2,7 +2,6 @@
  * 振り返り（棋譜評価）関連の型定義
  */
 
-import type { CoachPrecomputeResult } from "./coach";
 import type { CpuBattleRecord } from "./cpu";
 import type { Position } from "./game";
 
@@ -218,27 +217,6 @@ export interface ReviewEvalRequest {
   candidatePosition?: Position;
   /** PV事後検証を実行するか */
   preciseAnalysis?: boolean;
-  /**
-   * 指導対局の評価（詰み探索だけ。docs/coach-mode/08 §3）。
-   * - "precompute": `moveHistory` の局面（プレイヤーの着手前）で、自分の詰みの検出と
-   *   初手の検査を先に走らせる。`moveIndex` は使わない
-   * - "eval": `moves[moveIndex]` を実手として評価する。`coachPrecomputed` があれば
-   *   その続きから走る
-   */
-  coachMode?: "precompute" | "eval";
-  /** 先読みの結果（coachMode: "eval" に添える。無ければ worker が最初から走らせる） */
-  coachPrecomputed?: CoachPrecomputeResult;
-  /**
-   * warmup リクエスト（docs/coach-mode/01 §2.2）。WASM・thin wasm・ブックの
-   * preload のみ実行し、探索はしない。初回評価にロードコストを乗せないため。
-   */
-  warmup?: boolean;
-  /**
-   * 世代トークン（着手 ID）。応答にそのままエコーされる。coach の単発評価で
-   * stale な応答（打ち直し前の局面への評価結果）を捨てるために使う。
-   * review のバッチ解析では未設定（応答では undefined のまま）。
-   */
-  requestId?: number;
 }
 
 /**
@@ -247,18 +225,6 @@ export interface ReviewEvalRequest {
 interface ReviewWorkerResultBase {
   /** 手のインデックス */
   moveIndex: number;
-  /** リクエストの世代トークンのエコー（coach 単発評価用。review では undefined） */
-  requestId?: number;
-}
-
-/**
- * warmup 完了通知（docs/coach-mode/01 §2.2）。ReviewWorkerResult 判別共用体には
- * 含めない（review のバッチ解析ハンドラに影響させないため）。
- */
-export interface WarmupResult {
-  mode: "warmup";
-  /** リクエストの世代トークンのエコー */
-  requestId?: number;
 }
 
 /**

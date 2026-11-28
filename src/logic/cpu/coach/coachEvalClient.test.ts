@@ -7,8 +7,11 @@
 
 import { describe, expect, test } from "vitest";
 
-import type { CoachEvalResult, CoachPrecomputeResult } from "@/types/coach";
-import type { ReviewEvalRequest } from "@/types/review";
+import type {
+  CoachEvalResult,
+  CoachPrecomputeResult,
+  CoachWorkerRequest,
+} from "@/types/coach";
 
 import { createCoachEvalClient, type WorkerLike } from "./coachEvalClient";
 
@@ -20,22 +23,27 @@ const QUIET: CoachEvalResult = {
   safeDefense: null,
 };
 
+type EvalRequest = Extract<CoachWorkerRequest, { requestId: number }>;
+
 class FakeWorker implements WorkerLike {
   onmessage: ((event: { data: unknown }) => void) | null = null;
-  posted: ReviewEvalRequest[] = [];
+  onerror: (() => void) | null = null;
+  posted: CoachWorkerRequest[] = [];
   terminated = false;
-  postMessage(request: ReviewEvalRequest): void {
+  postMessage(request: CoachWorkerRequest): void {
     this.posted.push(request);
   }
   terminate(): void {
     this.terminated = true;
   }
-  /** 評価系の要求（warmup 以外）。 */
-  get requests(): ReviewEvalRequest[] {
-    return this.posted.filter((r) => !r.warmup);
+  /** 探索の要求（warmup 以外）。 */
+  get requests(): EvalRequest[] {
+    return this.posted.filter(
+      (r): r is EvalRequest => r.coachMode !== "warmup",
+    );
   }
-  /** 最後に送られた評価系の要求。 */
-  get lastRequest(): ReviewEvalRequest | undefined {
+  /** 最後に送られた探索の要求。 */
+  get lastRequest(): EvalRequest | undefined {
     const { requests } = this;
     return requests[requests.length - 1];
   }
@@ -79,11 +87,18 @@ function answerEval(
 }
 
 describe("createCoachEvalClient: 起動", () => {
-  test("worker を 1 つ作り warmup を送る", () => {
+  test("要求が来るまで worker を作らない（指導オフの対局では作られない）", () => {
     const { workers } = setup();
+    expect(workers).toHaveLength(0);
+  });
+
+  test("最初の要求で worker を作り、warmup を先に送る", () => {
+    const { client, workers } = setup();
+    client.precompute("H8 I9");
     expect(workers).toHaveLength(1);
-    expect(workers[0]!.posted).toEqual([
-      expect.objectContaining({ warmup: true }),
+    expect(workers[0]!.posted.map((r) => r.coachMode)).toEqual([
+      "warmup",
+      "precompute",
     ]);
   });
 });
@@ -145,7 +160,7 @@ describe("createCoachEvalClient: 評価", () => {
       moveHistory: "H8 I9 I8",
       moveIndex: 2,
       coachMode: "eval",
-      coachPrecomputed: precomputed,
+      precomputed,
     });
   });
 
@@ -161,7 +176,7 @@ describe("createCoachEvalClient: 評価", () => {
     answerPrecompute(current());
     expect(current().lastRequest).toMatchObject({
       coachMode: "eval",
-      coachPrecomputed: NO_WIN,
+      precomputed: NO_WIN,
     });
 
     answerEval(current());
@@ -171,9 +186,13 @@ describe("createCoachEvalClient: 評価", () => {
   test("先読みが無い局面の着手は、先読みなしで評価を送る", () => {
     const { client, current } = setup();
     client.evaluateMove("H8 I9 I8");
-    const request = current().lastRequest!;
-    expect(request.coachMode).toBe("eval");
-    expect(request.coachPrecomputed).toBeUndefined();
+    expect(current().lastRequest).toEqual({
+      coachMode: "eval",
+      requestId: expect.any(Number),
+      moveHistory: "H8 I9 I8",
+      moveIndex: 2,
+      precomputed: undefined,
+    });
   });
 
   test("別の局面の先読みが走っているときの着手は、worker を作り直してから評価を送る", () => {
@@ -190,7 +209,10 @@ describe("createCoachEvalClient: 評価", () => {
     client.precompute("H8 I9");
     answerPrecompute(current(), null);
     client.evaluateMove("H8 I9 I8");
-    expect(current().lastRequest!.coachPrecomputed).toBeUndefined();
+    expect(current().lastRequest).toMatchObject({
+      coachMode: "eval",
+      precomputed: undefined,
+    });
   });
 
   test("番号の合わない応答は捨てる", async () => {
@@ -210,27 +232,62 @@ describe("createCoachEvalClient: 評価", () => {
 });
 
 describe("createCoachEvalClient: 打ち切り", () => {
-  test("評価中に abortEvaluation すると null で解決し、worker を作り直す", async () => {
+  test("評価中に abortEvaluation すると null で解決し、worker を止める", async () => {
     const { client, workers } = setup();
     const promise = client.evaluateMove("H8 I9 I8");
     client.abortEvaluation();
     await expect(promise).resolves.toBeNull();
-    expect(workers).toHaveLength(2);
     expect(workers[0]!.terminated).toBe(true);
   });
 
-  test("何も走っていなければ abortEvaluation も cancel も worker を作り直さない", () => {
+  test("止めた後の要求は、新しい worker に送る", () => {
     const { client, workers } = setup();
+    client.evaluateMove("H8 I9 I8");
+    client.abortEvaluation();
+    client.precompute("H8 I9 I8 J8");
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.requests).toEqual([
+      expect.objectContaining({ coachMode: "precompute" }),
+    ]);
+  });
+
+  test("先読みの応答を待っている評価を打ち切ると、走っている先読みも止める", async () => {
+    const { client, workers } = setup();
+    client.precompute("H8 I9");
+    const promise = client.evaluateMove("H8 I9 I8");
+    client.abortEvaluation();
+    await expect(promise).resolves.toBeNull();
+    expect(workers[0]!.terminated).toBe(true);
+    // 止めた先読みの結果は持っていないので、同じ局面を頼むと要求し直す。
+    client.precompute("H8 I9");
+    expect(workers[1]!.requests).toHaveLength(1);
+  });
+
+  test("abortEvaluation は終わっている先読みの結果を残す", () => {
+    const { client, workers } = setup();
+    client.precompute("H8 I9");
+    answerPrecompute(workers[0]!);
+    client.evaluateMove("H8 I9 I8");
+    client.abortEvaluation();
+    // 打ち直しで同じ局面に戻っても、先読みは要求し直さない。
+    client.precompute("H8 I9");
+    expect(workers).toHaveLength(1);
+  });
+
+  test("何も走っていなければ abortEvaluation も cancel も worker を止めない", () => {
+    const { client, workers } = setup();
+    client.precompute("H8 I9");
+    answerPrecompute(workers[0]!);
     client.abortEvaluation();
     client.cancel();
-    expect(workers).toHaveLength(1);
+    expect(workers[0]!.terminated).toBe(false);
   });
 
   test("cancel は走っている先読みを止め、持っている結果も捨てる", () => {
     const { client, workers } = setup();
     client.precompute("H8 I9");
     client.cancel();
-    expect(workers).toHaveLength(2);
+    expect(workers[0]!.terminated).toBe(true);
     // 同じ局面をもう一度頼むと、結果を持っていないので要求し直す。
     client.precompute("H8 I9");
     expect(workers[1]!.requests).toHaveLength(1);
@@ -247,8 +304,19 @@ describe("createCoachEvalClient: 打ち切り", () => {
     ]);
   });
 
+  test("worker が異常終了したら、待っている評価を null で解決し、次の要求で作り直す", async () => {
+    const { client, workers } = setup();
+    const promise = client.evaluateMove("H8 I9 I8");
+    workers[0]!.onerror?.();
+    await expect(promise).resolves.toBeNull();
+    expect(workers[0]!.terminated).toBe(true);
+    client.precompute("H8 I9 I8 J8");
+    expect(workers).toHaveLength(2);
+  });
+
   test("dispose は worker を止める", () => {
     const { client, workers } = setup();
+    client.precompute("H8 I9");
     client.dispose();
     expect(workers[0]!.terminated).toBe(true);
   });

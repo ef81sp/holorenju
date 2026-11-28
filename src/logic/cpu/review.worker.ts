@@ -7,13 +7,12 @@
  * import ReviewWorker from './review.worker?worker'
  */
 
-import type { CoachEvalResponse, CoachPrecomputeResponse } from "@/types/coach";
+import type { CoachWorkerRequest } from "@/types/coach";
 import type {
   FullEvalResult,
   LightEvalResult,
   ReviewEvalRequest,
   VCTCheckResult,
-  WarmupResult,
 } from "@/types/review";
 
 import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
@@ -21,7 +20,7 @@ import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 import type { WasmModuleContext } from "./wasm/types";
 
 import { isWithinBookRange } from "./bookGate";
-import { executeCoachEval, precomputeCoachEval } from "./coach/coachEval";
+import { handleCoachRequest } from "./coach/coachWorkerHandler";
 import { countStones } from "./core/boardUtils";
 // 注釈専用API（isBookMove）のみを import する。着手API（getBookMove）は
 // import しない（opening-book-2026-07-16.md §3: 振り返りの着手選択には
@@ -50,7 +49,20 @@ async function getWasmModule(): Promise<WasmModuleContext> {
   return cachedWasm;
 }
 
-self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
+self.onmessage = async (
+  event: MessageEvent<ReviewEvalRequest | CoachWorkerRequest>,
+) => {
+  // 指導対局の要求（詰み探索だけの評価。docs/coach-mode/08 §3）は専用の処理へ渡す。
+  if ("coachMode" in event.data) {
+    self.postMessage(
+      await handleCoachRequest(
+        event.data,
+        async () => new WasmSearchEngine(await getWasmModule()),
+      ),
+    );
+    return;
+  }
+
   const {
     moveHistory,
     moveIndex,
@@ -60,75 +72,7 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     skipStoneThreshold,
     candidatePosition,
     preciseAnalysis,
-    coachMode,
-    coachPrecomputed,
-    warmup,
-    requestId,
   } = event.data;
-
-  // warmup（docs/coach-mode/01 §2.2）: WASM・thin wasm・ブックを preload するだけ。
-  // 探索はせず、初回評価にロードコストが乗らないようにする。
-  if (warmup) {
-    try {
-      await getWasmModule();
-      await preloadOpeningBook();
-    } catch (error) {
-      console.error("Review Worker warmup error:", error);
-    }
-    const response: WarmupResult = { mode: "warmup", requestId };
-    self.postMessage(response);
-    return;
-  }
-
-  // 指導対局の評価（詰み探索だけ。docs/coach-mode/08 §3）。中身は coach/coachEval。
-  if (coachMode) {
-    try {
-      const searchEngine = new WasmSearchEngine(await getWasmModule());
-      const moves = moveHistory.trim().split(/\s+/).filter(Boolean);
-      if (coachMode === "precompute") {
-        const { board, nextColor } = createBoardFromRecord(moves.join(" "));
-        const response: CoachPrecomputeResponse = {
-          mode: "coachPrecompute",
-          requestId,
-          result: precomputeCoachEval(
-            board,
-            nextColor as "black" | "white",
-            searchEngine,
-          ),
-        };
-        self.postMessage(response);
-        return;
-      }
-      const played = moves[moveIndex];
-      if (!played) {
-        throw new Error(`実手がありません: moveIndex=${moveIndex}`);
-      }
-      const { board, nextColor } = createBoardFromRecord(
-        moves.slice(0, moveIndex).join(" "),
-      );
-      const response: CoachEvalResponse = {
-        mode: "coachEval",
-        requestId,
-        result: executeCoachEval(
-          board,
-          nextColor as "black" | "white",
-          parseMove(played),
-          searchEngine,
-          coachPrecomputed,
-        ),
-      };
-      self.postMessage(response);
-    } catch (error) {
-      // 評価の失敗は「介入なし」で進める（指導が対局を壊さないこと最優先）。
-      console.error("Review Worker coach error:", error);
-      const response: CoachPrecomputeResponse | CoachEvalResponse =
-        coachMode === "precompute"
-          ? { mode: "coachPrecompute", requestId, result: null }
-          : { mode: "coachEval", requestId, result: null };
-      self.postMessage(response);
-    }
-    return;
-  }
 
   try {
     const wasm = await getWasmModule();
@@ -167,7 +111,6 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
       const response: VCTCheckResult = {
         mode: "vctCheck",
         moveIndex,
-        requestId,
         forcedLossType: loss?.type,
         forcedLossSequence: loss?.sequence,
         forcedLossTree: loss?.tree,
@@ -199,7 +142,6 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
       const response: LightEvalResult = {
         mode: "lightEval",
         moveIndex,
-        requestId,
         bestMove: forcedWin?.firstMove ??
           doubleMiseBestMove ?? { row: 7, col: 7 },
         forcedWinType,
@@ -233,7 +175,6 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     const { timings: _timings, ...response } = result;
     self.postMessage({
       ...response,
-      requestId,
       isBookMove: isBookMoveAnnotation,
     } as FullEvalResult);
   } catch (error) {
@@ -242,7 +183,6 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     const response: FullEvalResult = {
       mode: "fullEval",
       moveIndex,
-      requestId,
       bestMove: { row: 7, col: 7 },
       bestScore: 0,
       playedScore: 0,

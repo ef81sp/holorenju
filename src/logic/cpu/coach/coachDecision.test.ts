@@ -86,7 +86,10 @@ describe("decideIntervention", () => {
   test("相手の詰みを許し、検査を通った受けがあれば allowedLoss（提示手は受け）", () => {
     const sequence = [DEFENSE, { row: 6, col: 7 }, { row: 6, col: 8 }];
     const got = decideIntervention(
-      result({ opponentWin: { type: "vcf", sequence }, safeDefense: DEFENSE }),
+      result({
+        opponentWin: { type: "vcf", sequence, immediateFive: false },
+        safeDefense: DEFENSE,
+      }),
       PLAYED,
     );
     expect(got).toMatchObject({
@@ -95,13 +98,20 @@ describe("decideIntervention", () => {
       playedMove: PLAYED,
       opponentThreat: "vcf",
       opponentThreatSequence: sequence,
+      opponentImmediateFive: false,
     });
   });
 
   test("相手の詰みがあっても、検査を通った受けが無ければ介入しない", () => {
     expect(
       decideIntervention(
-        result({ opponentWin: { type: "vcf", sequence: [DEFENSE] } }),
+        result({
+          opponentWin: {
+            type: "vcf",
+            sequence: [DEFENSE],
+            immediateFive: true,
+          },
+        }),
         PLAYED,
       ),
     ).toBeNull();

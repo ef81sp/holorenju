@@ -27,12 +27,12 @@ import { checkWin } from "@/logic/renjuRules";
 
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
-import { countStones } from "../core/boardUtils";
+import { countStones, isSamePosition } from "../core/boardUtils";
+import { findImmediateWin } from "../core/immediateWin";
 import { buildDoubleMiseTree } from "../review/doubleMiseBranches";
 import { findPlayedForcedWin } from "../review/evaluatePlayedMove";
 import {
   checkCandidateForcedLoss,
-  checkForcedLoss,
   hasOwnFour,
 } from "../review/forcedLossCheck";
 import { detectForcedWin } from "../review/forcedWinDetection";
@@ -54,10 +54,6 @@ type Color = "black" | "white";
 
 function opponentOf(color: Color): Color {
   return color === "black" ? "white" : "black";
-}
-
-function isSamePosition(a: Position, b: Position): boolean {
-  return a.row === b.row && a.col === b.col;
 }
 
 /** `position` に `color` の石を置いた状態で `fn` を実行し、必ず元に戻す。 */
@@ -170,6 +166,7 @@ export function precomputeCoachEval(
  *
  * - 相手の攻めの点（偶数番目）を手順の順に、続けて自分の受けの点（奇数番目）
  * - 黒番では禁手になる点を除く
+ * - 実手の点を除く（相手の脅威の受け点として挙がることがある）
  * - 打つと自分の四ができる点を除く: `checkCandidateForcedLoss` は自分の四ができると
  *   「相手は四を止めるしかない」として検査を打ち切り、安全と返す。相手が四を止めた
  *   後に詰みが残っていても通ってしまうので、受けの候補としては使えない
@@ -180,6 +177,7 @@ export function defenseCandidates(
   board: BoardState,
   color: Color,
   sequence: Position[],
+  played?: Position,
 ): Position[] {
   // 相手の脅威（四・活三・ミセ・三三）の受け点。詰み手順は相手の勝ち方の 1 本に
   // すぎず、手順に出てこない受け（三の反対側の端など）がある。
@@ -199,6 +197,10 @@ export function defenseCandidates(
       break;
     }
     if (board[position.row]?.[position.col] !== null) {
+      continue;
+    }
+    // 実手そのものは受けではない（打った結果、相手に詰みが生じている）。
+    if (played && isSamePosition(position, played)) {
       continue;
     }
     if (candidates.some((c) => isSamePosition(c, position))) {
@@ -226,9 +228,10 @@ function findSafeDefense(
   board: BoardState,
   color: Color,
   sequence: Position[],
+  played: Position,
   engine: WasmSearchEngine,
 ): Position | null {
-  const candidates = defenseCandidates(board, color, sequence);
+  const candidates = defenseCandidates(board, color, sequence, played);
   const stoneCount = countStones(board);
   const opponentColor = opponentOf(color);
   for (const [index, candidate] of candidates.entries()) {
@@ -282,19 +285,18 @@ export function executeCoachEval(
 
   // ── 4. 実手の後の相手の詰み ──
   const opponentColor = opponentOf(color);
-  const loss = withStone(board, played, color, () => {
-    // 実手が五なら勝ち。自分の四が残っていれば相手は止めるしかない。
-    if (checkWin(board, played, color) || hasOwnFour(board, color)) {
-      return undefined;
-    }
-    return checkForcedLoss(
-      board,
-      opponentColor,
-      countStones(board),
-      engine,
-      forcedLossOptionsFor(COACH_OPPONENT_WIN_MS),
-    );
-  });
+  // 候補の検査と同じ関数を使う: 実手が五なら勝ち、相手に五が残っていれば負け
+  // （五は四に優先する）、自分の四が残っていれば相手は止めるしかない、を
+  // この順で見てから相手の詰みを探す。
+  const loss = checkCandidateForcedLoss(
+    board,
+    played,
+    color,
+    opponentColor,
+    countStones(board),
+    engine,
+    forcedLossOptionsFor(COACH_OPPONENT_WIN_MS),
+  );
   if (!loss) {
     return {
       ownWin: null,
@@ -303,12 +305,29 @@ export function executeCoachEval(
       safeDefense: null,
     };
   }
+  // 相手の詰みが「次の 1 手で五」か。種類は四追い（vcf）で返ってくるが、
+  // 初学者に四追いと言うと通じない（五の点が空いているだけ）ので区別する。
+  const [firstThreat] = loss.sequence;
+  const opponentFive = withStone(board, played, color, () =>
+    findImmediateWin(board, opponentColor),
+  );
   const opponentWin: CoachOpponentWin = {
     type: loss.type,
     sequence: loss.sequence,
+    immediateFive:
+      loss.sequence.length === 1 &&
+      opponentFive !== null &&
+      firstThreat !== undefined &&
+      isSamePosition(opponentFive, firstThreat),
   };
 
   // ── 5. 受けの検査 ──
-  const safeDefense = findSafeDefense(board, color, loss.sequence, engine);
+  const safeDefense = findSafeDefense(
+    board,
+    color,
+    loss.sequence,
+    played,
+    engine,
+  );
   return { ownWin: null, playedWins: false, opponentWin, safeDefense };
 }
