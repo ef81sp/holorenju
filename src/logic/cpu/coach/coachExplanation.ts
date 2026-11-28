@@ -219,8 +219,9 @@ export function buildExplanation(
   const threatPositions = threatSequence
     .filter((_, i) => i % 2 === 0)
     .slice(0, MAX_THREAT_MOVES);
-  // 仮石は攻め手 3 つぶん（= 交互列の先頭から最大 5 要素）まで見せる。
-  const threatStones = threatSequence.slice(0, MAX_THREAT_MOVES * 2 - 1);
+  // 仮石は手順を最後まで見せる（途中で切ると、どう決まるのかが分からない。
+  // セリフの座標だけ、吹き出しに収まる数に絞る）。
+  const threatStones = threatSequence;
   const threatLabel = threatLabelOf(intervention, threatSequence);
   const opponentFive = intervention.opponentImmediateFive ?? false;
   const opponentOpenFour = intervention.opponentOpenFour ?? false;

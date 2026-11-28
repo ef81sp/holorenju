@@ -215,7 +215,7 @@ describe("buildExplanation: 相手の攻め（要求時）", () => {
     expect(text.indexOf("G9→K9")).toBeLessThan(text.indexOf("受けておけば"));
   });
 
-  test("仮石は相手の攻め手 3 つぶんまで", () => {
+  test("仮石は手順を最後まで見せ、セリフの座標は攻め手 3 つまでに絞る", () => {
     const sequence = ["G9", "F9", "K9", "L9", "G10", "F10", "G11"].map((m) =>
       p(m),
     );
@@ -223,7 +223,10 @@ describe("buildExplanation: 相手の攻め（要求時）", () => {
       allowedLoss({ opponentThreatSequence: sequence }),
       "fubuki",
     );
-    expect(views[1]!.stones).toHaveLength(5);
+    expect(views[1]!.stones).toHaveLength(7);
+    const { text } = views[0]!.messages[0]!;
+    expect(text).toContain("G9→K9→G10と攻められて");
+    expect(text).not.toContain("G11");
   });
 
   test("相手の詰み手順が無ければビューを作らない", () => {
