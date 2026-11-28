@@ -127,8 +127,9 @@ describe("buildExplanation: 詰みの流れ（要求時）", () => {
       { position: p("F8"), color: "black", label: "2" },
       { position: p("K8"), color: "white", label: "3" },
     ]);
-    // 番号「1」と重なるので提示手のマークは付けない。
-    expect(flow?.marks).toEqual([{ positions: [p("C3")], markType: "cross" }]);
+    // 着手前の局面からの手順なので、実手の石は外して見せる（×も付けない）。
+    expect(flow?.marks).toEqual([]);
+    expect(flow?.hiddenStone).toEqual(p("C3"));
   });
 
   test("流れのビューは詰み木を持つ（相手の受けを選んで手順をたどるため）", () => {

@@ -100,6 +100,8 @@ export interface UseCpuGameFlowReturn {
   glossaryEntries: Ref<{ term: string; text: string }[]>;
   /** 「詰みの流れ」で相手の受けが複数ある局面 */
   flowBranchPoints: UseCoachGameFlowReturn["flowBranchPoints"];
+  /** 表示中の解説が盤から外して見せる石（「詰みの流れ」の間の実手） */
+  hiddenStone: UseCoachGameFlowReturn["hiddenStone"];
   /** 相手の受けを選び直す */
   selectFlowBranch: UseCoachGameFlowReturn["selectFlowBranch"];
   /** ゲームを開始（onMounted / リマッチ共通の中核処理） */
@@ -386,6 +388,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     flowStones: coachFlow.flowStones,
     glossaryEntries: coachFlow.glossaryEntries,
     flowBranchPoints: coachFlow.flowBranchPoints,
+    hiddenStone: coachFlow.hiddenStone,
     selectFlowBranch: coachFlow.selectFlowBranch,
     startGame,
     handlePlaceStone,

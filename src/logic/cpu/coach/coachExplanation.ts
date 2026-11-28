@@ -263,7 +263,9 @@ export function buildExplanation(
       id: "flow",
       label: FLOW_VIEW_LABEL,
       messages: [buildFlowViewMessage(charKey, hasFlowBranches)],
-      marks: [playedMark],
+      // 着手前の局面からの手順なので、実手の石は外して見せる（×も付けない）。
+      marks: [],
+      hiddenStone: intervention.playedMove,
       stones: buildAlternatingStones(winLine, playerColor),
       flowTree: intervention.forcedWinTree
         ? { tree: intervention.forcedWinTree, firstColor: playerColor }

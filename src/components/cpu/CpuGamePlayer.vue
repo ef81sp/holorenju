@@ -80,12 +80,20 @@ const displayMarks = computed<Mark[]>(() => {
 
 // 指導対局の「攻めの流れ」仮石（振り返りツールと同じ石+番号表示）。
 // 空点にのみ合成する（実石を上書きしない）。
+// 「詰みの流れ」の間は実手の石を外す（着手前の局面からの手順を見せる）。
 const displayBoardState = computed(() => {
   const stones = flowStones.value;
-  if (stones.length === 0) {
+  const hidden = hiddenStone.value;
+  if (stones.length === 0 && !hidden) {
     return boardStore.board;
   }
   const board = boardStore.board.map((row) => [...row]);
+  if (hidden) {
+    const row = board[hidden.row];
+    if (row) {
+      row[hidden.col] = null;
+    }
+  }
   for (const stone of stones) {
     if (!board[stone.position.row]?.[stone.position.col]) {
       const row = board[stone.position.row];
@@ -140,6 +148,7 @@ const {
   flowStones,
   glossaryEntries,
   flowBranchPoints,
+  hiddenStone,
   selectFlowBranch,
   startGame,
   handlePlaceStone,

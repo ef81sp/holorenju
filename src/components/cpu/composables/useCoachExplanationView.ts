@@ -16,6 +16,7 @@ import type {
   CoachFlowStone,
   CoachMark,
 } from "@/types/coach";
+import type { Position } from "@/types/game";
 
 import { buildAlternatingStones } from "@/logic/cpu/coach/coachExplanation";
 import {
@@ -48,6 +49,8 @@ export interface UseCoachExplanationViewReturn {
   glossaryEntries: Ref<{ term: string; text: string }[]>;
   /** 「詰みの流れ」で相手の受けが複数ある局面（右パネルで受けを選ぶ） */
   flowBranchPoints: Ref<CoachFlowBranchPoint[]>;
+  /** 表示中のビューが盤から外して見せる石（「詰みの流れ」の間の実手） */
+  hiddenStone: Ref<Position | null>;
   /** 相手の受けを選び直す（盤の手順を差し替える） */
   selectFlowBranch: (key: string, optionId: string) => void;
   /** 解説を出す。導入 → 既定ビューの本文の順に 1 つずつ見せ、最後に選択肢を添える */
@@ -81,6 +84,7 @@ export function useCoachExplanationView(
   const flowStones = ref<CoachFlowStone[]>([]);
   const glossaryEntries = ref<{ term: string; text: string }[]>([]);
   const flowBranchPoints = ref<CoachFlowBranchPoint[]>([]);
+  const hiddenStone = ref<Position | null>(null);
 
   /** 未表示の解説メッセージ（1つずつ見せる） */
   let messageQueue: CoachExplanationMessage[] = [];
@@ -102,6 +106,7 @@ export function useCoachExplanationView(
     boardStore.clearMarks();
     flowStones.value = [];
     flowBranchPoints.value = [];
+    hiddenStone.value = null;
     glossaryEntries.value = [];
   }
 
@@ -131,6 +136,8 @@ export function useCoachExplanationView(
   /** ビューの盤面マークと仮石を差し替える。 */
   function applyView(view: CoachExplanationView | undefined): void {
     boardStore.clearMarks();
+    // 打ち直し待ちの間は、実手の石は既に盤に無い。
+    hiddenStone.value = guideMarks ? null : (view?.hiddenStone ?? null);
     if (view?.flowTree) {
       const line = resolveFlowLine(view.flowTree.tree, flowSelection);
       flowStones.value = buildAlternatingStones(
@@ -247,6 +254,7 @@ export function useCoachExplanationView(
     flowStones,
     glossaryEntries,
     flowBranchPoints,
+    hiddenStone,
     selectFlowBranch,
     showExplanation,
     selectExplanationView,

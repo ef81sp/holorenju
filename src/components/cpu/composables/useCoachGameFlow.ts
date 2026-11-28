@@ -123,6 +123,8 @@ export interface UseCoachGameFlowReturn {
   glossaryEntries: Ref<{ term: string; text: string }[]>;
   /** 「詰みの流れ」で相手の受けが複数ある局面 */
   flowBranchPoints: Ref<CoachFlowBranchPoint[]>;
+  /** 表示中のビューが盤から外して見せる石（「詰みの流れ」の間の実手） */
+  hiddenStone: Ref<Position | null>;
   /** 相手の受けを選び直す */
   selectFlowBranch: (key: string, optionId: string) => void;
   /** プレイヤー着手後に評価と CPU 思考を並列開始する */
@@ -517,6 +519,7 @@ export function useCoachGameFlow(
     flowStones: view.flowStones,
     glossaryEntries: view.glossaryEntries,
     flowBranchPoints: view.flowBranchPoints,
+    hiddenStone: view.hiddenStone,
     selectFlowBranch: view.selectFlowBranch,
     runCoachedMove,
     selectCoachChoice,

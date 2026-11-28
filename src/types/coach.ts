@@ -125,6 +125,11 @@ export interface CoachExplanationView {
    * （`coachFlowBranches`）。`stones` は本線（選択なし）の手順。
    */
   flowTree?: { tree: ForcedWinNode; firstColor: "black" | "white" };
+  /**
+   * このビューの間、盤から外して見せる石（実手）。「詰みの流れ」は着手前の局面からの
+   * 手順なので、実手の石が残っていると手順の石と重なる。
+   */
+  hiddenStone?: Position;
 }
 
 /**
