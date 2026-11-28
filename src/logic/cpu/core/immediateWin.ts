@@ -14,9 +14,9 @@
  * 実装をここに複製しない）。
  */
 
-import type { BoardState, Position, StoneColor } from "@/types/game";
+import type { BoardState, Position } from "@/types/game";
 
-import { checkWin } from "@/logic/renjuRules";
+import { checkWin, type PlayerColor } from "@/logic/renjuRules";
 
 /**
  * `color` が今すぐ五を作れる空点を1つ返す（無ければ null）。
@@ -26,7 +26,7 @@ import { checkWin } from "@/logic/renjuRules";
  */
 export function findImmediateWin(
   board: BoardState,
-  color: StoneColor,
+  color: PlayerColor,
 ): Position | null {
   for (let row = 0; row < board.length; row++) {
     const line = board[row];
@@ -58,7 +58,7 @@ export function findImmediateWin(
  */
 export function findMissedImmediateWin(
   boardBeforeMove: BoardState,
-  color: StoneColor,
+  color: PlayerColor,
   playedMove: Position,
 ): Position | null {
   const winPoint = findImmediateWin(boardBeforeMove, color);

@@ -4,8 +4,10 @@ const evaluate = @import("evaluate.zig");
 const forbidden = @import("forbidden.zig");
 const ft = @import("forced_win_tree.zig");
 const jump_patterns = @import("jump_patterns.zig");
+const incremental_eval = @import("incremental_eval.zig");
 const patterns = @import("patterns.zig");
 const prospect = @import("prospect.zig");
+const quiescence = @import("quiescence.zig");
 const search = @import("search.zig");
 const position_eval = @import("position_eval.zig");
 const scores_mod = @import("scores.zig");
@@ -39,8 +41,8 @@ export fn analyzeDirection(row: u8, col: u8, dr: i8, dc: i8, color: u8) u32 {
 export fn evaluateDirectionScores(row: u8, col: u8, color: u8) i32 {
     return patterns.evaluateDirectionScores(row, col, color);
 }
-export fn wasmGetPatternScore(count: u8, end1: u8, end2: u8) i32 {
-    return patterns.wasmGetPatternScore(count, end1, end2);
+export fn wasmGetPatternScore(count: u8, end1: u8, end2: u8, color: u8) i32 {
+    return patterns.wasmGetPatternScore(count, end1, end2, color);
 }
 
 // --- eval 重み実行時注入（bench 専用。重みごとリビルド不要にする） ---
@@ -181,8 +183,8 @@ export fn getProspectCategoryName(cat: u32) [*:0]const u8 {
     return prospect.getProspectCategoryName(@enumFromInt(cat));
 }
 
-export fn wasmGetPatternType(count: u8, end1: u8, end2: u8) u8 {
-    return patterns.wasmGetPatternType(count, end1, end2);
+export fn wasmGetPatternType(count: u8, end1: u8, end2: u8, color: u8) u8 {
+    return patterns.wasmGetPatternType(count, end1, end2, color);
 }
 
 // === パリティテスト用 export（#21）===
@@ -245,12 +247,48 @@ export fn evaluateBoard(perspective: u8, options_flags: u32) i32 {
 // Search exports
 /// 探索結果バッファ（WASM メモリ上）
 /// [0]: row, [1]: col, [2..5]: score (i32 LE), [6]: completedDepth, [7]: candidateCount
-/// [8..67]: 候補手リスト（最大10手、各6バイト: row(1) + col(1) + score(4)）
+/// [8..67]: 候補手リスト（最大10手、各6バイト: row(1) + col(1) + score(4)。書くのは最大 `search.TOP_CANDIDATES` 件）
+/// [68]: exact_mask（bit i = 候補 i が真値。`exact_top_k == 0` なら 0。設計メモ review-multipv §2.4）
 var result_buffer: [128]u8 = .{0} ** 128;
+
+/// 候補領域（8 + 6 × TOP_CANDIDATES）が [68] の exact_mask と衝突しないことをコンパイル時に守る
+const RESULT_EXACT_MASK_OFFSET: usize = 68;
+comptime {
+    std.debug.assert(8 + @as(usize, search.TOP_CANDIDATES) * 6 <= RESULT_EXACT_MASK_OFFSET);
+    std.debug.assert(RESULT_EXACT_MASK_OFFSET < result_buffer.len);
+}
 
 /// 結果バッファのポインタを返す（JS側からメモリ読み取り用）
 export fn getResultBuffer() [*]u8 {
     return &result_buffer;
+}
+
+/// findBestMove の `eval_options_flags` から葉評価（盤面評価）オプションを組み立てる。
+/// `quiescenceTraceWasm` も同じデコードを共有する（SSoT）。
+///
+/// bits 9-16: 葉評価 single_four_penalty_multiplier
+///   0   = 未指定 → デフォルト 100（ペナルティなし）
+///   255 = センチネル → 0（完全ペナルティ）
+///   1-254 = そのまま使用
+/// bit 17: enable_leaf_mise
+/// bit 18: eval_basis (0=legacy, 1=prospect)
+fn boardEvalOptionsFromFlags(eval_options_flags: u32) evaluate.EvalOptions {
+    const leaf_multiplier_raw: u8 = @intCast((eval_options_flags >> 9) & 0xFF);
+    const leaf_multiplier: i32 = switch (leaf_multiplier_raw) {
+        0 => 100,
+        255 => 0,
+        else => @as(i32, leaf_multiplier_raw),
+    };
+    const enable_leaf_mise = ((eval_options_flags >> 17) & 1) != 0;
+    const eval_basis: evaluate.EvalBasis = if (((eval_options_flags >> 18) & 1) != 0) .prospect else .legacy;
+
+    return .{
+        .enable_leaf_mise = enable_leaf_mise,
+        .last_mover_is_perspective = .unset,
+        .single_four_penalty_multiplier = leaf_multiplier,
+        .connectivity_bonus = scores_mod.CONNECTIVITY_BONUS,
+        .eval_basis = eval_basis,
+    };
 }
 
 /// 最善手を探索し、結果を result_buffer に書き込む
@@ -262,15 +300,25 @@ export fn getResultBuffer() [*]u8 {
 ///   max_nodes: ノード数上限、0=無制限
 ///   absolute_time_limit_ms: 絶対時間制限（0=デフォルト10秒）
 ///   aspiration_mode: 0=固定[75], 1=[75,200,500]
-export fn findBestMove(color: u8, max_depth: u8, time_limit_ms: u32, max_nodes: u32, absolute_time_limit_ms: u32, aspiration_mode: u8, eval_options_flags: u32) void {
+///   exact_top_k: root の上位 K 手を真値にする（0=従来どおり。振り返り用。設計メモ review-multipv §2.4）
+///   forced_row / forced_col: 必ず真値で返す手（255=なし）。exact_top_k == 0 のときは無視
+///
+/// 末尾 3 引数は後付け。wasm の JS 呼び出しでは不足引数が 0 になるので既存呼び出しは
+/// `exact_top_k = 0` として従来どおり動く（forced_row = 0 も無視される）。
+export fn findBestMove(color: u8, max_depth: u8, time_limit_ms: u32, max_nodes: u32, absolute_time_limit_ms: u32, aspiration_mode: u8, eval_options_flags: u32, exact_top_k: u8, forced_row: u8, forced_col: u8) void {
     const cell_color: board.Cell = switch (color) {
         1 => .black,
         2 => .white,
         else => {
-            writeResult(15, 15, 0, 0, null, 0);
+            writeResult(15, 15, 0, 0, null, 0, 0);
             return;
         },
     };
+
+    const forced_move: ?threats_mod.Position = if (exact_top_k > 0 and forced_row < board.BOARD_SIZE and forced_col < board.BOARD_SIZE)
+        .{ .row = forced_row, .col = forced_col }
+    else
+        null;
 
     const cells = &board.board_cells;
     // bits 0-8: position_eval.EvalOptions（手の評価・ムーブオーダリング用）
@@ -279,52 +327,77 @@ export fn findBestMove(color: u8, max_depth: u8, time_limit_ms: u32, max_nodes: 
     else
         position_eval.decodeEvalOptions(eval_options_flags);
 
-    // bits 9-16: 葉評価 single_four_penalty_multiplier
-    //   0   = 未指定 → デフォルト 100（ペナルティなし）
-    //   255 = センチネル → 0（完全ペナルティ）
-    //   1-254 = そのまま使用
-    // bit 17: enable_leaf_mise
-    // bit 18: eval_basis (0=legacy, 1=prospect)
-    const leaf_multiplier_raw: u8 = @intCast((eval_options_flags >> 9) & 0xFF);
-    const leaf_multiplier: i32 = switch (leaf_multiplier_raw) {
-        0 => 100,
-        255 => 0,
-        else => @as(i32, leaf_multiplier_raw),
-    };
-    const enable_leaf_mise = ((eval_options_flags >> 17) & 1) != 0;
-    const eval_basis: evaluate.EvalBasis = if (((eval_options_flags >> 18) & 1) != 0) .prospect else .legacy;
+    const board_eval_options = boardEvalOptionsFromFlags(eval_options_flags);
 
-    const board_eval_options = evaluate.EvalOptions{
-        .enable_leaf_mise = enable_leaf_mise,
-        .last_mover_is_perspective = .unset,
-        .single_four_penalty_multiplier = leaf_multiplier,
-        .connectivity_bonus = @import("scores.zig").CONNECTIVITY_BONUS,
-        .eval_basis = eval_basis,
-    };
+    // 絶対時間制限の既定 10 秒は時間モードのみ。決定的モード（setDeterministicMode）では
+    // 0 = 安全弁なし（ベンチは 0 を渡す）。>0 を渡せば安全弁として有効（設計メモ §2.6）。
+    const absolute_time_limit: u32 = if (absolute_time_limit_ms == 0 and !budget_mod.deterministic_mode)
+        10000
+    else
+        absolute_time_limit_ms;
 
     const result = search.findBestMoveIterative(cells, cell_color, .{
         .max_depth = max_depth,
         .time_limit = time_limit_ms,
         .max_nodes = max_nodes,
-        .absolute_time_limit = if (absolute_time_limit_ms == 0) 10000 else absolute_time_limit_ms,
+        .absolute_time_limit = absolute_time_limit,
         .aspiration_mode = aspiration_mode,
+        .exact_top_k = exact_top_k,
+        .forced_move = forced_move,
         .eval_options = eval_options,
         .board_eval_options = board_eval_options,
     });
 
-    writeResult(result.position.row, result.position.col, result.score, result.completed_depth, &result.top_candidates, result.top_candidate_count);
+    writeResult(result.position.row, result.position.col, result.score, result.completed_depth, &result.top_candidates, result.top_candidate_count, result.exact_mask);
     writeStats(result.stats);
 }
 
-/// 探索統計バッファ（12フィールド × u32 = 48バイト）
-var stats_buffer: [48]u8 = .{0} ** 48;
+/// 探索統計バッファ（`STATS_FIELD_COUNT` フィールド × u32 LE。現行 23 × 4 = 92 バイト）
+///
+/// レイアウトは **append-only**（先頭 48 バイト＝12 フィールドは旧 wasm と同一）。
+/// リーダー（TS: bridge worker / gate0-bench readStats / searchEngine）は
+/// `getSearchFeatures()` bit1（FEATURE_EXTENDED_STATS）で拡張フィールドの存在を判定し、
+/// 旧 wasm では 48 バイトを越えて読まないこと（越えると隣接メモリを黙って読む）。
+///
+/// | offset | field                 |
+/// | ------ | --------------------- |
+/// | 0      | nodes                 |
+/// | 4      | tt_hits               |
+/// | 8      | tt_cutoffs            |
+/// | 12     | beta_cutoffs          |
+/// | 16     | null_move_trials      |
+/// | 20     | null_move_cutoffs     |
+/// | 24     | futility_prunes       |
+/// | 28     | threat_extensions     |
+/// | 32     | lmr_trials            |
+/// | 36     | lmr_researches        |
+/// | 40     | q_search_nodes        |
+/// | 44     | threat_probe_cutoffs  |
+/// | 48     | pre_search_nodes      | (bit1)
+/// | 52     | probe_nodes           | (bit1)
+/// | 56     | absolute_deadline_hit | (bit1)
+/// | 60     | probe_calls           | (getStatsBufferLength() >= 68)
+/// | 64     | probe_cap_hits        | (getStatsBufferLength() >= 68)
+/// | 68     | walkin_checks         | (getStatsBufferLength() >= 84)
+/// | 72     | walkin_switches       | (getStatsBufferLength() >= 84)
+/// | 76     | walkin_skipped        | (getStatsBufferLength() >= 84)
+/// | 80     | walkin_nodes          | (getStatsBufferLength() >= 84)
+/// | 84     | walkin_fired          | (getStatsBufferLength() >= 92)
+/// | 88     | walkin_vct_nodes      | (getStatsBufferLength() >= 92)
+pub const STATS_FIELD_COUNT: usize = 23;
+var stats_buffer: [STATS_FIELD_COUNT * 4]u8 = .{0} ** (STATS_FIELD_COUNT * 4);
 
 export fn getStatsBuffer() [*]u8 {
     return &stats_buffer;
 }
 
+/// stats バッファの長さ（バイト）。リーダーが features bit の代わりに使ってもよい。
+export fn getStatsBufferLength() u32 {
+    return STATS_FIELD_COUNT * 4;
+}
+
 fn writeStats(stats: minimax.SearchStats) void {
-    const fields = [_]u32{
+    const fields = [STATS_FIELD_COUNT]u32{
         stats.nodes,
         stats.tt_hits,
         stats.tt_cutoffs,
@@ -337,6 +410,17 @@ fn writeStats(stats: minimax.SearchStats) void {
         stats.lmr_researches,
         stats.q_search_nodes,
         stats.threat_probe_cutoffs,
+        stats.pre_search_nodes,
+        stats.probe_nodes,
+        stats.absolute_deadline_hit,
+        stats.probe_calls,
+        stats.probe_cap_hits,
+        stats.walkin_checks,
+        stats.walkin_switches,
+        stats.walkin_skipped,
+        stats.walkin_nodes,
+        stats.walkin_fired,
+        stats.walkin_vct_nodes,
     };
     for (fields, 0..) |val, i| {
         const bytes: [4]u8 = @bitCast(val);
@@ -354,16 +438,38 @@ export fn ttClear() void {
 }
 
 const minimax = @import("minimax.zig");
+const budget_mod = @import("budget.zig");
 
 /// threatProbe の実行時トグル（Gate 0 計測用。既定 true=有効、既存挙動不変）。
 export fn setThreatProbeEnabled(enabled: u8) void {
     minimax.threat_probe_enabled = enabled != 0;
 }
 
+/// 決定的探索モードのトグル（ベンチ `--fixed-nodes` 用。既定 false=時間モード、既存挙動不変）。
+///
+/// true にすると findBestMove は壁時計を一切見ず、時間で縛っていた子探索（事前探索の
+/// VCF/VCT、降格判定の VCF、脅威プローブの VCT）をノード予算に置き換え、それらの消費を
+/// stats.nodes に計上する。詳細: docs/plans/bench-fixed-nodes-2026-09-06.md、budget.zig。
+export fn setDeterministicMode(enabled: u8) void {
+    budget_mod.deterministic_mode = enabled != 0;
+}
+
+/// 現在の決定的モード設定（往復確認用）
+export fn getDeterministicMode() u8 {
+    return if (budget_mod.deterministic_mode) 1 else 0;
+}
+
+/// この wasm が持つ探索機能のビット集合（TS 側の対応判定用）
+///   bit0: setDeterministicMode 対応
+///   bit1: stats バッファ拡張（pre_search_nodes / probe_nodes / absolute_deadline_hit、60 バイト）
+export fn getSearchFeatures() u32 {
+    return budget_mod.searchFeatures();
+}
+
 /// aspiration window fail による再探索回数を返す（Gate 0 計測用）。
 /// search.findBestMoveIterative の開始時にリセットされるため、直前の
 /// findBestMove 呼び出し1回分の値になる。stats_buffer とは独立の export
-/// （レイアウト変更禁止のため既存バッファには含めない）。
+/// （旧 wasm リーダーとの互換のため既存バッファの先頭 48 バイトには含めない）。
 export fn getAspirationResearchCount() u32 {
     return search.aspiration_research_count;
 }
@@ -581,7 +687,26 @@ var serialize_defenses: [MAX_SER_DEFENSES]ft.TreeDefense = undefined;
 ///   [...]        defense_count × { row:u8, col:u8, child_node:u16 LE }                        (4B)
 ///   node[0] = root。child_node == 0xFFFF は終端（継続なし）。
 ///   node_count == 0 は木なし（TS 側は sequence から線形木を合成する）。
+/// 直近に書き出した詰み木の健全性（issue #122 レバー4）
+///
+/// どちらも「詰み判定は壊れないが表示の受け分岐が欠ける」種類の劣化。
+/// バッファ形式を変えずに読めるよう getter で露出する。
+var last_tree_overflow: bool = false;
+var last_tree_defense_truncated: bool = false;
+
+/// アリーナのノード/受け上限を超えて枝が terminal に倒れたか
+export fn getLastForcedWinTreeOverflow() u8 {
+    return if (last_tree_overflow) 1 else 0;
+}
+
+/// 1ノードの受けが `ft.MAX_DEFENSES_PER_NODE` を超えて切り捨てられたか
+export fn getLastForcedWinTreeDefenseTruncated() u8 {
+    return if (last_tree_defense_truncated) 1 else 0;
+}
+
 fn writeForcedWinTree(buffer: []u8, start: usize, arena: *const ft.Arena, root: u16) void {
+    last_tree_overflow = arena.overflow;
+    last_tree_defense_truncated = arena.defense_truncated;
     const r = ft.serializeCompact(arena, root, serialize_nodes[0..], serialize_defenses[0..]);
     std.mem.writeInt(u16, buffer[start..][0..2], r.node_count, .little);
     std.mem.writeInt(u16, buffer[start + 2 ..][0..2], r.defense_count, .little);
@@ -751,7 +876,7 @@ export fn isVCTFirstMoveWasm(row: u8, col: u8, color: u8, max_depth: u8, time_li
     return if (vct.isVCTFirstMove(cells, move, cell_color, max_depth, time_limit_ms, max_nodes)) 1 else 0;
 }
 
-fn writeResult(row: u8, col: u8, score: i32, completed_depth: u8, top_candidates: ?*const [5]minimax.MoveScoreEntry, top_candidate_count: u8) void {
+fn writeResult(row: u8, col: u8, score: i32, completed_depth: u8, top_candidates: ?*const [search.TOP_CANDIDATES]minimax.MoveScoreEntry, top_candidate_count: u8, exact_mask: u8) void {
     result_buffer[0] = row;
     result_buffer[1] = col;
     const score_bytes: [4]u8 = @bitCast(score);
@@ -761,10 +886,11 @@ fn writeResult(row: u8, col: u8, score: i32, completed_depth: u8, top_candidates
     result_buffer[5] = score_bytes[3];
     result_buffer[6] = completed_depth;
     result_buffer[7] = top_candidate_count;
+    result_buffer[RESULT_EXACT_MASK_OFFSET] = exact_mask;
 
     // 候補手リスト: offset 8 から、各6バイト（row + col + score_i32_le）
     if (top_candidates) |candidates| {
-        for (0..top_candidate_count) |i| {
+        for (0..@min(top_candidate_count, search.TOP_CANDIDATES)) |i| {
             const base = 8 + i * 6;
             result_buffer[base] = candidates[i].move.row;
             result_buffer[base + 1] = candidates[i].move.col;
@@ -774,5 +900,88 @@ fn writeResult(row: u8, col: u8, score: i32, completed_depth: u8, top_candidates
             result_buffer[base + 4] = c_score_bytes[2];
             result_buffer[base + 5] = c_score_bytes[3];
         }
+    }
+}
+
+// --- Quiescence 診断トレース（quiescence.zig の q_trace） ---
+
+/// トレース結果バッファ（固定レイアウト・リトルエンディアン）
+///
+/// | offset | field                                          |
+/// | ------ | ---------------------------------------------- |
+/// | 0      | value (i32)                                    |
+/// | 4      | standpat_root (i32)                            |
+/// | 8      | pv_len (u32)                                   |
+/// | 12     | cut (u32; quiescence.QCut の @intFromEnum)     |
+/// | 16     | pv: MAX_Q_PV_LEN × (row u32, col u32)          |
+/// | 96     | standpats: (MAX_Q_PV_LEN+1) × i32              |
+/// 合計 140 バイト（MAX_Q_PV_LEN = 10）。pv_len を越える pv / standpats は 0 埋め。
+const Q_TRACE_PV_OFFSET: usize = 16;
+const Q_TRACE_STANDPATS_OFFSET: usize = Q_TRACE_PV_OFFSET + @as(usize, quiescence.MAX_Q_PV_LEN) * 8;
+const Q_TRACE_BUFFER_LEN: usize = Q_TRACE_STANDPATS_OFFSET + (@as(usize, quiescence.MAX_Q_PV_LEN) + 1) * 4;
+var q_trace_buffer: [Q_TRACE_BUFFER_LEN]u8 = .{0} ** Q_TRACE_BUFFER_LEN;
+
+export fn getQTraceBuffer() [*]u8 {
+    return &q_trace_buffer;
+}
+
+/// 現在の盤面（board_cells）で `color` 手番の静止探索を 1 回トレース付きで走らせ、
+/// 結果を `getQTraceBuffer()` に書く。挙動観測用（TT は使わない・探索 stats には触らない）。
+///
+/// - `last_row = 255` で last_move なし（相手の直前手が四なら受けを強制するため必要）
+/// - `eval_options_flags` は findBestMove と同じデコード（葉評価部分のみ使用）
+/// - `q_depth` は MAX_QUIESCENCE_DEPTH に丸める
+/// - color が不正なら全 0 を書く
+export fn quiescenceTraceWasm(color: u8, last_row: u8, last_col: u8, eval_options_flags: u32, q_depth: u8) void {
+    @memset(&q_trace_buffer, 0);
+    const cell_color: board.Cell = switch (color) {
+        1 => .black,
+        2 => .white,
+        else => return,
+    };
+    const last_move: ?threats_mod.Position = if (last_row < board.BOARD_SIZE and last_col < board.BOARD_SIZE)
+        .{ .row = last_row, .col = last_col }
+    else
+        null;
+
+    const cells = &board.board_cells;
+    const board_eval_options = boardEvalOptionsFromFlags(eval_options_flags);
+    incremental_eval.initFromBoard(cells, .{
+        .connectivity_bonus = board_eval_options.connectivity_bonus,
+        .single_four_penalty_multiplier = board_eval_options.single_four_penalty_multiplier,
+        .eval_basis = board_eval_options.eval_basis,
+    });
+
+    var stats = quiescence.QSearchStats{};
+    var timeout_flag = false;
+    var node_counter: u32 = 0;
+    _ = quiescence.quiescenceSearchTraced(
+        cells,
+        zobrist.computeBoardHash(cells),
+        true,
+        cell_color,
+        -scores_mod.INFINITY,
+        scores_mod.INFINITY,
+        last_move,
+        board_eval_options,
+        q_depth,
+        &stats,
+        .{ .node_counter = &node_counter, .no_time_limit = true, .timeout_flag = &timeout_flag },
+        &tt_mod.global_tt,
+    );
+
+    const t = quiescence.q_trace;
+    std.mem.writeInt(i32, q_trace_buffer[0..4], t.value, .little);
+    std.mem.writeInt(i32, q_trace_buffer[4..8], t.standpat_root, .little);
+    std.mem.writeInt(u32, q_trace_buffer[8..12], t.pv_len, .little);
+    std.mem.writeInt(u32, q_trace_buffer[12..16], @intFromEnum(t.cut), .little);
+    for (0..t.pv_len) |i| {
+        const base = Q_TRACE_PV_OFFSET + i * 8;
+        std.mem.writeInt(u32, q_trace_buffer[base..][0..4], t.pv[i].row, .little);
+        std.mem.writeInt(u32, q_trace_buffer[base + 4 ..][0..4], t.pv[i].col, .little);
+    }
+    for (0..@as(usize, t.pv_len) + 1) |i| {
+        const base = Q_TRACE_STANDPATS_OFFSET + i * 4;
+        std.mem.writeInt(i32, q_trace_buffer[base..][0..4], t.standpats[i], .little);
     }
 }

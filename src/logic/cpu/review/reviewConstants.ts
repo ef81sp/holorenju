@@ -90,8 +90,15 @@ export const COACH_PROFILE = {
 /** 振り返り用VCT探索パラメータ（forcedWin表示用、分岐収集あり） */
 export const REVIEW_VCT_OPTIONS_WITH_BRANCHES: VCTSearchOptions = {
   maxDepth: 6,
-  timeLimit: Infinity,
-  maxNodes: 500_000,
+  // 歯止めは **timeLimit（10s）** で、maxNodes は暴走時の安全弁という役割分担。#104
+  // 10s を超える場合は VCT を表示しない（forcedWin sequence は minimax PV にフォールバック）。
+  timeLimit: 10_000,
+  // #119 で VCT 経路のノード計上が機能するようになり、旧 500_000 は 10s より
+  // はるかに手前（実測 約2.5s）で効く実効上限に変わってしまった。
+  // その結果これまで 10s 以内に出ていた追い詰めまで消える回帰が出たため、
+  // 時間上限が先に効く水準まで引き上げる（実測ベース: 14 石局面の
+  // collect 探索は約 70s / 数百万ノード規模なので、10s ぶんの余裕を見て 5M）。
+  maxNodes: 5_000_000,
   vcfOptions: {
     maxDepth: 16,
   },
@@ -115,6 +122,11 @@ export interface ForcedWinSearchLimits {
   vcf: VCFSearchOptions;
   miseVcf: MiseVCFSearchOptions;
   vct: VCTSearchOptions;
+  /**
+   * VCT 本体 + 初手総当たりのフォールバックを合わせた時間上限（ms）。
+   * 省略時は無制限（フォールバックは 1 手あたりの上限だけで全初手を試す）。
+   */
+  vctTotalBudgetMs?: number;
 }
 
 export const COACH_VCF_OPTIONS: VCFSearchOptions = {
@@ -172,4 +184,5 @@ export const COACH_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
   vcf: COACH_VCF_OPTIONS,
   miseVcf: COACH_MISE_VCF_OPTIONS,
   vct: COACH_VCT_OPTIONS,
+  vctTotalBudgetMs: COACH_VCT_OPTIONS.timeLimit,
 };

@@ -37,8 +37,17 @@ describe("COACH_FORCED_WIN_LIMITS", () => {
     expect(COACH_FORCED_WIN_LIMITS.vct.collectBranches).toBe(true);
   });
 
-  test("振り返り側の既定は変えない（検出漏れの少なさを優先する）", () => {
-    expect(REVIEW_FORCED_WIN_LIMITS.vct.timeLimit).toBe(Infinity);
+  test("VCT 本体とフォールバックの合計にも有限の上限を持つ", () => {
+    expect(COACH_FORCED_WIN_LIMITS.vctTotalBudgetMs).toBe(
+      COACH_FORCED_WIN_LIMITS.vct.timeLimit,
+    );
+  });
+
+  test("振り返り側はフォールバックの合計を縛らない（検出漏れの少なさを優先する）", () => {
+    expect(REVIEW_FORCED_WIN_LIMITS.vctTotalBudgetMs).toBeUndefined();
+    expect(REVIEW_FORCED_WIN_LIMITS.vct.timeLimit).toBeGreaterThan(
+      COACH_FORCED_WIN_LIMITS.vct.timeLimit ?? Infinity,
+    );
   });
 
   test("minimax 側の時間上限は較正値のまま（しきい値の前提を崩さない）", () => {

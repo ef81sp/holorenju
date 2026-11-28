@@ -4,6 +4,8 @@
 /// TS版 minimaxCore.ts に対応
 const bitboard = @import("bitboard.zig");
 const board_mod = @import("board.zig");
+const deadline = @import("deadline.zig");
+const budget_mod = @import("budget.zig");
 const evaluate = @import("evaluate.zig");
 const forbidden = @import("forbidden.zig");
 const incremental_eval = @import("incremental_eval.zig");
@@ -109,6 +111,39 @@ pub const SearchStats = struct {
     lmr_researches: u32 = 0,
     q_search_nodes: u32 = 0,
     threat_probe_cutoffs: u32 = 0,
+    // --- 以下は stats バッファ拡張（getSearchFeatures bit1。append-only） ---
+    /// 事前探索（VCF / 相手 VCF / ミセ VCF / VCT）の消費ノード。両モードで記録。
+    /// `nodes` への加算は決定的モードのみ。
+    pre_search_nodes: u32 = 0,
+    /// 脅威プローブ（VCF + VCT）の消費ノード。両モードで記録。
+    /// `nodes` への加算は決定的モードのみ。
+    probe_nodes: u32 = 0,
+    /// 絶対デッドライン（安全弁）が発火したか（0/1）。
+    absolute_deadline_hit: u32 = 0,
+    /// 脅威プローブ（`threatProbe`）の呼び出し回数。両モードで記録。
+    probe_calls: u32 = 0,
+    /// 脅威プローブの VCT 探索が上限（時間 or ノード）に当たって打ち切られた回数。
+    /// 判定は VCT 子 limiter の `tripped`（探索中に `exceeded()` が true を返した）。
+    /// VCF 部分は数えない。較正用（設計メモ bench-fixed-nodes §2.3）。
+    probe_cap_hits: u32 = 0,
+    // --- 根の最善手の「自ら追い詰めに入る手」検証（search.zig `avoidWalkInIfNeeded`。
+    //     設計メモ opp-vct-walkin-2026-09-12 §5.4。append-only、+68〜+80 と +84〜+88） ---
+    /// 検証した候補数（最善手 + 代替候補。最大 `search.WALKIN_MAX_CHECKS`）
+    walkin_checks: u32 = 0,
+    /// 最善手を安全な代替候補に切り替えた回数（0/1）
+    walkin_switches: u32 = 0,
+    /// 最善手の検証が判定不能だった回数（0/1）。予約予算が無い／尽きていて走れなかったか、
+    /// 走ったが上限に当たって「なし」で終わった（= tripped。較正用の到達率）。
+    /// 発火後に再探索の時間が足りなかった件は数えない（`walkin_fired == 1 and walkin_switches == 0`
+    /// で分かる）
+    walkin_skipped: u32 = 0,
+    /// 除外再探索（最善手を除外した根の再探索）の消費ノード。主探索と同じ経路なので
+    /// 両モードで `nodes` に含まれる
+    walkin_nodes: u32 = 0,
+    /// 最善手が「自ら追い詰めに入る手」と判定された回数（0/1。= 除外再探索が始まった）
+    walkin_fired: u32 = 0,
+    /// 検証（相手の VCT 探索）の消費ノード。両モードで記録。`nodes` への加算は決定的モードのみ
+    walkin_vct_nodes: u32 = 0,
 };
 
 /// 探索コンテキスト
@@ -133,6 +168,14 @@ pub const SearchContext = struct {
 
     /// 時間制限なしモード
     no_time_limit: bool = false,
+
+    /// 予算ポリシー（決定的モード / 時間モード）。`findBestMoveIterative` が一度だけ導出して渡す。
+    budget: budget_mod.BudgetPolicy = budget_mod.BudgetPolicy.TIME_MODE,
+
+    /// 根の除外集合（セル index のビット集合）。`findBestMoveWithTT` の根の手ループだけが見る
+    /// （深さ > 0 のノードには影響しない）。`search.avoidWalkInIfNeeded` が「最善手を除いた
+    /// 再探索」に使う（設計メモ opp-vct-walkin §5.3 v3）。通常は空。
+    root_excluded: std.bit_set.IntegerBitSet(board_mod.CELL_COUNT) = std.bit_set.IntegerBitSet(board_mod.CELL_COUNT).initEmpty(),
 
     /// 探索打ち切り（時間切れ/ノード上限/絶対時間制限）が発生しているか
     pub inline fn isAborted(self: *const SearchContext) bool {
@@ -219,16 +262,38 @@ fn hasFourInDirection(cells: []const Cell, row: u8, col: u8, dr: i8, dc: i8, col
 // =============================================================================
 
 /// analyzeFourAndThree: 四と活三の有無を分析（石配置済み前提）
+///
+/// 五の判定は `forbidden.isFiveLength`（SSoT・#125）。黒はちょうど 5 連、白は 5 連以上。
+/// 黒の長連（`forbidden.isOverlineLength`）は禁手なので五でも四でもなく、
+/// **その着手自体が打てない**ため全フィールド false を返す（#132）。
+///
+/// 五と長連が同時に成立する黒の着手は**五が優先**（連珠ルール）。方向順に依存して
+/// 結果が変わらないよう、長連を見つけても即 return せず全方向をスキャンしてから
+/// 判定する。これは主探索の遅延禁手判定（`checkFive` を先に見て、五なら禁手判定を
+/// スキップする）と同じ優先順位。
+///
+/// ⚠️ 現状の消費者（`isThreatExtensionCandidate` / LMR 調整 / `demotePlainFourIfNeeded`）は
+/// いずれも `has_four` と `has_open_three` しか見ないため、黒長連での all-false 化は
+/// **挙動としては no-op**（禁手手は主探索では遅延禁手判定で先に捨てられ、ここには届かない）。
+/// あくまで構造体の契約（「has_five は五である」）を正しくするための変更。
 pub fn analyzeFourAndThree(cells: []const Cell, row: u8, col: u8, color: Cell) struct { has_five: bool, has_four: bool, has_open_three: bool } {
     const jp = @import("jump_patterns.zig");
     var has_four = false;
     var has_open_three = false;
+    var has_overline = false;
 
     for (DIRECTIONS, 0..) |dir, i| {
         const result = board_mod.analyzeDirectionOnCells(cells, row, col, dir.dr, dir.dc, color);
 
-        if (result.count >= 5) {
+        // 五は長連より優先。1 方向でも五があればその時点で確定。
+        if (forbidden.isFiveLength(result.count, color)) {
             return .{ .has_five = true, .has_four = false, .has_open_three = false };
+        }
+
+        // 黒の長連＝禁手。他方向に五がないか見終わるまで判定は保留する。
+        if (forbidden.isOverlineLength(result.count, color)) {
+            has_overline = true;
+            continue;
         }
 
         // 四チェック
@@ -246,6 +311,11 @@ pub fn analyzeFourAndThree(cells: []const Cell, row: u8, col: u8, color: Cell) s
         if (result.count == 3 and result.end1 == .empty and result.end2 == .empty) {
             has_open_three = true;
         }
+    }
+
+    // 五が無く長連がある＝禁手。着手不可なので脅威として扱わない。
+    if (has_overline) {
+        return .{ .has_five = false, .has_four = false, .has_open_three = false };
     }
 
     return .{ .has_five = false, .has_four = has_four, .has_open_three = has_open_three };
@@ -267,24 +337,97 @@ fn isThreatExtensionCandidate(cells: []const Cell, row: u8, col: u8, color: Cell
 /// 既定 true なので既存の探索挙動・commit-bench 互換は不変。
 pub var threat_probe_enabled: bool = true;
 
+/// 脅威プローブの壁時計予算（ms）。時間モードのみ有効。
+///
+/// VCT は 50 → 25 ms（2026-09-09、docs/plans/strength-screen-2026-09-08.md §6.3〜6.4）:
+/// プローブは主探索ノードの 8 割を食うため上限を半分にすると主探索が深くなり
+/// （平均深さ 6.13 → 6.51）、時間モード v1 1,200 局で +27.6 [+12.4, +42.8]。
+/// 上限到達率は 18.4% → 24.2%（ベンチ機 jobs=5 での値。壁時計なので遅い端末では到達率が上がる）。
+/// VCF の 20 ms は据え置き。振り返り解析（timeLimit 5,000/15,000）も時間モード扱いなので同じ 25 ms が効く。
+const PROBE_VCF_TIME_LIMIT: u32 = 20;
+const PROBE_VCT_TIME_LIMIT: u32 = 25;
+
+/// 脅威プローブ VCT のノード予算（決定的モード・時間モード共通。解析の `no_time_limit` は無制限）
+///
+/// 2026-11-19: 時間モードにも同じノード予算を掛ける（従来は `PROBE_VCT_TIME_LIMIT` のみ）。
+/// プローブは探索時間の大半を占めるので、上限が時間だけだと、コードを速くしても上限に当たる
+/// プローブは同じ 25 ms を使い切って仕事量が増えるだけで、思考時間が縮まない。仕事量で切れば
+/// 端末の速さによらず同じ読みになり、速い端末ほど早く返る。値は時間 25 ms と到達率で対応づけた
+/// 較正済みの 3k をそのまま使う（下記）。時間上限は遅い端末向けの安全弁として残す。
+/// hard 400 局面の実測（持ち時間 10 秒）: 平均思考時間 2,994 → 893 ms、8 秒以上の手 87 → 2、
+/// 深さ 7 完了 179 → 238。
+///
+/// 設計メモ docs/plans/bench-fixed-nodes-2026-09-06.md §2.1/§2.3。時間定数の隣に置く。
+/// §7.13 で較正済み（2026-09-07）: 時間モードのプローブ上限到達率 18.8%（平均 2,009 ノード）
+/// に一致する値（§7.8〜7.9。2k は到達率過大、20k は「高価なプローブを切って安いものを
+/// 多数回す」配分が崩れ −60 Elo）。VCF は両モードとも既存の 100/200 ノード。
+///
+/// 2026-09-09: 時間上限 25 ms（到達率 24.2%）に合わせて 6k → 3k（固定 3k の到達率 25.4%、
+/// strength-screen-2026-09-08.md §6.3）。固定 764 局で 6k に対し +35.6 [+15.3, +56.2]。
+pub const PROBE_VCT_NODES: u32 = 3000;
+
 /// 深度適応型バジェット（TS版 threatProbe.ts の getThreatBudget に対応）
 const ThreatBudget = struct {
     vcf_depth: u8,
     vcf_nodes: u32,
     vct_depth: u8,
     vct_nodes: u32,
+    /// 壁時計予算（ms）。0 = 時間で縛らない
+    vcf_time: u32,
+    vct_time: u32,
 };
 
-fn getThreatBudget(minimax_depth: u8) ThreatBudget {
+/// **issue #119 注意: `vct_nodes = 0` は「旧挙動の維持」ではなく意図的な緩和**
+///
+/// #119 以前、VCT 経路は攻め手をノードとして計上していなかったが、`limiter` を
+/// 共有する VCF 経路（`opponentBlocksThreePursuitAtRoot` のフル深度 `hasVCF` や
+/// `hasVCT` 冒頭の `hasVCF` など）ではノードが進んでいたため、旧 `vct_nodes = 500`
+/// は**部分的に効く上限**で、実際しばしば食い潰されていた。
+///
+/// #119 で攻め手も計上するようになると 500 は全域で効く上限になり、
+/// 41,442 ノード級の真正 VCT でも届かなくなる＝対局 CPU の挙動が大きく変わる。
+/// #119 の目的は振り返りフォールバックの予算を効かせることなので、ここでは
+/// `vct_nodes = 0`（`max_nodes` 無効）にして**ノード制限を外す**。
+///
+/// つまり対局側の VCT プローブは `threatProbe` の 50ms（解析モードでは無制限）
+/// だけで縛られる形になり、**旧実装より深く探せる（＝挙動は変わる）**。
+/// あわせて攻め手ごとに `exceeded()` を見るようになったので 50ms の粒度も細かくなり、
+/// 手順長の α カットも非収集モード＝対局経路に効く。
+/// 予算値は当初未較正（#137）。2026-09-09 に VCT を 25 ms へ較正（上の定数コメント参照）。
+///
+/// `vcf_nodes` は `vcf.zig` が元から計上していた実効値。こちらは据え置き。
+///
+/// **決定的モード**（`policy.deterministic`）では時間を 0 にし、VCT に `policy.probe_vct_nodes`
+/// のノード予算を与える（設計メモ bench-fixed-nodes §2.3）。**時間モード**は時間上限と
+/// 同じノード予算の両方で縛る（先に当たったほうで打ち切り）。`no_time_limit`（解析）は
+/// 従来どおり時間 0・VCT ノード無制限。
+fn getThreatBudget(minimax_depth: u8, no_time_limit: bool, policy: budget_mod.BudgetPolicy) ThreatBudget {
+    const timed = !no_time_limit and !policy.deterministic;
+    const vcf_time: u32 = if (timed) PROBE_VCF_TIME_LIMIT else 0;
+    const vct_time: u32 = if (timed) PROBE_VCT_TIME_LIMIT else 0;
+    // 解析（`no_time_limit` かつ非決定的）だけはノード無制限
+    const vct_nodes: u32 = if (timed or policy.deterministic) policy.probe_vct_nodes else 0;
     if (minimax_depth >= 4) {
-        return .{ .vcf_depth = 8, .vcf_nodes = 200, .vct_depth = 4, .vct_nodes = 500 };
+        return .{ .vcf_depth = 8, .vcf_nodes = 200, .vct_depth = 4, .vct_nodes = vct_nodes, .vcf_time = vcf_time, .vct_time = vct_time };
     }
     // depth 3
-    return .{ .vcf_depth = 6, .vcf_nodes = 100, .vct_depth = 0, .vct_nodes = 0 };
+    return .{ .vcf_depth = 6, .vcf_nodes = 100, .vct_depth = 0, .vct_nodes = vct_nodes, .vcf_time = vcf_time, .vct_time = vct_time };
 }
+
+/// 脅威プローブの結果
+const ThreatProbeResult = struct {
+    move: ?Position,
+    /// プローブ（VCF + VCT）が消費したノード数
+    nodes: u32,
+    /// VCT 探索が上限（時間 or ノード）で打ち切られたか（VCT 子 limiter の `tripped`）
+    vct_cap_hit: bool = false,
+};
 
 /// 脅威プローブ: 手番側のVCF/VCTをチェック
 /// VCF/VCTが見つかれば初手を返す
+///
+/// 消費ノードは `result.nodes` で返す（呼び出し側が `stats.probe_nodes` と、
+/// 決定的モードでは `stats.nodes` にも計上する。設計メモ bench-fixed-nodes §2.3）。
 fn threatProbe(
     cells: []Cell,
     color: Cell,
@@ -293,43 +436,43 @@ fn threatProbe(
     // 防御ノード（相手の被詰み判定）では strict 耐性検証で偽の追い詰め
     // （幻の被詰み）を棄却する。攻めノードは lenient で真正VCTを取りこぼさない。
     defensive: bool,
-) ?Position {
-    const budget = getThreatBudget(minimax_depth);
+    /// メイン探索の締切（絶対時刻 ms、0 = 無制限）。プローブはこの残り時間を超えない
+    /// （issue #147 B）。
+    search_deadline: u32,
+    policy: budget_mod.BudgetPolicy,
+) ThreatProbeResult {
+    const budget = getThreatBudget(minimax_depth, no_time_limit, policy);
+
+    // プローブの親＝メイン探索の残り時間。プローブ独自の PROBE_VCF_TIME_LIMIT / PROBE_VCT_TIME_LIMIT は
+    // 親の残りとの min を取る（`TimeLimiter.child` が SSoT）。
+    // 子 limiter は段ごとに 1 回だけ作り（時計読みを増やさない）、そのまま探索の限界として
+    // 渡して消費を親へ charge する。`parent.nodes` が VCF + VCT の合計になる。
+    var parent = vcf_mod.TimeLimiter.untilDeadline(if (no_time_limit) 0 else search_deadline);
 
     // VCF探索（軽量・常にチェック）。VCFは受け一意で偽陽性が出にくいため常に lenient。
-    const vcf_time: u32 = if (no_time_limit) 0 else 20;
-    const vcf_move = vcf_mod.findVCFMoveWithBudget(
-        cells,
-        color,
-        budget.vcf_depth,
-        vcf_time,
-        budget.vcf_nodes,
-    );
-    if (vcf_move) |m| return m;
+    var vcf_budget = parent.child(budget.vcf_time, budget.vcf_nodes);
+    if (vcf_budget.exceeded()) return .{ .move = null, .nodes = parent.nodes };
+    const vcf_move = vcf_mod.findVCFMoveWithLimiter(cells, color, budget.vcf_depth, &vcf_budget);
+    parent.charge(vcf_budget.nodes);
+    if (vcf_move) |m| return .{ .move = m, .nodes = parent.nodes };
 
     // VCT探索（予算が許す場合のみ）
     if (budget.vct_depth > 0) {
-        const vct_time: u32 = if (no_time_limit) 0 else 50;
-        const vct_move = if (defensive)
-            vct_mod.findVCTMoveWithBudgetStrict(
-                cells,
-                color,
-                budget.vct_depth,
-                vct_time,
-                budget.vct_nodes,
-            )
-        else
-            vct_mod.findVCTMoveWithBudget(
-                cells,
-                color,
-                budget.vct_depth,
-                vct_time,
-                budget.vct_nodes,
-            );
-        if (vct_move) |m| return m;
+        var vct_budget = parent.child(budget.vct_time, budget.vct_nodes);
+        if (vct_budget.exceeded()) return .{ .move = null, .nodes = parent.nodes };
+        const vct_move = vct_mod.findVCTMoveWithLimiter(
+            cells,
+            color,
+            budget.vct_depth,
+            &vct_budget,
+            if (defensive) .strict else .lenient,
+        );
+        parent.charge(vct_budget.nodes);
+        if (vct_move) |m| return .{ .move = m, .nodes = parent.nodes, .vct_cap_hit = vct_budget.tripped };
+        return .{ .move = null, .nodes = parent.nodes, .vct_cap_hit = vct_budget.tripped };
     }
 
-    return null;
+    return .{ .move = null, .nodes = parent.nodes };
 }
 
 // =============================================================================
@@ -406,6 +549,13 @@ pub fn minimaxWithTT(
                 ctx.absolute_deadline_exceeded = true;
             }
         }
+    } else if (ctx.no_time_limit and ctx.absolute_deadline > 0 and ctx.stats.nodes % 4 == 0) {
+        // 決定的モードの安全弁（設計メモ bench-fixed-nodes §2.6）: 時間を見ないモードでも
+        // `absolute_time_limit > 0` が渡されていれば絶対デッドラインだけは守る。
+        // 時間モード / 従来の `no_time_limit`（absolute_deadline = 0）ではこの枝に入らない。
+        if (!ctx.absolute_deadline_exceeded and getTimestampMs() >= ctx.absolute_deadline) {
+            ctx.absolute_deadline_exceeded = true;
+        }
     }
 
     // タイムアウト/ノード上限時は静的評価を返す（インクリメンタル評価を使用）
@@ -468,14 +618,27 @@ pub fn minimaxWithTT(
     // =========================================================================
     if (threat_probe_enabled and depth >= 3) {
         // !is_maximizing = 相手手番ノード = 自分の被詰み判定 → strict で幻を棄却。
-        const threat_result = threatProbe(
+        const probe = threatProbe(
             cells,
             current_color,
             depth,
             ctx.no_time_limit,
             !is_maximizing,
+            ctx.deadline,
+            ctx.budget,
         );
-        if (threat_result) |threat_move| {
+        // プローブの消費ノードを計上（設計メモ bench-fixed-nodes §2.3/§2.4）。
+        // `nodes` への加算は決定的モードのみ（時間モードでは max_nodes 到達が早まり製品挙動が変わる）。
+        ctx.stats.probe_nodes +|= probe.nodes;
+        ctx.stats.probe_calls +|= 1;
+        if (probe.vct_cap_hit) ctx.stats.probe_cap_hits +|= 1;
+        if (ctx.budget.deterministic) {
+            ctx.stats.nodes +|= probe.nodes;
+            if (!ctx.node_count_exceeded and ctx.max_nodes > 0 and ctx.stats.nodes >= ctx.max_nodes) {
+                ctx.node_count_exceeded = true;
+            }
+        }
+        if (probe.move) |threat_move| {
             ctx.stats.threat_probe_cutoffs += 1;
             // FIVE - 1: threatProbe による追詰検出マーカー
             const threat_score = scores.FIVE - 1;
@@ -498,6 +661,7 @@ pub fn minimaxWithTT(
             last_move,
             ctx.board_eval_options,
             quiescence.MAX_QUIESCENCE_DEPTH,
+            0,
             &q_stats,
             qLimitsFrom(ctx),
             ctx.tt,
@@ -815,6 +979,9 @@ fn lmrPvsMinimizing(
 pub const MoveScoreEntry = struct {
     move: Position,
     score: i32,
+    /// root の窓 (alpha, beta) の内側に収まった真値か。false は fail-low/high の境界値
+    /// （設計メモ review-multipv-2026-09-06 §2.1）。
+    exact: bool = false,
 };
 
 /// ルート探索結果
@@ -893,35 +1060,21 @@ pub fn findBestMoveWithTT(
     const beta: i32 = if (aspiration_prev_score) |prev| prev + window_size else scores.INFINITY;
 
     for (0..moves.len) |mi| {
+        const move = moves.items[mi];
+        // 根の除外集合（`avoidWalkInIfNeeded` の除外再探索）
+        if (ctx.root_excluded.isSet(@as(u16, move.row) * BOARD_SIZE + move.col)) continue;
+
         // タイムアウトチェック
         if (ctx.isAborted()) {
             break;
         }
 
-        const move = moves.items[mi];
+        const alpha_before = alpha;
+        const score = searchRootMove(cells, hash, move, color, depth, alpha, beta, ctx);
 
-        // 石を配置（cells, bitboard, incremental eval_state を同期更新）
-        incremental_eval.placeStone(cells, move.row, move.col, color);
-        const new_hash = zobrist.updateHash(hash, move.row, move.col, color);
-
-        const score = minimaxWithTT(
-            cells,
-            new_hash,
-            depth - 1,
-            false,
-            color,
-            alpha,
-            beta,
-            move,
-            ctx,
-            true,
-            0,
-        );
-
-        // 石を除去
-        incremental_eval.removeStone(cells, move.row, move.col);
-
-        move_scores[move_score_count] = .{ .move = move, .score = score };
+        // 窓の内側に収まった値だけが真値（打ち切り時は静的評価が混ざるので立てない）
+        const exact = !ctx.isAborted() and alpha_before < score and score < beta;
+        move_scores[move_score_count] = .{ .move = move, .score = score, .exact = exact };
         move_score_count += 1;
         alpha = @max(alpha, score);
     }
@@ -945,6 +1098,44 @@ pub fn findBestMoveWithTT(
     return result;
 }
 
+/// root の 1 手を探索する（配置 → `minimaxWithTT(depth − 1)` → 除去）
+///
+/// `findBestMoveWithTT` の root ループと `search.refineTopCandidates` の再探索が共用する
+/// （設計メモ review-multipv-2026-09-06 §2.3）。副作用は `ctx`（stats / TT / 打ち切りフラグ）
+/// 経由のみ。`ctx.isAborted()` の前置チェックは呼び出し側の責務。
+pub fn searchRootMove(
+    cells: []Cell,
+    hash: u64,
+    move: Position,
+    color: Cell,
+    depth: u8,
+    alpha: i32,
+    beta: i32,
+    ctx: *SearchContext,
+) i32 {
+    // 石を配置（cells, bitboard, incremental eval_state を同期更新）
+    incremental_eval.placeStone(cells, move.row, move.col, color);
+    const new_hash = zobrist.updateHash(hash, move.row, move.col, color);
+
+    const score = minimaxWithTT(
+        cells,
+        new_hash,
+        depth - 1,
+        false,
+        color,
+        alpha,
+        beta,
+        move,
+        ctx,
+        true,
+        0,
+    );
+
+    // 石を除去
+    incremental_eval.removeStone(cells, move.row, move.col);
+    return score;
+}
+
 /// MoveScoreEntryをスコア降順でソート
 fn sortMoveScores(entries: []MoveScoreEntry) void {
     if (entries.len <= 1) return;
@@ -965,22 +1156,165 @@ fn sortMoveScores(entries: []MoveScoreEntry) void {
 // タイムスタンプ取得（WASM用）
 // =============================================================================
 
-/// WASM外部関数: タイムスタンプ（ミリ秒）を取得
-/// WASM環境ではJSから注入
-extern fn getTimestampMsExternal() u32;
-
-/// ネイティブテスト時は0を返す（タイムアウトなし）
+/// 壁時計（ms）。時計の SSoT は `deadline.nowMs`（ネイティブテストでは擬似時計）。
 fn getTimestampMs() u32 {
-    if (@import("builtin").cpu.arch == .wasm32) {
-        return getTimestampMsExternal();
-    }
-    // ネイティブテストでは時間制限なし
-    return 0;
+    return deadline.nowMs();
 }
 
 // === Tests ===
 
 const testing = std.testing;
+
+test "threatProbe: メイン探索の残り時間を超えない（issue #147 B）" {
+    // 黒の四連（VCF 即検出）。プローブ独自の 20ms 予算があっても、
+    // 親（メイン探索）の締切を過ぎていれば探索せず null を返す。
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    cells[7 * BOARD_SIZE + 4] = .black;
+    cells[7 * BOARD_SIZE + 5] = .black;
+    cells[7 * BOARD_SIZE + 6] = .black;
+    cells[7 * BOARD_SIZE + 7] = .black;
+
+    deadline.clear();
+    deadline.test_now_ms = 1000;
+    defer deadline.test_now_ms = 0;
+
+    // 親に余裕がある（締切 1200ms、現在 1000ms）→ 従来どおり検出する
+    try testing.expect(threatProbe(&cells, .black, 4, false, false, 1200, budget_mod.BudgetPolicy.TIME_MODE).move != null);
+
+    // 親の締切を過ぎている（締切 900ms、現在 1000ms）→ プローブは走らない
+    try testing.expect(threatProbe(&cells, .black, 4, false, false, 900, budget_mod.BudgetPolicy.TIME_MODE).move == null);
+
+    // 締切 0（無制限）は従来どおり
+    try testing.expect(threatProbe(&cells, .black, 4, false, false, 0, budget_mod.BudgetPolicy.TIME_MODE).move != null);
+}
+
+test "threatProbe: 消費ノードを返す（bench-fixed-nodes §2.3）" {
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    cells[7 * BOARD_SIZE + 4] = .black;
+    cells[7 * BOARD_SIZE + 5] = .black;
+    cells[7 * BOARD_SIZE + 6] = .black;
+    cells[7 * BOARD_SIZE + 7] = .black;
+
+    deadline.clear();
+    // 時間モード（解析 = no_time_limit）でも決定的モードでも、VCF 即検出は 1 ノード以上消費する
+    const timed = threatProbe(&cells, .black, 4, true, false, 0, budget_mod.BudgetPolicy.TIME_MODE);
+    try testing.expect(timed.move != null);
+    try testing.expect(timed.nodes > 0);
+    const det = threatProbe(&cells, .black, 4, true, false, 0, budget_mod.BudgetPolicy.DETERMINISTIC);
+    try testing.expect(det.move != null);
+    try testing.expectEqual(timed.nodes, det.nodes);
+}
+
+test "probe_calls: プローブが走る局面で threatProbe の呼び出し回数が記録される" {
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    // 黒の活四: threatProbe（depth>=3）が VCF を即検出する局面
+    cells[7 * BOARD_SIZE + 4] = .black;
+    cells[7 * BOARD_SIZE + 5] = .black;
+    cells[7 * BOARD_SIZE + 6] = .black;
+    cells[7 * BOARD_SIZE + 7] = .black;
+
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+
+    var tt = tt_mod.TranspositionTable{
+        .entries = &tt_mod.global_tt_storage,
+        .current_generation = 0,
+    };
+    tt.clear();
+    const board_eval_options = evaluate.EvalOptions{
+        .enable_leaf_mise = false,
+        .last_mover_is_perspective = .unset,
+        .single_four_penalty_multiplier = 100,
+        .connectivity_bonus = scores.CONNECTIVITY_BONUS,
+    };
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = SearchContext.init(&tt, &history, &killers, &counter_moves, position_eval.DEFAULT_EVAL_OPTIONS, board_eval_options);
+    ctx.no_time_limit = true;
+    _ = minimaxWithTT(&cells, 0, 3, true, .black, -scores.INFINITY, scores.INFINITY, null, &ctx, true, 0);
+    try testing.expect(ctx.stats.probe_calls > 0);
+    try testing.expect(ctx.stats.threat_probe_cutoffs > 0);
+    // VCF 即検出なので VCT は走らず、上限到達は 0
+    try testing.expectEqual(@as(u32, 0), ctx.stats.probe_cap_hits);
+}
+
+test "probe_cap_hits: 決定的モードで probe_vct_nodes を極小にすると VCT の上限到達が数えられる" {
+    // vct.zig「四で相手の活三を潰してから三で追う手順は成立する」の局面:
+    // 白に VCF はなく VCT がある → プローブは VCT 探索まで進む。
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    cells[7 * BOARD_SIZE + 4] = .white;
+    cells[7 * BOARD_SIZE + 5] = .white;
+    cells[7 * BOARD_SIZE + 6] = .white;
+    cells[10 * BOARD_SIZE + 5] = .white;
+    cells[10 * BOARD_SIZE + 6] = .white;
+    cells[11 * BOARD_SIZE + 7] = .white;
+    cells[12 * BOARD_SIZE + 7] = .white;
+    cells[7 * BOARD_SIZE + 3] = .black;
+    cells[4 * BOARD_SIZE + 4] = .black;
+    cells[5 * BOARD_SIZE + 5] = .black;
+    cells[6 * BOARD_SIZE + 6] = .black;
+
+    deadline.clear();
+
+    // 無制限（probe_vct_nodes = 0、時間 0）: 上限には当たらない
+    var unlimited = budget_mod.BudgetPolicy.DETERMINISTIC;
+    unlimited.probe_vct_nodes = 0;
+    const full = threatProbe(&cells, .white, 4, true, false, 0, unlimited);
+    try testing.expect(!full.vct_cap_hit);
+    try testing.expect(full.nodes > 5);
+
+    // 極小予算（5 ノード）: VCT 探索が上限で打ち切られる
+    var tiny = budget_mod.BudgetPolicy.DETERMINISTIC;
+    tiny.probe_vct_nodes = 5;
+    const capped = threatProbe(&cells, .white, 4, true, false, 0, tiny);
+    try testing.expect(capped.move == null);
+    try testing.expect(capped.vct_cap_hit);
+
+    // minimax 経由でも stats に乗る
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+    var tt = tt_mod.TranspositionTable{
+        .entries = &tt_mod.global_tt_storage,
+        .current_generation = 0,
+    };
+    tt.clear();
+    const board_eval_options = evaluate.EvalOptions{
+        .enable_leaf_mise = false,
+        .last_mover_is_perspective = .unset,
+        .single_four_penalty_multiplier = 100,
+        .connectivity_bonus = scores.CONNECTIVITY_BONUS,
+    };
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = SearchContext.init(&tt, &history, &killers, &counter_moves, position_eval.DEFAULT_EVAL_OPTIONS, board_eval_options);
+    ctx.no_time_limit = true;
+    ctx.budget = tiny;
+    _ = minimaxWithTT(&cells, 0, 4, true, .white, -scores.INFINITY, scores.INFINITY, null, &ctx, true, 0);
+    try testing.expect(ctx.stats.probe_calls > 0);
+    try testing.expect(ctx.stats.probe_cap_hits > 0);
+    try testing.expect(ctx.stats.probe_cap_hits <= ctx.stats.probe_calls);
+}
+
+test "getThreatBudget: 決定的モードは時間 0・VCT ノード予算あり、時間モードは時間上限＋同じ VCT ノード予算、解析は無制限" {
+    const t = getThreatBudget(4, false, budget_mod.BudgetPolicy.TIME_MODE);
+    try testing.expectEqual(PROBE_VCF_TIME_LIMIT, t.vcf_time);
+    try testing.expectEqual(PROBE_VCT_TIME_LIMIT, t.vct_time);
+    try testing.expectEqual(PROBE_VCT_NODES, t.vct_nodes);
+    try testing.expectEqual(@as(u32, 200), t.vcf_nodes);
+
+    const a = getThreatBudget(4, true, budget_mod.BudgetPolicy.TIME_MODE);
+    try testing.expectEqual(@as(u32, 0), a.vcf_time);
+    try testing.expectEqual(@as(u32, 0), a.vct_time);
+    try testing.expectEqual(@as(u32, 0), a.vct_nodes);
+
+    const d = getThreatBudget(4, true, budget_mod.BudgetPolicy.DETERMINISTIC);
+    try testing.expectEqual(@as(u32, 0), d.vcf_time);
+    try testing.expectEqual(@as(u32, 0), d.vct_time);
+    try testing.expectEqual(PROBE_VCT_NODES, d.vct_nodes);
+    try testing.expectEqual(@as(u32, 200), d.vcf_nodes);
+    // depth 3 は VCT なし
+    try testing.expectEqual(@as(u8, 0), getThreatBudget(3, true, budget_mod.BudgetPolicy.DETERMINISTIC).vct_depth);
+}
 
 test "threat_probe_enabled=false: threatProbeによるcutoffが発生しない（深さ3以上、VCFがある局面）" {
     defer threat_probe_enabled = true;
@@ -1128,6 +1462,63 @@ test "LMR table values" {
     try testing.expectEqual(getLMRReduction(0, 5), 0);
     // moveIndex=0 → 0
     try testing.expectEqual(getLMRReduction(5, 0), 0);
+}
+
+// #132: analyzeFourAndThree の五判定を forbidden.isFiveLength に揃えた回帰テスト
+test "analyzeFourAndThree: 黒の長連は五でも四でもない" {
+    const CELL_COUNT = board_mod.CELL_COUNT;
+    var cells: [CELL_COUNT]Cell = [_]Cell{.empty} ** CELL_COUNT;
+
+    // 横に黒 6 連（col 3..8、着手点は col 7）＝長連
+    for (3..9) |c| cells[7 * BOARD_SIZE + c] = .black;
+    // 同じ着手点に縦の活三（row 6,7,8 で両端空き）も作っておく
+    cells[6 * BOARD_SIZE + 7] = .black;
+    cells[8 * BOARD_SIZE + 7] = .black;
+
+    const r = analyzeFourAndThree(&cells, 7, 7, .black);
+    try testing.expect(!r.has_five);
+    try testing.expect(!r.has_four);
+    try testing.expect(!r.has_open_three);
+}
+
+// #132 レビュー指摘: 五と長連が同居する黒の着手は、方向順に関係なく五が優先される
+// （主探索の遅延禁手判定 checkFive → checkForbiddenMove と同じ順位）。
+test "analyzeFourAndThree: 五と長連が同居する黒は方向順に関係なく五" {
+    const CELL_COUNT = board_mod.CELL_COUNT;
+
+    // (a) 横（先に走査される方向）に長連・縦に五
+    {
+        var cells: [CELL_COUNT]Cell = [_]Cell{.empty} ** CELL_COUNT;
+        for (3..9) |c| cells[7 * BOARD_SIZE + c] = .black; // 横 6 連
+        for (3..7) |r| cells[r * BOARD_SIZE + 7] = .black; // 縦: row 3..6 + 着手点 7 = 5 連
+        const r = analyzeFourAndThree(&cells, 7, 7, .black);
+        try testing.expect(r.has_five);
+    }
+
+    // (b) 縦に長連・横に五（(a) と方向を入れ替えても同じ結論）
+    {
+        var cells: [CELL_COUNT]Cell = [_]Cell{.empty} ** CELL_COUNT;
+        for (3..9) |r| cells[r * BOARD_SIZE + 7] = .black; // 縦 6 連
+        for (3..7) |c| cells[7 * BOARD_SIZE + c] = .black; // 横: col 3..6 + 着手点 7 = 5 連
+        const r = analyzeFourAndThree(&cells, 7, 7, .black);
+        try testing.expect(r.has_five);
+    }
+}
+
+test "analyzeFourAndThree: 白の長連は五・黒のちょうど五は五" {
+    const CELL_COUNT = board_mod.CELL_COUNT;
+    var cells: [CELL_COUNT]Cell = [_]Cell{.empty} ** CELL_COUNT;
+
+    // 白 6 連
+    for (3..9) |c| cells[7 * BOARD_SIZE + c] = .white;
+    const w = analyzeFourAndThree(&cells, 7, 7, .white);
+    try testing.expect(w.has_five);
+
+    // 黒ちょうど 5 連
+    @memset(&cells, .empty);
+    for (3..8) |c| cells[7 * BOARD_SIZE + c] = .black;
+    const b = analyzeFourAndThree(&cells, 7, 7, .black);
+    try testing.expect(b.has_five);
 }
 
 /// 序盤の均衡局面（minimax テスト用）。

@@ -86,6 +86,11 @@ export function encodeEvalOptions(opts: EvaluationOptions): number {
   return flags;
 }
 
+/** result_buffer の exact_mask（u8）の bit i が立っているか */
+function isExactBit(mask: number, i: number): boolean {
+  return ((mask >> i) & 1) === 1;
+}
+
 /* eslint-enable no-bitwise */
 
 const PV_MAX_LENGTH = 10;
@@ -106,11 +111,63 @@ export interface WasmCandidateEntry {
   position: Position;
   score: number;
   pv?: Position[];
+  /**
+   * score が真値か（review-multipv-2026-09-06.md §2.1）。
+   * false = root の fail-low 境界値（上限）。旧 wasm では常に false。
+   */
+  scoreExact?: boolean;
 }
+
+/**
+ * 振り返り探索（fullEval）で真値にする root 上位候補数（§2.5、SSoT）。
+ * findBestMoveForReview の既定値は 0（従来どおり）。scripts のトラップ採掘経路
+ * （trapPipeline / survivorMoves）が黙って 2 倍の時間と候補順の変化を受けないため、
+ * 振り返り本体（fullEval.executeWasmSearch）だけが明示的に渡す。
+ */
+export const REVIEW_EXACT_TOP_K = 5;
+/** wasm findBestMove の forced_row/forced_col「強制手なし」（§2.4） */
+export const WASM_NO_FORCED_MOVE = 255;
+/** result_buffer 内 exact_mask のオフセット（§2.4。旧 wasm では 0） */
+const RESULT_EXACT_MASK_OFFSET = 68;
 
 export interface WasmSearchResultWithCandidates extends WasmSearchResult {
   candidates: WasmCandidateEntry[];
   bestPV?: Position[];
+}
+
+/** quiescence.zig の QCut と同順（@intFromEnum） */
+export const Q_TRACE_CUTS = [
+  "standpat_cutoff",
+  "depth_limit",
+  "no_moves",
+  "forced_loss",
+  "searched",
+  "aborted",
+] as const;
+export type QTraceCut = (typeof Q_TRACE_CUTS)[number];
+
+/** quiescence.MAX_QUIESCENCE_DEPTH（quiescenceTraceWasm の q_depth 既定） */
+const Q_TRACE_MAX_DEPTH = 4;
+/** quiescence.MAX_Q_PV_LEN = MAX_QUIESCENCE_DEPTH + FORCED_BLOCK_EXTRA（getQTraceBuffer のレイアウトが依存） */
+const Q_TRACE_MAX_PV_LEN = 10;
+/** getQTraceBuffer のレイアウト（main.zig q_trace_buffer）: pv は offset 16 から (row u32, col u32) × 10 */
+const Q_TRACE_PV_OFFSET = 16;
+/** standpats は pv の直後から i32 × 11 */
+const Q_TRACE_STANDPATS_OFFSET = Q_TRACE_PV_OFFSET + Q_TRACE_MAX_PV_LEN * 8;
+const Q_TRACE_NO_LAST_MOVE = 255;
+
+/** 静止探索の診断トレース（根から best 子を辿った手順と各局面の stand-pat） */
+export interface QuiescenceTrace {
+  /** 根の静止探索値（perspective = 手番色） */
+  value: number;
+  /** 根の stand-pat */
+  standPatRoot: number;
+  /** 根から best 子を辿った手順（best が stand-pat なら空） */
+  pv: Position[];
+  /** standPats[i] = PV の i 手目を置いた後の stand-pat。長さは pv.length + 1 */
+  standPats: number[];
+  /** 根の確定理由 */
+  cut: QTraceCut;
 }
 
 export class WasmSearchEngine {
@@ -197,6 +254,11 @@ export class WasmSearchEngine {
    * 0 を渡すと WASM 側は必須防御/ミセ脅威/禁手脆弱性などを切った素 eval で読むため、
    * 呼び出し側で必ず hard 相当（または検証用 0）を明示する。デフォルト引数を持たせない
    * のは、新規呼び出し経路で配線を忘れて素 eval に落ちる silent regression を防ぐため。
+   *
+   * exactTopK: root 上位 K 手を全窓で再探索して真値にする（§2.1）。候補の scoreExact に反映。
+   * 既定 0 = 従来どおり（再探索なし）。振り返り本体は REVIEW_EXACT_TOP_K を明示する。
+   * forcedMove: 候補外でも必ず真値で返す手（フェーズ 2 §2.6。未配線）。
+   * findBestMoveWithParams 系（対戦 CPU / プローブ）はこれらを渡さない（0 = 従来どおり）。
    */
   findBestMoveForReview(
     board: BoardState,
@@ -207,6 +269,8 @@ export class WasmSearchEngine {
     absoluteTimeLimitMs: number,
     aspirationMode: number,
     evalOptionsFlags: number,
+    exactTopK = 0,
+    forcedMove?: Position,
   ): WasmSearchResultWithCandidates {
     const wasmColor = colorToWasm(color);
     boardStateToWasm(this.wasm, board);
@@ -219,6 +283,9 @@ export class WasmSearchEngine {
       absoluteTimeLimitMs,
       aspirationMode,
       evalOptionsFlags,
+      exactTopK,
+      forcedMove?.row ?? WASM_NO_FORCED_MOVE,
+      forcedMove?.col ?? WASM_NO_FORCED_MOVE,
     );
     const result = this.readResultWithCandidates();
 
@@ -273,6 +340,68 @@ export class WasmSearchEngine {
       });
     }
     return pv;
+  }
+
+  /**
+   * 静止探索の診断トレース（挙動を変えない観測用。TT は使わない）
+   *
+   * `color` の手番で、盤面 `board` から静止探索を 1 回走らせて PV / stand-pat を返す。
+   * `lastMove` は相手の直前手（四なら受けを強制するので必要）。null で無し。
+   * `evalOptionsFlags` は encodeEvalOptions と同じ（葉評価部分のみ使用）。
+   * 旧 wasm（export 無し）では throw する。
+   */
+  quiescenceTrace(
+    board: BoardState,
+    color: "black" | "white",
+    lastMove: Position | null,
+    evalOptionsFlags: number,
+    qDepth = Q_TRACE_MAX_DEPTH,
+  ): QuiescenceTrace {
+    const { quiescenceTraceWasm, getQTraceBuffer } = this.wasm;
+    if (quiescenceTraceWasm === undefined || getQTraceBuffer === undefined) {
+      throw new Error(
+        "quiescenceTraceWasm is not exported by this wasm build (rebuild: cd zig && zig build)",
+      );
+    }
+    boardStateToWasm(this.wasm, board);
+    quiescenceTraceWasm(
+      colorToWasm(color),
+      lastMove?.row ?? Q_TRACE_NO_LAST_MOVE,
+      lastMove?.col ?? Q_TRACE_NO_LAST_MOVE,
+      evalOptionsFlags,
+      qDepth,
+    );
+
+    const ptr = getQTraceBuffer();
+    const view = new DataView(this.wasm.memory.buffer);
+    const value = view.getInt32(ptr, true);
+    const standPatRoot = view.getInt32(ptr + 4, true);
+    const pvLen = view.getUint32(ptr + 8, true);
+    if (pvLen > Q_TRACE_MAX_PV_LEN) {
+      throw new Error(
+        `quiescenceTrace: pvLen ${pvLen} exceeds Q_TRACE_MAX_PV_LEN ${Q_TRACE_MAX_PV_LEN}`,
+      );
+    }
+    const cutIndex = view.getUint32(ptr + 12, true);
+    const cut = Q_TRACE_CUTS[cutIndex];
+    if (cut === undefined) {
+      throw new Error(`quiescenceTrace: unknown cut index ${cutIndex}`);
+    }
+    const pv: Position[] = [];
+    for (let i = 0; i < pvLen; i++) {
+      const base = ptr + Q_TRACE_PV_OFFSET + i * 8;
+      pv.push({
+        row: view.getUint32(base, true),
+        col: view.getUint32(base + 4, true),
+      });
+    }
+    const standPats: number[] = [];
+    for (let i = 0; i <= pvLen; i++) {
+      standPats.push(
+        view.getInt32(ptr + Q_TRACE_STANDPATS_OFFSET + i * 4, true),
+      );
+    }
+    return { value, standPatRoot, pv, standPats, cut };
   }
 
   private readResult(): WasmSearchResult {
@@ -476,6 +605,20 @@ export class WasmSearchEngine {
   }
 
   /**
+   * 直近に構築した詰み木の健全性（issue #122）
+   *
+   * どちらも詰み判定は壊れないが、表示の受け分岐が欠ける種類の劣化。
+   * - overflow: アリーナのノード/受け上限を超えて枝が terminal に倒れた
+   * - defenseTruncated: 1ノードの受けが上限を超えて切り捨てられた
+   */
+  lastForcedWinTreeHealth(): { overflow: boolean; defenseTruncated: boolean } {
+    return {
+      overflow: this.wasm.getLastForcedWinTreeOverflow() === 1,
+      defenseTruncated: this.wasm.getLastForcedWinTreeDefenseTruncated() === 1,
+    };
+  }
+
+  /**
    * 詰み木付きの手順バッファをデシリアライズする（VCT / Mise-VCF 共通、#22）。
    *
    * バッファフォーマット（Zig writeVCTResult / findMiseVCFSequenceWasm +
@@ -565,6 +708,8 @@ export class WasmSearchEngine {
     const score = view.getInt32(ptr + 2, true);
     const completedDepth = view.getUint8(ptr + 6);
     const candidateCount = view.getUint8(ptr + 7);
+    // bit i = 候補 i が真値（最終順序）。旧 wasm は書かないので 0（全候補が境界値扱い）。
+    const exactMask = view.getUint8(ptr + RESULT_EXACT_MASK_OFFSET);
 
     const candidates: WasmCandidateEntry[] = [];
     for (let i = 0; i < candidateCount; i++) {
@@ -575,6 +720,7 @@ export class WasmSearchEngine {
           col: view.getUint8(base + 1),
         },
         score: view.getInt32(base + 2, true),
+        scoreExact: isExactBit(exactMask, i),
       });
     }
 
