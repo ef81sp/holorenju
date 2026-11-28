@@ -15,6 +15,24 @@ import { isOpeningMove } from "@/logic/reviewLogic";
 import { isWithinBookRange } from "../bookGate";
 import { isBookMove } from "../openingBook";
 
+function colorOfMove(moveIndex: number): "black" | "white" {
+  return moveIndex % 2 === 0 ? "black" : "white";
+}
+
+/**
+ * この手番（`moveIndex` 番目の手を打つ前）に、先読みを走らせなくてよいか。
+ *
+ * 評価を省く手番（珠型）と、打った手がブックの手なら評価を省く手番（ブック範囲）は
+ * 先読みしても使われないことが多い。ブックを外れた手は着手時に最初から評価する
+ * （序盤の探索は速い）。打つ前なのでブックの手かどうかは見られず、範囲だけで決める。
+ */
+export function shouldSkipPrecompute(moveIndex: number): boolean {
+  return (
+    isOpeningMove(moveIndex) ||
+    isWithinBookRange(colorOfMove(moveIndex), moveIndex)
+  );
+}
+
 /**
  * この手を指導評価の対象から外すべきか。
  *
@@ -37,7 +55,7 @@ export function shouldSkipCoaching(
   }
 
   // ブックスキップは coach 独自の追加規則（reviewQueue はブックを見ていない）。
-  const color = moveIndex % 2 === 0 ? "black" : "white";
+  const color = colorOfMove(moveIndex);
   if (!isWithinBookRange(color, moveIndex)) {
     return false;
   }

@@ -170,14 +170,9 @@ describe("buildExplanation: 詰みの流れ（要求時）", () => {
   });
 
   test("詰みの種類を連珠用語で言う", () => {
-    expect(
-      textsOf(
-        missedWin({
-          forcedWinType: "vcf",
-          forcedWinTree: tree("G8", "F8", "K8", "L8", "K7"),
-        }),
-      ).join(""),
-    ).toContain("四追い");
+    expect(textsOf(missedWin({ forcedWinType: "vcf" })).join("")).toContain(
+      "四追い",
+    );
     expect(textsOf(missedWin({ forcedWinType: "vct" })).join("")).toContain(
       "追い詰め",
     );
@@ -259,11 +254,17 @@ describe("buildExplanation: 呼び方を事実に合わせる", () => {
   });
 
   test("自分の達四 1 手の勝ちも「四追い」と呼ばない", () => {
-    const texts = textsOf(
-      missedWin({ forcedWinTree: tree("G8", "F8", "K8") }),
-    ).join("");
+    const texts = textsOf(missedWin({ forcedWinTree: tree("G8") })).join("");
     expect(texts).not.toContain("四追い");
     expect(texts).toContain("止められない四");
+  });
+
+  test("四三（四三 → 受け → 達四の 3 手）は「止められない四」と呼ばない", () => {
+    const texts = textsOf(
+      missedWin({ forcedWinTree: tree("H8", "I8", "H11") }),
+    ).join("");
+    expect(texts).not.toContain("止められない四");
+    expect(texts).toContain("四追い");
   });
 
   test("四を重ねて追う手順は「四追い」と呼ぶ", () => {

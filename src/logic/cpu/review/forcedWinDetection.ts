@@ -135,7 +135,9 @@ function findVCTByFirstMoveIteration(
     const threat = threats[i]!;
     const result = searchFrom(threat, perMoveOptionsFor());
     if (result && validateVCTSequence(board, color, result.sequence)) {
-      const withTree = searchFrom(threat, treeOptionsFor());
+      // 残り時間が無ければ引き直さない（上限 0 は「無制限」の意味になる）。
+      const withTree =
+        remainingMs() > 0 ? searchFrom(threat, treeOptionsFor()) : null;
       // 収集モードは ct=none の子探索も全受け展開になるため、手順が
       // 同値な別解に変わりうる。木が付いていて、かつ検証を通ったときだけ
       // 差し替える（木が無いなら手順だけ別解に変える意味がない）。

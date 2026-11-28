@@ -177,8 +177,9 @@ function winTypeLabelOf(
   if (!type) {
     return "詰み";
   }
-  // 本線が [四, 受け, 五] 以内なら、決め手は最初の四 1 つ。
-  if (type === "vcf" && winLine.length > 0 && winLine.length <= 3) {
+  // 本線が 1 手だけなら、決め手はその四 1 つ（達四・四四）。四三は
+  // [四三, 受け, 達四] の 3 手になるので、四を重ねる手順として「四追い」と呼ぶ。
+  if (type === "vcf" && winLine.length === 1) {
     return SINGLE_FOUR_LABEL;
   }
   return WIN_TYPE_LABEL[type];

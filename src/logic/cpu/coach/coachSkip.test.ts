@@ -18,7 +18,7 @@ import {
   parseMove,
 } from "@/logic/gameRecordParser";
 
-import { shouldSkipCoaching } from "./coachSkip";
+import { shouldSkipCoaching, shouldSkipPrecompute } from "./coachSkip";
 
 // 白番 ply6（moveIndex=5）までの棋譜。moveIndex=5 は白手・moveCount=5 で
 // ブック対象範囲内（白 3〜7）。
@@ -64,5 +64,23 @@ describe("shouldSkipCoaching", () => {
   test("ブックにヒットしない珠型外の手はスキップしない", () => {
     __setOpeningBookAssetForTesting({ entries: {} });
     expect(shouldSkipCoaching(HISTORY, 5)).toBe(false);
+  });
+});
+
+describe("shouldSkipPrecompute", () => {
+  test("珠型の手番は先読みしない", () => {
+    expect(shouldSkipPrecompute(0)).toBe(true);
+    expect(shouldSkipPrecompute(2)).toBe(true);
+  });
+
+  test("ブック範囲の手番は先読みしない（白は 3〜7 手目の前、黒は 4・6 手目の前）", () => {
+    expect(shouldSkipPrecompute(3)).toBe(true);
+    expect(shouldSkipPrecompute(4)).toBe(true);
+    expect(shouldSkipPrecompute(7)).toBe(true);
+  });
+
+  test("ブック範囲を過ぎた手番は先読みする", () => {
+    expect(shouldSkipPrecompute(8)).toBe(false);
+    expect(shouldSkipPrecompute(9)).toBe(false);
   });
 });

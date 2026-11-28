@@ -25,7 +25,6 @@ import type {
 } from "@/types/coach";
 import type { BoardState, Position } from "@/types/game";
 
-import { isWithinBookRange } from "@/logic/cpu/bookGate";
 import {
   decideIntervention,
   decideMissedFive,
@@ -50,10 +49,12 @@ import {
   type CoachFlowResult,
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
-import { shouldSkipCoaching } from "@/logic/cpu/coach/coachSkip";
+import {
+  shouldSkipCoaching,
+  shouldSkipPrecompute,
+} from "@/logic/cpu/coach/coachSkip";
 import { isSamePosition } from "@/logic/cpu/core/boardUtils";
 import { formatMove } from "@/logic/gameRecordParser";
-import { isOpeningMove } from "@/logic/reviewLogic";
 import { useCpuGameStore } from "@/stores/cpuGameStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 
@@ -460,11 +461,7 @@ export function useCoachGameFlow(
       cpuGameStore.coachEnabled &&
       !cpuGameStore.isGameOver &&
       cpuGameStore.isPlayerTurn &&
-      !isOpeningMove(cpuGameStore.moveCount) &&
-      // ブック範囲の手番は、打った手がブックの手なら評価を省く（coachSkip）。
-      // 先読みしても使われないことが多いので走らせない。ブックを外れた手は
-      // 着手時に最初から評価する（序盤の探索は速い）。
-      !isWithinBookRange(playerColor(), cpuGameStore.moveCount)
+      !shouldSkipPrecompute(cpuGameStore.moveCount)
         ? historyString()
         : null,
     (positionHistory) => {

@@ -97,7 +97,7 @@ const samples: { title: string; intervention: CoachIntervention }[] = [
       bestMove: best,
       playedMove: played,
       forcedWinType: "vcf",
-      forcedWinTree: tree("H8", "G8", "L8"),
+      forcedWinTree: tree("H8"),
     },
   },
   {
