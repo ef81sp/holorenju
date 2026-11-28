@@ -145,8 +145,9 @@ const PLACEHOLDER_CHOICES: Choice[] = [
   display: flex;
   flex-direction: column;
   gap: var(--size-8);
-  flex: 1 1 auto;
-  min-height: 0;
+  /* 中身より小さくは縮めない（縮めると欄どうしが重なる。盤面拡大モードは右の列が
+     混むので、収まらない分は列ごとスクロールさせる）。 */
+  flex: 1 0 auto;
 }
 
 button {
@@ -198,8 +199,8 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: var(--size-4);
-  flex: 0 1 auto;
-  min-height: var(--size-48);
+  flex: 0 0 auto;
+  max-height: var(--size-150);
   padding: var(--size-8);
   overflow-y: auto;
   background: var(--color-background-secondary);
