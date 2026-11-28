@@ -21,11 +21,7 @@ import type {
   CoachMark,
 } from "@/types/coach";
 import type { Position } from "@/types/game";
-import type {
-  ForcedLossType,
-  ForcedWinNode,
-  ForcedWinType,
-} from "@/types/review";
+import type { ForcedLossType, ForcedWinType } from "@/types/review";
 
 import { formatMove } from "@/logic/gameRecordParser";
 
@@ -37,6 +33,7 @@ import {
   type CoachCharacter,
   type CoachDialogueContext,
 } from "./coachDialogues";
+import { resolveFlowLine } from "./coachFlowBranches";
 
 /** 詰み種別 → 連珠用語（missedWin） */
 const WIN_TYPE_LABEL: Record<ForcedWinType, string> = {
@@ -63,19 +60,6 @@ const MAX_THREAT_MOVES = 3;
 
 /** 両ミセ標的のラベル */
 const TARGET_LABELS = ["A", "B"];
-
-/**
- * 詰み木の主手順（`defenses[0]` 連鎖）を平坦化する。先頭 = ルートの攻め手。
- */
-function mainLine(node: ForcedWinNode): Position[] {
-  const line: Position[] = [node.attackerMove];
-  const [first] = node.defenses;
-  if (first) {
-    line.push(first.defenderMove);
-    line.push(...mainLine(first.next));
-  }
-  return line;
-}
 
 /**
  * ボス指示（2026-08-02）: コーチはフブキ専用。対局相手が誰でも常にフブキの
@@ -118,7 +102,7 @@ const DEFAULT_VIEW_LABEL: Record<CoachIntervention["category"], string> = {
  * missedWin の mainLine（自分の攻めが先頭）と allowedLoss の相手の攻め手順
  * （相手の攻めが先頭）の両方で使う共通ヘルパー（先頭の色をパラメータ化）。
  */
-function buildAlternatingStones(
+export function buildAlternatingStones(
   moves: readonly Position[],
   firstColor: "black" | "white",
 ): CoachFlowStone[] {
@@ -213,12 +197,14 @@ export function buildExplanation(
   const opponentColor = playerColor === "black" ? "white" : "black";
 
   // 自分の詰みの手順（missedWin / missedDoubleMise。詰み木の本線）。
-  const winLine =
+  const winFlow =
     (intervention.category === "missedWin" ||
       intervention.category === "missedDoubleMise") &&
     intervention.forcedWinTree
-      ? mainLine(intervention.forcedWinTree)
-      : [];
+      ? resolveFlowLine(intervention.forcedWinTree)
+      : null;
+  const winLine = winFlow?.moves ?? [];
+  const hasFlowBranches = (winFlow?.branchPoints.length ?? 0) > 0;
   // 1 手だけなら提示手のマークと同じなので、流れのビューは作らない。
   const hasFlowView = winLine.length >= 2;
 
@@ -276,9 +262,12 @@ export function buildExplanation(
     views.push({
       id: "flow",
       label: FLOW_VIEW_LABEL,
-      messages: [buildFlowViewMessage(charKey)],
+      messages: [buildFlowViewMessage(charKey, hasFlowBranches)],
       marks: [playedMark],
       stones: buildAlternatingStones(winLine, playerColor),
+      flowTree: intervention.forcedWinTree
+        ? { tree: intervention.forcedWinTree, firstColor: playerColor }
+        : undefined,
     });
   }
 

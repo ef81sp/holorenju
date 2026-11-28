@@ -120,6 +120,11 @@ export interface CoachExplanationView {
   marks: CoachMark[];
   /** このビューの仮石（詰みの手順。振り返りツールと同じ石+番号表示） */
   stones?: CoachFlowStone[];
+  /**
+   * 詰み木（「詰みの流れ」）。あれば、相手の受けを選んで手順をたどれる
+   * （`coachFlowBranches`）。`stones` は本線（選択なし）の手順。
+   */
+  flowTree?: { tree: ForcedWinNode; firstColor: "black" | "white" };
 }
 
 /**

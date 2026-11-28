@@ -217,9 +217,13 @@ export function buildApprovalMessage(
  */
 export function buildFlowViewMessage(
   character: CoachCharacter,
+  hasBranches = false,
 ): CoachExplanationMessage {
   return {
-    text: "盤の番号の順に進むんだ。相手の色の石は受けの想定だよ。",
+    // 受けが複数ある局面（追い詰め・両ミセ）は、右のパネルで受けを選べる。
+    text: hasBranches
+      ? "盤の番号の順に進むんだ。相手の受けは右で選べるよ。どう受けても勝ちだからね。"
+      : "盤の番号の順に進むんだ。相手の色の石は受けの想定だよ。",
     emotion: EMOTION[character].present,
   };
 }
@@ -262,6 +266,22 @@ export function buildRedoGuideMessage(
 ): CoachExplanationMessage {
   return {
     text: `じゃあ${bestCoord}に打ってみようか。`,
+    emotion: EMOTION[character].present,
+  };
+}
+
+/**
+ * 着手前のヒント（先読みが着手より先に終わり、自分の詰みが見つかったとき）。
+ *
+ * 「ある」とだけ言い、場所も手順も言わない（探すのはプレイヤー。ボス指示
+ * 2026-11-29）。両ミセは詰みではないので言い分ける。
+ */
+export function buildWinHintMessage(
+  character: CoachCharacter,
+  isDoubleMise = false,
+): CoachExplanationMessage {
+  return {
+    text: isDoubleMise ? "ここは両ミセがあるよ。" : "ここは詰みがあるよ。",
     emotion: EMOTION[character].present,
   };
 }

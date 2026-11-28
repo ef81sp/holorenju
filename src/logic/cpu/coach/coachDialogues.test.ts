@@ -8,6 +8,7 @@ import {
   buildApprovalMessage,
   buildDialogueMessages,
   buildFlowViewMessage,
+  buildWinHintMessage,
   buildRedoGuideMessage,
   buildThreatViewMessage,
   type CoachDialogueContext,
@@ -112,6 +113,18 @@ describe("ビューと打ち直しのセリフ", () => {
     const { text } = buildFlowViewMessage("fubuki");
     expect(text).toContain("番号");
     expect(text).toContain("受け");
+  });
+
+  test("詰みの流れは、受けが複数あるなら右で選べることを案内する", () => {
+    expect(buildFlowViewMessage("fubuki", true).text).toContain("右で選べる");
+    expect(buildFlowViewMessage("fubuki").text).not.toContain("右で選べる");
+  });
+
+  test("着手前のヒントは、詰みがあることだけを言う（場所は言わない）", () => {
+    expect(buildWinHintMessage("fubuki").text).toBe("ここは詰みがあるよ。");
+    expect(buildWinHintMessage("fubuki", true).text).toBe(
+      "ここは両ミセがあるよ。",
+    );
   });
 
   test("相手の攻めは、手が 1 つならその点を名指しする", () => {

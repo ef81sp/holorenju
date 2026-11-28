@@ -45,6 +45,8 @@ interface Preferences {
     lastFixedDirection: boolean;
     preciseAnalysis: boolean;
     coachEnabled: boolean;
+    /** 指導対局: 詰みがある場面で「詰みがあるよ」と知らせる */
+    coachWinHint: boolean;
   };
   debug: {
     showCpuInfo: boolean;
@@ -83,6 +85,7 @@ const defaultPreferences: Preferences = {
     lastFixedDirection: true,
     preciseAnalysis: false,
     coachEnabled: false,
+    coachWinHint: true,
   },
   debug: {
     showCpuInfo: false,
@@ -143,14 +146,12 @@ export const usePreferencesStore = defineStore("preferences", () => {
           debug: { ...defaultPreferences.debug, ...parsed.debug },
         };
       } catch {
-        return { ...defaultPreferences };
+        return structuredClone(defaultPreferences);
       }
     }
     // 初回起動: 画面サイズで判定
-    const defaults = {
-      ...defaultPreferences,
-      display: { ...defaultPreferences.display },
-    };
+    // 入れ子ごと複製する（共有すると、設定の変更が既定値そのものを書き換える）。
+    const defaults = structuredClone(defaultPreferences);
     if (
       typeof window !== "undefined" &&
       window.matchMedia("(max-width: 768px)").matches
@@ -256,6 +257,11 @@ export const usePreferencesStore = defineStore("preferences", () => {
   const coachEnabled = computed({
     get: () => preferences.value.cpu.coachEnabled,
     set: (v) => (preferences.value.cpu.coachEnabled = v),
+  });
+
+  const coachWinHint = computed({
+    get: () => preferences.value.cpu.coachWinHint,
+    set: (v) => (preferences.value.cpu.coachWinHint = v),
   });
 
   const showCpuInfo = computed({
@@ -388,6 +394,7 @@ export const usePreferencesStore = defineStore("preferences", () => {
     lastCpuFixedDirection,
     preciseAnalysis,
     coachEnabled,
+    coachWinHint,
     showCpuInfo,
     // Audio
     audioEnabled,

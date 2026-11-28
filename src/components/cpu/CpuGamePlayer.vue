@@ -21,6 +21,7 @@ import DialogText from "@/components/common/DialogText.vue";
 import CharacterSprite from "@/components/character/CharacterSprite.vue";
 import CpuGameStatus from "./CpuGameStatus.vue";
 import CpuCharacterPanel from "./CpuCharacterPanel.vue";
+import CoachSidePanel from "./CoachSidePanel.vue";
 import CompactCharacterDialog from "@/components/character/CompactCharacterDialog.vue";
 import CpuDebugInfo from "./CpuDebugInfo.vue";
 import { useCpuPlayer } from "./composables/useCpuPlayer";
@@ -138,6 +139,8 @@ const {
   selectExplanationView,
   flowStones,
   glossaryEntries,
+  flowBranchPoints,
+  selectFlowBranch,
   startGame,
   handlePlaceStone,
   handleUndo,
@@ -294,6 +297,7 @@ const gameEndMessage = computed(() => {
     <GamePlayerLayout
       ref="layoutRef"
       :large-board="isLargeBoard"
+      :tall-info="cpuGameStore.coachEnabled"
     >
       <template #back-button>
         <BackButton @back="showBackConfirmDialog" />
@@ -339,9 +343,10 @@ const gameEndMessage = computed(() => {
             v-if="isLargeBoard"
             compact
           />
-          <!-- キャラクター表示（通常モードのみ） -->
+          <!-- キャラクター表示（通常モードのみ）。指導対局では出さない
+               （下の吹き出しの左に同じ顔が出るので二重になる） -->
           <CpuCharacterPanel
-            v-if="!isLargeBoard"
+            v-if="!isLargeBoard && !cpuGameStore.coachEnabled"
             :character="cpuCharacter"
             :emotion-id="currentEmotion"
           />
@@ -351,83 +356,19 @@ const gameEndMessage = computed(() => {
             :message="dialogStore.currentMessage"
           />
 
-          <!-- 指導対局が有効な対局中のみ、コーチ系UIを常設表示する。
-               指導OFFの通常対局では表示しない（従来どおり）。 -->
-          <template v-if="cpuGameStore.coachEnabled">
-            <!-- 解説の切り替え（要点 / 詰みの流れ / 相手の攻め。08 §4）。
-                 表示内容がその都度変わる動的ボタンのため、常設化はせず
-                 発生時のみ描画する。打ち直し待ちの間も残す（打ち直す前に
-                 詰みの流れを見直せるように）。 -->
-            <div
-              v-if="explanationViews.length > 1"
-              class="coach-views"
-            >
-              <button
-                v-for="view in explanationViews"
-                :key="view.id"
-                class="control-button coach-view-button"
-                :class="{ 'is-active': view.id === activeViewId }"
-                @click="selectExplanationView(view.id)"
-              >
-                {{ view.label }}
-              </button>
-            </div>
-
-            <!-- 指導介入の選択肢（打ち直す / このまま進む 等）。
-                 出たり消えたりでレイアウトが動くのを避けるため常設し、
-                 選択肢が無いときは既定ラベルを disabled で表示する。 -->
-            <div class="coach-choices">
-              <template v-if="dialogStore.currentMessage?.choices?.length">
-                <button
-                  v-for="choice in dialogStore.currentMessage.choices"
-                  :key="choice.id"
-                  class="control-button coach-choice-button"
-                  @click="handleCoachChoice(choice.id)"
-                >
-                  {{ choice.text }}
-                </button>
-              </template>
-              <template v-else>
-                <button
-                  class="control-button coach-choice-button"
-                  disabled
-                >
-                  打ち直す
-                </button>
-                <button
-                  class="control-button coach-choice-button"
-                  disabled
-                >
-                  このまま進む
-                </button>
-              </template>
-            </div>
-
-            <!-- 用語パネル（解説に出てきた連珠用語の一言説明。07）。
-                 常設し、用語が無いときはプレースホルダを表示する。 -->
-            <div class="coach-glossary">
-              <!-- 見出しは置かない: 右カラムは高さが乏しく、「活三 — 説明」の
-                   形で内容が自明なため本文にスペースを譲る（2026-08-02 実機）。 -->
-              <dl
-                v-if="glossaryEntries.length > 0"
-                class="coach-glossary-list"
-              >
-                <template
-                  v-for="entry in glossaryEntries"
-                  :key="entry.term"
-                >
-                  <dt class="coach-glossary-term">{{ entry.term }}</dt>
-                  <dd class="coach-glossary-text">{{ entry.text }}</dd>
-                </template>
-              </dl>
-              <p
-                v-else
-                class="coach-glossary-placeholder"
-              >
-                解説に出てきた連珠用語をここに説明するよ
-              </p>
-            </div>
-          </template>
+          <!-- 指導対局の右パネル（解説の切り替え・相手の受け・用語・選択肢）。
+               指導オフの対局では出さない。 -->
+          <CoachSidePanel
+            v-if="cpuGameStore.coachEnabled"
+            :views="explanationViews"
+            :active-view-id="activeViewId"
+            :branch-points="flowBranchPoints"
+            :glossary-entries="glossaryEntries"
+            :choices="dialogStore.currentMessage?.choices"
+            @select-view="selectExplanationView"
+            @select-branch="selectFlowBranch"
+            @choose="handleCoachChoice"
+          />
 
           <div class="game-controls">
             <button
@@ -476,6 +417,7 @@ const gameEndMessage = computed(() => {
         <div
           v-if="!isLargeBoard && dialogStore.currentMessage"
           class="character-dialog"
+          :class="{ 'is-two-column': cpuGameStore.coachEnabled }"
         >
           <div
             class="dialog-avatar"
@@ -590,6 +532,7 @@ const gameEndMessage = computed(() => {
   gap: var(--size-16);
   padding: var(--size-12);
   height: 100%;
+  box-sizing: border-box;
 }
 
 .info-content.large-board-info {
@@ -601,92 +544,6 @@ const gameEndMessage = computed(() => {
   display: flex;
   flex-direction: column;
   gap: var(--size-8);
-}
-
-.coach-choices {
-  display: flex;
-  gap: var(--size-8);
-}
-
-/* 解説の切り替え。選択肢より小さく、縦積みにせず1行に収める。 */
-.coach-views {
-  display: flex;
-  gap: var(--size-4);
-}
-
-.coach-view-button {
-  flex: 1;
-  padding: var(--size-8) var(--size-4);
-  font-size: var(--size-12);
-}
-
-.coach-view-button.is-active {
-  background: var(--gradient-button-primary);
-  border-color: transparent;
-  font-weight: 500;
-}
-
-.coach-choice-button {
-  flex: 1;
-}
-
-/* 用語パネル（右パネル下部。学習シナリオの情報パネルに寄せた見た目）。 */
-.coach-glossary {
-  padding: var(--size-8);
-  background: var(--color-background-secondary);
-  border-radius: var(--size-8);
-  /* 高さ100%のflex列内で潰れて1行だけ見切れるのを防ぐ（2026-08-02 実機）。
-     残余スペースに伸び、収まらない分はパネル内スクロール。 */
-  flex: 1 1 auto;
-  min-height: var(--size-48);
-  max-height: var(--size-150);
-  overflow-y: auto;
-}
-
-.coach-glossary-list {
-  margin: 0;
-}
-
-/* 用語がまだ出てきていないときのプレースホルダ。 */
-.coach-glossary-placeholder {
-  margin: 0;
-  font-size: var(--size-12);
-  color: var(--color-text-secondary);
-  opacity: 0.6;
-}
-
-/* 右カラムは狭いので「用語 — 説明」を1つの折り返し行に流し込む。 */
-.coach-glossary-term {
-  display: inline;
-  font-size: var(--size-12);
-  font-weight: 500;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.coach-glossary-term::after {
-  content: " — ";
-  color: var(--color-text-secondary);
-  font-weight: 300;
-}
-
-.coach-glossary-text {
-  display: inline;
-  font-size: var(--size-11);
-  color: var(--color-text-secondary);
-  margin: 0;
-  line-height: 1.4;
-}
-
-.coach-glossary-text::after {
-  content: "";
-  display: block;
-  margin-bottom: var(--size-4);
-}
-
-.coach-choice-button:first-child {
-  background: var(--gradient-button-primary);
-  border-color: transparent;
 }
 
 .endgame-controls {
@@ -778,6 +635,11 @@ const gameEndMessage = computed(() => {
   width: 100%;
   height: 100%;
   box-sizing: border-box;
+}
+
+/* 右パネルが下端まで伸びるとき（指導対局）は、右の空き列を持たない。 */
+.character-dialog.is-two-column {
+  grid-template-columns: 4fr 8fr;
 }
 
 .dialog-avatar {

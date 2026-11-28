@@ -74,8 +74,18 @@ function splitMoves(history: string): string[] {
   return history.trim().split(/\s+/).filter(Boolean);
 }
 
+/**
+ * 先読みが終わったときの通知。評価の応答待ちとは別に、結果が届いたその場で呼ぶ
+ * （着手前に詰みを知らせるヒントが使う）。保持済みの結果を使い回すときは呼ばない。
+ */
+export type CoachPrecomputedListener = (
+  positionHistory: string,
+  result: CoachPrecomputeResult,
+) => void;
+
 export function createCoachEvalClient(
   createWorker: () => WorkerLike,
+  onPrecomputed?: CoachPrecomputedListener,
 ): CoachEvalClient {
   let worker: WorkerLike | null = null;
   let nextId = 0;
@@ -159,6 +169,9 @@ export function createCoachEvalClient(
         return;
       }
       pre.result = (message.result as CoachPrecomputeResult | null) ?? null;
+      if (pre.result) {
+        onPrecomputed?.(pre.key, pre.result);
+      }
       const waiters = pre.waiters.splice(0);
       for (const waiter of waiters) {
         waiter();

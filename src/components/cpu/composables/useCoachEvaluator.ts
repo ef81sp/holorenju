@@ -13,6 +13,7 @@ import { onUnmounted } from "vue";
 import {
   createCoachEvalClient,
   type CoachEvalClient,
+  type CoachPrecomputedListener,
   type WorkerLike,
 } from "@/logic/cpu/coach/coachEvalClient";
 import ReviewWorker from "@/logic/cpu/review.worker?worker";
@@ -41,8 +42,13 @@ function createReviewWorker(): WorkerLike {
   return adapter;
 }
 
-export function useCoachEvaluator(): UseCoachEvaluatorReturn {
-  const { dispose, ...client } = createCoachEvalClient(createReviewWorker);
+export function useCoachEvaluator(
+  onPrecomputed?: CoachPrecomputedListener,
+): UseCoachEvaluatorReturn {
+  const { dispose, ...client } = createCoachEvalClient(
+    createReviewWorker,
+    onPrecomputed,
+  );
 
   onUnmounted(dispose);
 

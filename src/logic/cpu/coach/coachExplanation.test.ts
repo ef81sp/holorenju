@@ -131,6 +131,17 @@ describe("buildExplanation: 詰みの流れ（要求時）", () => {
     expect(flow?.marks).toEqual([{ positions: [p("C3")], markType: "cross" }]);
   });
 
+  test("流れのビューは詰み木を持つ（相手の受けを選んで手順をたどるため）", () => {
+    const intervention = missedWin();
+    const flow = buildExplanation(intervention, "fubuki", {
+      playerColor: "white",
+    }).views.find((v) => v.id === "flow");
+    expect(flow?.flowTree).toEqual({
+      tree: intervention.forcedWinTree,
+      firstColor: "white",
+    });
+  });
+
   test("流れがあるときは既定ビューのセリフがボタンを案内する", () => {
     const [view] = buildExplanation(missedWin(), "fubuki").views;
     expect(view!.messages.map((m) => m.text).join("")).toContain("詰みの流れ");

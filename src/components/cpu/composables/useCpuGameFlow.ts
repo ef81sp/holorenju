@@ -34,7 +34,10 @@ import type {
 } from "./useCpuDialogue";
 import type { UseCpuPlayerReturn } from "./useCpuPlayer";
 
-import { useCoachGameFlow } from "./useCoachGameFlow";
+import {
+  useCoachGameFlow,
+  type UseCoachGameFlowReturn,
+} from "./useCoachGameFlow";
 
 /**
  * useCpuGameFlow の依存注入
@@ -95,6 +98,10 @@ export interface UseCpuGameFlowReturn {
   flowStones: Ref<CoachFlowStone[]>;
   /** 現在表示中の解説に登場する連珠用語のグロス（右パネル表示用。07） */
   glossaryEntries: Ref<{ term: string; text: string }[]>;
+  /** 「詰みの流れ」で相手の受けが複数ある局面 */
+  flowBranchPoints: UseCoachGameFlowReturn["flowBranchPoints"];
+  /** 相手の受けを選び直す */
+  selectFlowBranch: UseCoachGameFlowReturn["selectFlowBranch"];
   /** ゲームを開始（onMounted / リマッチ共通の中核処理） */
   startGame: () => void;
   /** プレイヤーの着手処理 */
@@ -378,6 +385,8 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     selectExplanationView: coachFlow.selectExplanationView,
     flowStones: coachFlow.flowStones,
     glossaryEntries: coachFlow.glossaryEntries,
+    flowBranchPoints: coachFlow.flowBranchPoints,
+    selectFlowBranch: coachFlow.selectFlowBranch,
     startGame,
     handlePlaceStone,
     cpuMove,

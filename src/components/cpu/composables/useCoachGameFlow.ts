@@ -17,11 +17,13 @@
 
 import { ref, watch, type Ref } from "vue";
 
+import type { CoachFlowBranchPoint } from "@/logic/cpu/coach/coachFlowBranches";
 import type { CharacterType } from "@/types/character";
 import type {
   CoachChoice,
   CoachFlowStone,
   CoachIntervention,
+  CoachPrecomputeResult,
 } from "@/types/coach";
 import type { BoardState, Position } from "@/types/game";
 
@@ -32,6 +34,7 @@ import {
 import {
   buildApprovalMessage,
   buildRedoGuideMessage,
+  buildWinHintMessage,
 } from "@/logic/cpu/coach/coachDialogues";
 import { COACH_DEADLINE_MS } from "@/logic/cpu/coach/coachEvalLimits";
 import {
@@ -118,6 +121,10 @@ export interface UseCoachGameFlowReturn {
   flowStones: Ref<CoachFlowStone[]>;
   /** 現在表示中の解説に登場する連珠用語のグロス（右パネル表示用。07） */
   glossaryEntries: Ref<{ term: string; text: string }[]>;
+  /** 「詰みの流れ」で相手の受けが複数ある局面 */
+  flowBranchPoints: Ref<CoachFlowBranchPoint[]>;
+  /** 相手の受けを選び直す */
+  selectFlowBranch: (key: string, optionId: string) => void;
   /** プレイヤー着手後に評価と CPU 思考を並列開始する */
   runCoachedMove: () => Promise<void>;
   /** 介入 UI の選択（"redo" / "proceed"）を処理する */
@@ -148,7 +155,7 @@ export function useCoachGameFlow(
     evaluateMove,
     abortEvaluation,
     cancel: cancelEval,
-  } = useCoachEvaluator();
+  } = useCoachEvaluator(showWinHint);
 
   const isActive = ref(false);
   const view = useCoachExplanationView(showCoachMessage);
@@ -213,6 +220,34 @@ export function useCoachGameFlow(
       { id: "redo", text: "打ち直す" },
       { id: "proceed", text: "このまま進む" },
     ]);
+  }
+
+  /**
+   * 着手前のヒント: 先読みが着手より先に終わり、自分の詰みが見つかったら
+   * 「詰みがあるよ」とだけ知らせる（設定でオフにできる）。
+   *
+   * 打ち直し待ちの間は出さない（提示手を既に示している）。
+   */
+  function showWinHint(
+    positionHistory: string,
+    result: CoachPrecomputeResult,
+  ): void {
+    if (
+      !preferencesStore.coachWinHint ||
+      !result.ownWin ||
+      isActive.value ||
+      pendingRedo ||
+      cpuGameStore.isGameOver ||
+      !cpuGameStore.isPlayerTurn ||
+      positionHistory !== historyString()
+    ) {
+      return;
+    }
+    const hint = buildWinHintMessage(
+      toCoachCharacter(cpuCharacter.value),
+      result.ownWin.type === "double-mise",
+    );
+    showCoachMessage({ text: hint.text, emotion: hint.emotion });
   }
 
   /** 打ち直し待ちの間、提示手のマークとガイドセリフを盤に残す。 */
@@ -481,6 +516,8 @@ export function useCoachGameFlow(
     selectExplanationView: view.selectExplanationView,
     flowStones: view.flowStones,
     glossaryEntries: view.glossaryEntries,
+    flowBranchPoints: view.flowBranchPoints,
+    selectFlowBranch: view.selectFlowBranch,
     runCoachedMove,
     selectCoachChoice,
     cancel,

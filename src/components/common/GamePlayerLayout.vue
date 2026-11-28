@@ -11,13 +11,14 @@ import { ref, computed } from "vue";
 
 import { useBoardSize } from "@/components/scenarios/ScenarioPlayer/composables/useBoardSize";
 
-interface Props {
+const { largeBoard = false, tallInfo = false } = defineProps<{
   largeBoard?: boolean;
-}
-
-withDefaults(defineProps<Props>(), {
-  largeBoard: false,
-});
+  /**
+   * 右の説明部を下端まで伸ばす（セリフ部は左 2 列だけを使う）。
+   * 右に並べるものが多い画面（指導対局）で使う。
+   */
+  tallInfo?: boolean;
+}>();
 
 // boardFrameRefを親に公開
 const boardFrameRef = ref<HTMLElement | null>(null);
@@ -32,7 +33,12 @@ defineExpose({
 </script>
 
 <template>
-  <div :class="['game-player-layout', { 'large-board': largeBoard }]">
+  <div
+    :class="[
+      'game-player-layout',
+      { 'large-board': largeBoard, 'tall-info': tallInfo },
+    ]"
+  >
     <!-- 操作セクション（左上 4×7）-->
     <div class="control-section-slot">
       <div class="control-header">
@@ -154,6 +160,15 @@ defineExpose({
   display: flex;
   justify-content: center;
   min-height: 0;
+}
+
+/* 右の説明部を下端まで伸ばす */
+.tall-info .info-section-slot {
+  grid-row: 1 / -1;
+}
+
+.tall-info .dialog-section-slot {
+  grid-column: 1 / 3;
 }
 
 /* 盤面拡大モード */

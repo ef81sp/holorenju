@@ -17,6 +17,11 @@ import type {
   CoachMark,
 } from "@/types/coach";
 
+import { buildAlternatingStones } from "@/logic/cpu/coach/coachExplanation";
+import {
+  resolveFlowLine,
+  type CoachFlowBranchPoint,
+} from "@/logic/cpu/coach/coachFlowBranches";
 import { termsIn } from "@/logic/cpu/coach/coachGlossary";
 import { useBoardStore } from "@/stores/boardStore";
 
@@ -41,6 +46,10 @@ export interface UseCoachExplanationViewReturn {
   flowStones: Ref<CoachFlowStone[]>;
   /** 表示中の解説に登場する連珠用語（右パネルの用語パネル） */
   glossaryEntries: Ref<{ term: string; text: string }[]>;
+  /** 「詰みの流れ」で相手の受けが複数ある局面（右パネルで受けを選ぶ） */
+  flowBranchPoints: Ref<CoachFlowBranchPoint[]>;
+  /** 相手の受けを選び直す（盤の手順を差し替える） */
+  selectFlowBranch: (key: string, optionId: string) => void;
   /** 解説を出す。導入 → 既定ビューの本文の順に 1 つずつ見せ、最後に選択肢を添える */
   showExplanation: (
     explanation: CoachExplanation,
@@ -71,6 +80,7 @@ export function useCoachExplanationView(
   const activeViewId = ref("");
   const flowStones = ref<CoachFlowStone[]>([]);
   const glossaryEntries = ref<{ term: string; text: string }[]>([]);
+  const flowBranchPoints = ref<CoachFlowBranchPoint[]>([]);
 
   /** 未表示の解説メッセージ（1つずつ見せる） */
   let messageQueue: CoachExplanationMessage[] = [];
@@ -85,10 +95,13 @@ export function useCoachExplanationView(
    * 提示手のガイドだけを出す。
    */
   let guideMarks: CoachMark[] | null = null;
+  /** 「詰みの流れ」で選んだ相手の受け（解説ごと。ビューを切り替えても残す） */
+  let flowSelection: Record<string, string> = {};
 
   function clearBoard(): void {
     boardStore.clearMarks();
     flowStones.value = [];
+    flowBranchPoints.value = [];
     glossaryEntries.value = [];
   }
 
@@ -99,6 +112,7 @@ export function useCoachExplanationView(
     pendingChoices = null;
     currentExplanation = null;
     guideMarks = null;
+    flowSelection = {};
     explanationViews.value = [];
     activeViewId.value = "";
   }
@@ -117,7 +131,17 @@ export function useCoachExplanationView(
   /** ビューの盤面マークと仮石を差し替える。 */
   function applyView(view: CoachExplanationView | undefined): void {
     boardStore.clearMarks();
-    flowStones.value = view?.stones ?? [];
+    if (view?.flowTree) {
+      const line = resolveFlowLine(view.flowTree.tree, flowSelection);
+      flowStones.value = buildAlternatingStones(
+        line.moves,
+        view.flowTree.firstColor,
+      );
+      flowBranchPoints.value = line.branchPoints;
+    } else {
+      flowStones.value = view?.stones ?? [];
+      flowBranchPoints.value = [];
+    }
     if (guideMarks) {
       // 仮石の番号「1」が提示手に乗るので、仮石があるときはガイドのマークを重ねない。
       if (flowStones.value.length === 0) {
@@ -156,6 +180,7 @@ export function useCoachExplanationView(
     const [defaultView] = explanation.views;
     pendingChoices = choices;
     currentExplanation = explanation;
+    flowSelection = {};
     explanationViews.value = explanation.views.map((v) => ({
       id: v.id,
       label: v.label,
@@ -181,6 +206,17 @@ export function useCoachExplanationView(
     messageQueue = [...view.messages];
     updateGlossary(currentExplanation.lead, view.messages);
     showNextMessage();
+  }
+
+  function selectFlowBranch(key: string, optionId: string): void {
+    const view = currentExplanation?.views.find(
+      (v) => v.id === activeViewId.value,
+    );
+    if (!view?.flowTree) {
+      return;
+    }
+    flowSelection = { ...flowSelection, [key]: optionId };
+    applyView(view);
   }
 
   function advanceMessage(): void {
@@ -210,6 +246,8 @@ export function useCoachExplanationView(
     activeViewId,
     flowStones,
     glossaryEntries,
+    flowBranchPoints,
+    selectFlowBranch,
     showExplanation,
     selectExplanationView,
     advanceMessage,

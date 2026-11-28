@@ -143,6 +143,53 @@ describe("createCoachEvalClient: 先読み", () => {
   });
 });
 
+describe("createCoachEvalClient: 先読みの完了の通知", () => {
+  function setupWithListener(): {
+    client: ReturnType<typeof createCoachEvalClient>;
+    worker: () => FakeWorker;
+    notified: [string, CoachPrecomputeResult][];
+  } {
+    const workers: FakeWorker[] = [];
+    const notified: [string, CoachPrecomputeResult][] = [];
+    const client = createCoachEvalClient(
+      () => {
+        const worker = new FakeWorker();
+        workers.push(worker);
+        return worker;
+      },
+      (history, result) => {
+        notified.push([history, result]);
+      },
+    );
+    return { client, worker: () => workers[workers.length - 1]!, notified };
+  }
+
+  test("結果が届いたら、局面と結果を知らせる", () => {
+    const { client, worker, notified } = setupWithListener();
+    client.precompute("H8 I9");
+    expect(notified).toEqual([]);
+    answerPrecompute(worker());
+    expect(notified).toEqual([["H8 I9", NO_WIN]]);
+  });
+
+  test("失敗した先読みと、保持済みの結果の使い回しは知らせない", () => {
+    const { client, worker, notified } = setupWithListener();
+    client.precompute("H8 I9");
+    answerPrecompute(worker(), null);
+    client.precompute("H8 I9");
+    expect(notified).toEqual([]);
+  });
+
+  test("局面が変わった後に届いた古い結果は知らせない", () => {
+    const { client, worker, notified } = setupWithListener();
+    client.precompute("H8 I9");
+    const old = worker();
+    client.precompute("H8 I9 I8 J8");
+    answerPrecompute(old);
+    expect(notified).toEqual([]);
+  });
+});
+
 describe("createCoachEvalClient: 評価", () => {
   test("先読みが終わっていれば、その結果を添えて評価を要求する", () => {
     const { client, current } = setup();
