@@ -34,6 +34,12 @@ interface Props {
   lines?: Line[];
   playerColor?: "black" | "white";
   stoneLabels?: Map<string, StoneLabel>;
+  /**
+   * 一時的に描かない石（ストアの石のうち、この点にあるもの）。
+   * 盤の石は `boardState` とストアの石の 2 系統で描くので、`boardState` から
+   * 外すだけではストア側の石が残る。
+   */
+  hiddenStone?: Position;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -47,6 +53,7 @@ const props = withDefaults(defineProps<Props>(), {
   lines: undefined,
   playerColor: "black",
   stoneLabels: undefined,
+  hiddenStone: undefined,
 });
 
 // Emits
@@ -147,7 +154,16 @@ const stoneLabelConfigs = computed<StoneLabelConfig[]>(() => {
 });
 
 // シナリオ用の石（boardStore.stonesから）
-const scenarioStones = computed(() => boardStore.stones);
+const scenarioStones = computed(() => {
+  const hidden = props.hiddenStone;
+  return hidden
+    ? boardStore.stones.filter(
+        (stone) =>
+          stone.position.row !== hidden.row ||
+          stone.position.col !== hidden.col,
+      )
+    : boardStore.stones;
+});
 
 // シナリオ用のマーク・ライン（Props優先、なければboardStoreから）
 const scenarioMarks = computed(() => props.marks ?? boardStore.marks);

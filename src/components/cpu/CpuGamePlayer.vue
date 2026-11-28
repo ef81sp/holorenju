@@ -327,6 +327,7 @@ const gameEndMessage = computed(() => {
           :player-color="playerColor"
           :board-state="displayBoardState"
           :stone-labels="stoneLabels"
+          :hidden-stone="hiddenStone ?? undefined"
           :marks="displayMarks"
           :cursor-position="
             keyboardNav.isCursorActivated.value
