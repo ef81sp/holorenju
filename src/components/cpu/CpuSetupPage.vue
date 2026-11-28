@@ -206,9 +206,11 @@ const handleBack = (): void => {
                 class="coach-toggle-input"
               />
               <span class="coach-toggle-text">
-                <span class="coach-toggle-label">より良い手を教えてもらう</span>
+                <span class="coach-toggle-label">
+                  詰みの見逃しを教えてもらう
+                </span>
                 <span class="coach-toggle-description">
-                  悪手のとき最善手を提示し、打ち直せます
+                  詰みや受けを見逃したとき、打ち直せます
                 </span>
               </span>
             </label>
