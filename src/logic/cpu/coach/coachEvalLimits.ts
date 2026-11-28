@@ -1,0 +1,153 @@
+/**
+ * 指導対局の評価（詰み探索だけ）の時間上限
+ *
+ * docs/coach-mode/08-forced-win-only.md §3.4。評価は着手ごとに走るので、手順ごとに
+ * 上限を置き、最悪の和をフロー側の締切より短く保つ（`worstCaseMs` をテストで固定）。
+ * 値は初期値。実プレイの計測で配り直す。
+ */
+
+import type { PlayedForcedWinLimits } from "../review/evaluatePlayedMove";
+import type {
+  MiseVCFSearchOptions,
+  VCFSearchOptions,
+  VCTSearchOptions,
+} from "../search/types";
+
+import {
+  CANDIDATE_VERIFY_VCT_OPTIONS,
+  type ForcedLossCheckOptions,
+} from "../review/forcedLossCheck";
+import {
+  COACH_FORCED_WIN_LIMITS,
+  type ForcedWinSearchLimits,
+} from "../review/reviewConstants";
+
+/** フロー側の締切（ms）。評価の最悪の和はこれより短くする。 */
+export const COACH_DEADLINE_MS = 8_000;
+
+const NODE_CAP = 200_000;
+
+/**
+ * 相手の詰みの検査（`checkForcedLoss`）の上限を作る。
+ *
+ * `checkForcedLoss` は四追い系で最悪 4 回探索する（相手の四追い → 自分の四追い
+ * （フクミ手の確認）→ 相手のミセ四追い → 相手の初手の後に自分の四追いが残るか）。
+ * 1 回あたりの上限を `perSearchMs` にすると、四追い系は `4 × perSearchMs` に収まる。
+ *
+ * @param vctMs 相手の追い詰めの探索に使う時間。省略すると追い詰めは見ない
+ */
+export function forcedLossOptionsFor(
+  perSearchMs: number,
+  vctMs?: number,
+): ForcedLossCheckOptions {
+  const vcfOptions: VCFSearchOptions = {
+    maxDepth: 16,
+    timeLimit: perSearchMs,
+    maxNodes: NODE_CAP,
+  };
+  const miseVcfOptions: MiseVCFSearchOptions = {
+    vcfOptions: { maxDepth: 12, timeLimit: perSearchMs, maxNodes: NODE_CAP },
+    timeLimit: perSearchMs,
+  };
+  if (vctMs === undefined) {
+    return {
+      vcfOptions,
+      miseVcfOptions,
+      vctOptions: CANDIDATE_VERIFY_VCT_OPTIONS,
+      skipVCT: true,
+    };
+  }
+  return {
+    vcfOptions,
+    miseVcfOptions,
+    vctOptions: {
+      ...CANDIDATE_VERIFY_VCT_OPTIONS,
+      timeLimit: vctMs,
+      vcfOptions: {
+        ...CANDIDATE_VERIFY_VCT_OPTIONS.vcfOptions,
+        timeLimit: vctMs,
+      },
+    },
+  };
+}
+
+/**
+ * 受けの候補 1 つの検査の上限。配分 `shareMs` の半分を四追い系（4 探索）、半分を
+ * 追い詰めに使う。
+ *
+ * 受けの検査は相手の追い詰めまで見る。四追いだけ消えても追い詰めが残る受けを
+ * 「ここに受ければ消せた」と提示しないため（2026-11-28 の新旧照合で、四追いしか
+ * 見ない検査を通った受けの 2 割強に相手の追い詰めが残っていた）。
+ */
+export function defenseCheckOptionsFor(
+  shareMs: number,
+): ForcedLossCheckOptions {
+  return forcedLossOptionsFor(shareMs / 2 / FORCED_LOSS_SEARCHES, shareMs / 2);
+}
+
+/** `checkForcedLoss` 1 回の最悪の探索回数（上のコメント参照）。 */
+const FORCED_LOSS_SEARCHES = 4;
+
+/** 手順 1: 自分の詰み（四追い / ミセ四追い / 追い詰め）。 */
+export const COACH_OWN_WIN_LIMITS: ForcedWinSearchLimits =
+  COACH_FORCED_WIN_LIMITS;
+
+/** 手順 2: 詰みの初手の検査（1 探索あたり）。 */
+export const COACH_FIRST_MOVE_CHECK_MS = 125;
+
+/** 手順 3: 実手が詰みの手か。 */
+const PLAYED_VCT: VCTSearchOptions = {
+  maxDepth: 6,
+  timeLimit: 300,
+  maxNodes: NODE_CAP,
+  vcfOptions: { maxDepth: 16 },
+  collectBranches: false,
+};
+export const COACH_PLAYED_WIN_LIMITS: PlayedForcedWinLimits = {
+  vcf: { maxDepth: 16, timeLimit: 400, maxNodes: NODE_CAP },
+  vct: PLAYED_VCT,
+  vctFirstMoveCheck: PLAYED_VCT,
+};
+
+/** 手順 4: 実手の後の相手の詰み（1 探索あたり）。 */
+export const COACH_OPPONENT_WIN_MS = 250;
+
+/** 手順 5: 受けの検査。候補の合計の予算と、検査する候補の数。 */
+export const COACH_DEFENSE_BUDGET_MS = 1_000;
+export const COACH_DEFENSE_MAX_CANDIDATES = 8;
+
+/**
+ * 受けの候補 `index`（0 始まり）に配る時間（ms）。
+ *
+ * 先頭に予算の半分、残りを残りの候補で等分する（先頭は相手の詰みの初手の点で、
+ * 受けとして通る見込みが一番高い。短い持ち時間で打ち切られるのを避ける）。
+ */
+export function defenseShareMs(index: number, candidateCount: number): number {
+  if (candidateCount <= 1) {
+    return COACH_DEFENSE_BUDGET_MS;
+  }
+  const half = COACH_DEFENSE_BUDGET_MS / 2;
+  return index === 0 ? half : half / (candidateCount - 1);
+}
+
+/**
+ * 評価 1 回の最悪の所要時間（ms）。
+ *
+ * 「自分の詰みがあった」経路（手順 1＋2＋3）と「無かった」経路（手順 1＋2＋4＋5。
+ * 手順 2 で詰みが取り消されて 4 へ進む場合を含む）の大きい方。
+ */
+export function worstCaseMs(): number {
+  const { vcf, miseVcf, vct, vctTotalBudgetMs } = COACH_OWN_WIN_LIMITS;
+  const step1 =
+    (vcf.timeLimit ?? Infinity) +
+    (miseVcf.timeLimit ?? Infinity) +
+    (vctTotalBudgetMs ?? vct.timeLimit ?? Infinity);
+  const step2 = COACH_FIRST_MOVE_CHECK_MS * FORCED_LOSS_SEARCHES;
+  const step3 =
+    (COACH_PLAYED_WIN_LIMITS.vcf.timeLimit ?? Infinity) +
+    (COACH_PLAYED_WIN_LIMITS.vct.timeLimit ?? Infinity) +
+    (COACH_PLAYED_WIN_LIMITS.vctFirstMoveCheck.timeLimit ?? Infinity);
+  const step4 = COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES;
+  const step5 = COACH_DEFENSE_BUDGET_MS;
+  return Math.max(step1 + step2 + step3, step1 + step2 + step4 + step5);
+}

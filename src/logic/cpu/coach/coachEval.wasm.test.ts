@@ -1,0 +1,269 @@
+/**
+ * 指導対局の評価（詰み探索だけ）の実局面テスト（docs/coach-mode/08 §3）
+ *
+ * 局面は「着手前の棋譜」と「実手」で与える。棋譜は黒白交互で、合法性より
+ * 形の作りやすさを優先している（隅の石は手数合わせ）。
+ */
+
+import { describe, expect, test } from "vitest";
+
+import type { CoachEvalResult } from "@/types/coach";
+
+import {
+  createBoardFromRecord,
+  formatMove,
+  parseMove,
+} from "@/logic/gameRecordParser";
+
+import { detectForcedWin } from "../review/forcedWinDetection";
+import { preloadForbiddenWasm } from "../wasm/forbiddenAdapter";
+import { loadWasmModule } from "../wasm/loader";
+import { WasmSearchEngine } from "../wasm/searchEngine";
+import { preloadThreatWasm } from "../wasm/threatAdapter";
+import { decideFromCoachEval } from "./coachDecision";
+import {
+  defenseCandidates,
+  executeCoachEval,
+  precomputeCoachEval,
+} from "./coachEval";
+import { COACH_OWN_WIN_LIMITS } from "./coachEvalLimits";
+
+const engine = new WasmSearchEngine(await loadWasmModule());
+await preloadThreatWasm();
+await preloadForbiddenWasm();
+
+function evaluate(record: string, played: string): CoachEvalResult {
+  const { board, nextColor } = createBoardFromRecord(record);
+  return executeCoachEval(
+    board,
+    nextColor as "black" | "white",
+    parseMove(played),
+    engine,
+  );
+}
+
+function category(record: string, played: string): string | null {
+  return (
+    decideFromCoachEval(evaluate(record, played), parseMove(played))
+      ?.category ?? null
+  );
+}
+
+// 黒の活三（H8 I8 J8）。黒番。G8 か K8 で達四。
+const BLACK_OPEN_THREE = "H8 A1 I8 A15 J8 O1";
+// 白の活三（H9 I9 J9）。黒番。黒は離れた石だけ。
+const WHITE_OPEN_THREE = "A1 H9 A15 I9 O1 J9";
+// 白の達四（H9 I9 J9 K9）。黒番。どう打っても負け。
+const WHITE_OPEN_FOUR = "A1 H9 A15 I9 O1 J9 O15 K9";
+
+describe("executeCoachEval: 自分の詰み", () => {
+  test("詰みがあるのに離れた点に打てば missedWin", () => {
+    const result = evaluate(BLACK_OPEN_THREE, "C3");
+    expect(result.ownWin?.type).toBe("vcf");
+    expect(result.playedWins).toBe(false);
+    expect(category(BLACK_OPEN_THREE, "C3")).toBe("missedWin");
+  });
+
+  test("提示する初手は達四の点で、詰み木が付く", () => {
+    const { ownWin } = evaluate(BLACK_OPEN_THREE, "C3");
+    expect(["G8", "K8"]).toContain(formatMove(ownWin!.firstMove));
+    expect(ownWin!.tree).toBeDefined();
+  });
+
+  test("詰みの初手を打てば介入しない", () => {
+    const { ownWin } = evaluate(BLACK_OPEN_THREE, "C3");
+    const first = formatMove(ownWin!.firstMove);
+    expect(category(BLACK_OPEN_THREE, first)).toBeNull();
+  });
+
+  test("別の詰み筋（もう一方の達四の点）を打っても介入しない", () => {
+    const { ownWin } = evaluate(BLACK_OPEN_THREE, "C3");
+    const other = formatMove(ownWin!.firstMove) === "G8" ? "K8" : "G8";
+    const result = evaluate(BLACK_OPEN_THREE, other);
+    expect(result.playedWins).toBe(true);
+    expect(category(BLACK_OPEN_THREE, other)).toBeNull();
+  });
+
+  test("自分に詰みがあるときは相手の詰みを調べない", () => {
+    const result = evaluate(BLACK_OPEN_THREE, "C3");
+    expect(result.opponentWin).toBeNull();
+    expect(result.safeDefense).toBeNull();
+  });
+});
+
+describe("executeCoachEval: 相手の詰み", () => {
+  test("相手の活三を放置すれば allowedLoss。提示手は三を止める点", () => {
+    const result = evaluate(WHITE_OPEN_THREE, "C3");
+    expect(result.ownWin).toBeNull();
+    expect(result.opponentWin?.type).toBe("vcf");
+    expect(["G9", "K9"]).toContain(formatMove(result.safeDefense!));
+    expect(category(WHITE_OPEN_THREE, "C3")).toBe("allowedLoss");
+  });
+
+  test("相手の活三を止めれば介入しない", () => {
+    expect(category(WHITE_OPEN_THREE, "G9")).toBeNull();
+    expect(category(WHITE_OPEN_THREE, "K9")).toBeNull();
+  });
+
+  test("受けが無い（相手の達四）ときは介入しない", () => {
+    const result = evaluate(WHITE_OPEN_FOUR, "C3");
+    expect(result.opponentWin).not.toBeNull();
+    expect(result.safeDefense).toBeNull();
+    expect(category(WHITE_OPEN_FOUR, "C3")).toBeNull();
+  });
+
+  test("静かな局面では何も出ない", () => {
+    const result = evaluate("H8 I9 I8", "G7");
+    expect(result).toEqual({
+      ownWin: null,
+      playedWins: false,
+      opponentWin: null,
+      safeDefense: null,
+    });
+  });
+});
+
+// 黒の両ミセ: I6 を打つと、K8（縦の止め四＋斜めの跳び三 K8・I6・H5）と
+// G8（縦の止め四＋斜めの跳び三 G8・I6・J5）の 2 か所で四三ができる。白は K12・G12 で縦を片側だけ止めている。
+const BLACK_DOUBLE_MISE =
+  "K9 K12 K10 G12 K11 A1 H5 A15 G9 O1 G10 O15 G11 A8 J5 O8 B3 N2";
+// 同じ形で、白に四四の点 F3 がある（横 C3-E3 と縦 F4-F6 の止め三。B3・F7 は黒）。
+// 黒が両ミセを打っても白 F3 で負けるので、両ミセは成立しない。
+const BLACK_DOUBLE_MISE_REFUTED =
+  "K9 K12 K10 G12 K11 C3 H5 D3 G9 E3 G10 F4 G11 F5 J5 F6 B3 A1 F7 O15";
+// 白の活三に加えて、黒に止め三（C1 D1 E1、B1 は白）。黒 F1 は四になる。
+const WHITE_OPEN_THREE_BLACK_HAS_FOUR = "C1 H9 D1 I9 E1 J9 A15 B1";
+
+describe("executeCoachEval: 両ミセ", () => {
+  test("両ミセの見逃しは missedDoubleMise。標的点が 2 つ以上付く", () => {
+    const result = evaluate(BLACK_DOUBLE_MISE, "C13");
+    expect(result.ownWin?.type).toBe("double-mise");
+    expect(result.ownWin?.doubleMiseTargets?.length).toBeGreaterThanOrEqual(2);
+    expect(category(BLACK_DOUBLE_MISE, "C13")).toBe("missedDoubleMise");
+  });
+
+  test("両ミセの手を打てば介入しない", () => {
+    const { ownWin } = evaluate(BLACK_DOUBLE_MISE, "C13");
+    const first = formatMove(ownWin!.firstMove);
+    expect(category(BLACK_DOUBLE_MISE, first)).toBeNull();
+  });
+
+  test("相手に四四があれば両ミセは成立しない（見逃しと言わず、受けを勧める）", () => {
+    // 前提: 両ミセの検出そのものは成立と答える（相手の反撃として見るのは活三と
+    // 四三だけ）。取り消すのは初手の検査（手順 2）。
+    const { board } = createBoardFromRecord(BLACK_DOUBLE_MISE_REFUTED);
+    const raw = detectForcedWin(
+      board,
+      "black",
+      false,
+      false,
+      engine,
+      COACH_OWN_WIN_LIMITS,
+    );
+    expect(raw.forcedWinType).toBe("double-mise");
+
+    const result = evaluate(BLACK_DOUBLE_MISE_REFUTED, "C13");
+    expect(result.ownWin).toBeNull();
+    expect(formatMove(result.safeDefense!)).toBe("F3");
+    expect(category(BLACK_DOUBLE_MISE_REFUTED, "C13")).toBe("allowedLoss");
+  });
+});
+
+describe("executeCoachEval: 実手の後に自分の四がある", () => {
+  test("相手の活三を放置しても、自分の四を打っていれば相手の詰みを調べない", () => {
+    const result = evaluate(WHITE_OPEN_THREE_BLACK_HAS_FOUR, "F1");
+    expect(result.ownWin).toBeNull();
+    expect(result.opponentWin).toBeNull();
+    expect(category(WHITE_OPEN_THREE_BLACK_HAS_FOUR, "F1")).toBeNull();
+  });
+
+  test("同じ局面で四でも受けでもない手なら allowedLoss", () => {
+    expect(category(WHITE_OPEN_THREE_BLACK_HAS_FOUR, "C13")).toBe(
+      "allowedLoss",
+    );
+  });
+});
+
+describe("executeCoachEval: 先読み", () => {
+  test.each([
+    [BLACK_OPEN_THREE, "C3"],
+    [BLACK_OPEN_THREE, "G8"],
+    [WHITE_OPEN_THREE, "C3"],
+    [WHITE_OPEN_THREE, "G9"],
+  ])("先読みあり・なしで同じ結果になる（%s → %s）", (record, played) => {
+    const { board, nextColor } = createBoardFromRecord(record);
+    const color = nextColor as "black" | "white";
+    const precomputed = precomputeCoachEval(board, color, engine);
+    const withPre = executeCoachEval(
+      board,
+      color,
+      parseMove(played),
+      engine,
+      precomputed,
+    );
+    expect(withPre).toEqual(evaluate(record, played));
+  });
+
+  test("評価は盤面を元に戻す", () => {
+    const { board, nextColor } = createBoardFromRecord(WHITE_OPEN_THREE);
+    const before = JSON.stringify(board);
+    executeCoachEval(
+      board,
+      nextColor as "black" | "white",
+      parseMove("C3"),
+      engine,
+    );
+    expect(JSON.stringify(board)).toBe(before);
+  });
+});
+
+describe("defenseCandidates", () => {
+  test("相手の攻めの点を先に、続けて自分の受けの点を並べる", () => {
+    const { board } = createBoardFromRecord(WHITE_OPEN_THREE);
+    const sequence = ["G9", "F9", "K9"].map((m) => parseMove(m));
+    const got = defenseCandidates(board, "black", sequence).map((p) =>
+      formatMove(p),
+    );
+    expect(got).toEqual(["G9", "K9", "F9"]);
+  });
+
+  test("石がある点と重複を除く", () => {
+    const { board } = createBoardFromRecord(WHITE_OPEN_THREE);
+    const sequence = ["H9", "G9", "G9"].map((m) => parseMove(m));
+    const got = defenseCandidates(board, "black", sequence).map((p) =>
+      formatMove(p),
+    );
+    expect(got.filter((m) => m === "G9")).toHaveLength(1);
+    expect(got).not.toContain("H9");
+  });
+
+  test("手順に出てこない受け（相手の三の反対側の端）も候補にする", () => {
+    const { board } = createBoardFromRecord(WHITE_OPEN_THREE);
+    const got = defenseCandidates(board, "black", [parseMove("G9")]).map((p) =>
+      formatMove(p),
+    );
+    expect(got[0]).toBe("G9");
+    expect(got).toContain("K9");
+  });
+
+  test("打つと自分の四ができる点を除く", () => {
+    // 黒の三（H8 I8 J8）の端 G8 は、打つと黒の四になる。
+    const { board } = createBoardFromRecord(BLACK_OPEN_THREE);
+    const sequence = ["G8", "C3"].map((m) => parseMove(m));
+    const got = defenseCandidates(board, "black", sequence).map((p) =>
+      formatMove(p),
+    );
+    expect(got).toEqual(["C3"]);
+  });
+
+  test("黒番では禁手の点を除く", () => {
+    // 黒の三三: H8 I8 と G9 G10 … G8 が三三の点になる形。
+    const record = "H8 A1 I8 A15 G9 O1 G10 O15";
+    const { board } = createBoardFromRecord(record);
+    const sequence = ["G8", "C3"].map((m) => parseMove(m));
+    const got = defenseCandidates(board, "black", sequence).map((p) =>
+      formatMove(p),
+    );
+    expect(got).toEqual(["C3"]);
+  });
+});

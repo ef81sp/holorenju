@@ -1,0 +1,36 @@
+/**
+ * 指導対局の評価の時間上限（docs/coach-mode/08 §3.4）
+ *
+ * 上限が締切を超えると「指導が何も言わなくなる」という気づきにくい壊れ方をする
+ * （2026-07-25 の実プレイで、評価が 10〜35 秒かかり介入が丸ごと破棄されていた）。
+ */
+
+import { describe, expect, test } from "vitest";
+
+import {
+  COACH_DEADLINE_MS,
+  COACH_DEFENSE_BUDGET_MS,
+  defenseShareMs,
+  worstCaseMs,
+} from "./coachEvalLimits";
+
+describe("指導対局の評価の時間上限", () => {
+  test("評価 1 回の最悪の和が締切より短い", () => {
+    expect(Number.isFinite(worstCaseMs())).toBe(true);
+    expect(worstCaseMs()).toBeLessThan(COACH_DEADLINE_MS);
+  });
+
+  test("受けの検査は先頭の候補に予算の半分を配る", () => {
+    expect(defenseShareMs(0, 6)).toBe(COACH_DEFENSE_BUDGET_MS / 2);
+  });
+
+  test("受けの検査の配分の合計は予算を超えない", () => {
+    for (const count of [1, 2, 3, 6]) {
+      let sum = 0;
+      for (let i = 0; i < count; i++) {
+        sum += defenseShareMs(i, count);
+      }
+      expect(sum).toBeLessThanOrEqual(COACH_DEFENSE_BUDGET_MS);
+    }
+  });
+});

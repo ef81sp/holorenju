@@ -239,3 +239,45 @@ export interface CoachExplanationOptions {
    */
   playedAssessment?: PlayedAssessment;
 }
+
+// ─── 詰み探索だけの評価（docs/coach-mode/08 §3） ─────────────────────
+
+/** 着手前の盤で見つけた自分の詰み（初手の検査を通ったもの）。 */
+export interface CoachOwnWin {
+  type: ForcedWinType;
+  /** 詰みの初手（提示する手） */
+  firstMove: Position;
+  /** 詰み木（「詰みの流れ」表示の出どころ。取れないときは無し） */
+  tree?: ForcedWinNode;
+  /** 両ミセの手の一覧（どれを打っても見逃しではない） */
+  doubleMiseMoves: Position[];
+  /** 両ミセで四三ができる点（type が double-mise のとき） */
+  doubleMiseTargets?: Position[];
+}
+
+/**
+ * 先読みの結果（08 §3.5）。着手前の盤だけで決まる部分（手順 1・2）。
+ */
+export interface CoachPrecomputeResult {
+  ownWin: CoachOwnWin | null;
+}
+
+/** 実手の後の盤で見つけた相手の詰み。 */
+export interface CoachOpponentWin {
+  type: ForcedLossType;
+  /** [攻め, 受け, 攻め, …] の交互列 */
+  sequence: Position[];
+}
+
+/**
+ * 評価の結果（事実の列）。介入の要否は `coachDecision` が決める。
+ */
+export interface CoachEvalResult {
+  ownWin: CoachOwnWin | null;
+  /** 実手が詰みの手か（ownWin があるときだけ意味を持つ） */
+  playedWins: boolean;
+  /** 実手の後に生じた相手の詰み（ownWin があるときは調べない） */
+  opponentWin: CoachOpponentWin | null;
+  /** 検査を通った受け（相手の詰みが残らない手）。無ければ null */
+  safeDefense: Position | null;
+}

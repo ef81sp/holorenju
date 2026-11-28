@@ -145,7 +145,7 @@ export const COACH_MISE_VCF_OPTIONS: MiseVCFSearchOptions = {
  */
 export const COACH_VCT_OPTIONS: VCTSearchOptions = {
   maxDepth: 6,
-  timeLimit: 2_500,
+  timeLimit: 2_000,
   maxNodes: 200_000,
   vcfOptions: {
     maxDepth: 16,
