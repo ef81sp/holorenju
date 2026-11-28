@@ -1,52 +1,132 @@
 /**
- * coachDialogues の純関数テスト（buildPraiseMessage など）
+ * セリフテンプレートのテスト（docs/coach-mode/08 §4）
  */
 
 import { describe, expect, test } from "vitest";
 
-import { buildPraiseMessage } from "./coachDialogues";
+import {
+  buildApprovalMessage,
+  buildDialogueMessages,
+  buildFlowViewMessage,
+  buildRedoGuideMessage,
+  buildThreatViewMessage,
+  type CoachDialogueContext,
+} from "./coachDialogues";
 
-describe("buildPraiseMessage", () => {
-  test("形を名指しできるときは、何が良かったのか（形）を文言に含める", () => {
-    // 2026-08-02 ボス指摘: 「そうそう、その手だよ！ばっちりだねぇ。」だけでは
-    // 何が良かったのか学べない。作った形を名指しして褒める。
-    const message = buildPraiseMessage("fubuki", {
-      kind: "bestMove",
-      shape: "活三",
-    });
-    expect(message.text).toContain("活三");
+function ctx(
+  partial: Partial<CoachDialogueContext> = {},
+): CoachDialogueContext {
+  return {
+    bestCoord: "G8",
+    playedCoord: "C3",
+    winTypeLabel: "四追い",
+    threatLabel: "四追い",
+    threatCoords: [],
+    targetCoords: [],
+    hasFlowView: false,
+    ...partial,
+  };
+}
+
+/** 吹き出しに収まる長さの目安（3 行ぶん）。 */
+const MAX_MESSAGE_LENGTH = 60;
+
+describe("buildDialogueMessages", () => {
+  test("五の見逃しは五の点を名指しする", () => {
+    const [lead] = buildDialogueMessages("missedFive", "fubuki", ctx());
+    expect(lead!.text).toContain("G8");
+    expect(lead!.text).toContain("五");
   });
 
-  test("形が無いときは従来の文言のまま", () => {
-    const message = buildPraiseMessage("fubuki", { kind: "bestMove" });
-    expect(message.text).toBe("うん、いい手だねぇ。");
+  test("詰みの見逃しは「どこから何で勝ちがあったか」を言う", () => {
+    const [lead] = buildDialogueMessages(
+      "missedWin",
+      "fubuki",
+      ctx({ winTypeLabel: "追い詰め" }),
+    );
+    expect(lead!.text).toBe("ここはG8に打てば、追い詰めで勝ちがあったんだ。");
   });
 
-  test("形を名指しできない詰み筋（手順の入口）は従来どおり詰み種別で褒める", () => {
-    const message = buildPraiseMessage("fubuki", {
-      kind: "forcedWin",
-      winType: "vcf",
-    });
-    expect(message.text).toContain("四追い");
+  test("相手の詰みを許した手は、実手と相手の詰みの種類を言う", () => {
+    const [lead, detail] = buildDialogueMessages(
+      "allowedLoss",
+      "fubuki",
+      ctx({ threatCoords: ["G9", "K9"], bestCoord: "G9" }),
+    );
+    expect(lead!.text).toContain("C3");
+    expect(lead!.text).toContain("四追い");
+    expect(detail!.text).toBe(
+      "このままだとG9→K9と攻められて受けが無いんだ。G9に受けておけば消せたんだ。",
+    );
   });
 
-  test("四三そのものを打ったときは「四三ができた」「このまま勝ち」で褒める", () => {
-    // 2026-08-02 ボス指摘: 四三を打った瞬間に「四追いに入った」は滑稽。
-    // 四三は原則勝ちなので、形ができたこと＋勝勢で伝える。
-    const message = buildPraiseMessage("fubuki", {
-      kind: "forcedWin",
-      winType: "vcf",
-      shape: "四三",
-    });
-    expect(message.text).toBe("いいねぇ、四三ができたよ！このまま勝ちだねぇ。");
+  test("相手の攻め手が 1 つなら「打たれて」と言う", () => {
+    const [, detail] = buildDialogueMessages(
+      "allowedLoss",
+      "fubuki",
+      ctx({ threatCoords: ["F3"], bestCoord: "G9" }),
+    );
+    expect(detail!.text).toContain("F3を打たれて受けが無い");
   });
 
-  test("達四そのものを打ったときは「達四だね」で褒める", () => {
-    const message = buildPraiseMessage("fubuki", {
-      kind: "forcedWin",
-      winType: "vcf",
-      shape: "達四",
+  test("両ミセは 2 つの標的点を言う", () => {
+    const [, detail] = buildDialogueMessages(
+      "missedDoubleMise",
+      "fubuki",
+      ctx({ targetCoords: ["K8", "G8"] }),
+    );
+    expect(detail!.text).toContain("K8とG8");
+    expect(detail!.text).toContain("四三");
+  });
+
+  test("どのセリフも吹き出しに収まる長さ", () => {
+    const longest = ctx({
+      bestCoord: "H10",
+      playedCoord: "M12",
+      winTypeLabel: "ミセ手からの四追い",
+      threatLabel: "ミセ手からの四追い",
+      threatCoords: ["H10", "G11", "F12"],
+      targetCoords: ["K10", "G10"],
+      hasFlowView: true,
     });
-    expect(message.text).toBe("達四だね！もう止められないよ。");
+    for (const category of [
+      "missedFive",
+      "missedWin",
+      "allowedLoss",
+      "missedDoubleMise",
+    ] as const) {
+      for (const message of buildDialogueMessages(
+        category,
+        "fubuki",
+        longest,
+      )) {
+        expect(message.text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+      }
+    }
+  });
+});
+
+describe("ビューと打ち直しのセリフ", () => {
+  test("詰みの流れは盤の番号と相手の受けを案内する", () => {
+    const { text } = buildFlowViewMessage("fubuki");
+    expect(text).toContain("番号");
+    expect(text).toContain("受け");
+  });
+
+  test("相手の攻めは、手が 1 つならその点を名指しする", () => {
+    expect(buildThreatViewMessage("fubuki", "四四", ["F3"]).text).toBe(
+      "相手はF3に打てば四四が決まっちゃうんだ。",
+    );
+    expect(
+      buildThreatViewMessage("fubuki", "四追い", ["G9", "K9"]).text,
+    ).toContain("番号の順");
+  });
+
+  test("打ち直しの案内は提示手の座標を言う", () => {
+    expect(buildRedoGuideMessage("fubuki", "G8").text).toContain("G8");
+  });
+
+  test("打ち直しの承認は残す", () => {
+    expect(buildApprovalMessage("fubuki").text).not.toBe("");
   });
 });

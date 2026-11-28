@@ -7,6 +7,7 @@
  */
 
 import type { PlayedForcedWinLimits } from "../review/evaluatePlayedMove";
+import type { ForcedWinSearchLimits } from "../review/reviewConstants";
 import type {
   MiseVCFSearchOptions,
   VCFSearchOptions,
@@ -17,10 +18,6 @@ import {
   CANDIDATE_VERIFY_VCT_OPTIONS,
   type ForcedLossCheckOptions,
 } from "../review/forcedLossCheck";
-import {
-  COACH_FORCED_WIN_LIMITS,
-  type ForcedWinSearchLimits,
-} from "../review/reviewConstants";
 
 /** フロー側の締切（ms）。評価の最悪の和はこれより短くする。 */
 export const COACH_DEADLINE_MS = 8_000;
@@ -88,9 +85,31 @@ export function defenseCheckOptionsFor(
 /** `checkForcedLoss` 1 回の最悪の探索回数（上のコメント参照）。 */
 const FORCED_LOSS_SEARCHES = 4;
 
-/** 手順 1: 自分の詰み（四追い / ミセ四追い / 追い詰め）。 */
-export const COACH_OWN_WIN_LIMITS: ForcedWinSearchLimits =
-  COACH_FORCED_WIN_LIMITS;
+/**
+ * 手順 1: 自分の詰み（四追い / ミセ四追い / 追い詰め）。
+ *
+ * 振り返りの既定（四追い 5 秒＋ミセ四追い 5 秒＋追い詰め 10 秒）は、着手ごとに走る
+ * 指導対局には長すぎる（2026-07-25 の実測で 1 手 10〜35 秒。締切を超えて介入が丸ごと
+ * 破棄されていた）。打ち切りは「見つからなかった」に倒れるだけで誤検出は生まない。
+ * 追い詰めは分岐収集を残す（「詰みの流れ」の表示がこれを使う）。
+ */
+const OWN_WIN_VCT: VCTSearchOptions = {
+  maxDepth: 6,
+  timeLimit: 2_000,
+  maxNodes: NODE_CAP,
+  vcfOptions: { maxDepth: 16 },
+  collectBranches: true,
+};
+export const COACH_OWN_WIN_LIMITS: ForcedWinSearchLimits = {
+  vcf: { maxDepth: 16, timeLimit: 1_500, maxNodes: NODE_CAP },
+  miseVcf: {
+    vcfOptions: { maxDepth: 12, timeLimit: 1_000, maxNodes: NODE_CAP },
+    timeLimit: 1_500,
+  },
+  vct: OWN_WIN_VCT,
+  // 追い詰め本体と初手総当たりのフォールバックを合わせた上限。
+  vctTotalBudgetMs: OWN_WIN_VCT.timeLimit,
+};
 
 /** 手順 2: 詰みの初手の検査（1 探索あたり）。 */
 export const COACH_FIRST_MOVE_CHECK_MS = 125;

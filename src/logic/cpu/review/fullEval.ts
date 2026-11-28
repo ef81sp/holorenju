@@ -58,10 +58,6 @@ import {
 import { detectForcedWin, type ForcedWinInfo } from "./forcedWinDetection";
 import { verifyCandidatePVs } from "./pvVerification";
 import {
-  COACH_FORCED_WIN_LIMITS,
-  COACH_PROFILE,
-  COACH_VCT_RETRY_OPTIONS,
-  REVIEW_FORCED_WIN_LIMITS,
   REVIEW_PROFILE_FAST,
   REVIEW_PROFILE_PRECISE,
   REVIEW_REDUCED_NODES,
@@ -187,12 +183,6 @@ export interface FullEvalParams {
   moveIndex: number;
   /** 精密モードを使用するか */
   preciseAnalysis?: boolean;
-  /**
-   * 指導対局モード（coach）プロファイルを使うか（docs/coach-mode/01 §2.1）。
-   * preciseAnalysis より優先。詰み検出サブパスの上限化・TT 持ち越しで単発評価の
-   * ウォールタイムを抑える。
-   */
-  coach?: boolean;
   /** WASM 探索エンジン */
   wasmSearchEngine: WasmSearchEngine;
 }
@@ -368,17 +358,6 @@ function attachPVFromWasm(
   }
 }
 
-/** 評価プロファイルを選ぶ（coach > precise > fast）。 */
-function selectProfile(
-  coach: boolean | undefined,
-  preciseAnalysis: boolean | undefined,
-): ReviewProfile {
-  if (coach) {
-    return COACH_PROFILE;
-  }
-  return preciseAnalysis ? REVIEW_PROFILE_PRECISE : REVIEW_PROFILE_FAST;
-}
-
 // ─── メイン処理 ───────────────────────────────────────
 
 /**
@@ -390,10 +369,11 @@ function selectProfile(
 export function executeFullEval(
   params: FullEvalParams,
 ): FullEvalResultWithTimings {
-  const { moveHistory, moveIndex, preciseAnalysis, coach, wasmSearchEngine } =
-    params;
+  const { moveHistory, moveIndex, preciseAnalysis, wasmSearchEngine } = params;
 
-  const profile = selectProfile(coach, preciseAnalysis);
+  const profile = preciseAnalysis
+    ? REVIEW_PROFILE_PRECISE
+    : REVIEW_PROFILE_FAST;
 
   const timings: FullEvalTimings = {
     forcedWinDetection: 0,
@@ -430,16 +410,7 @@ export function executeFullEval(
   // ─── 強制勝ち検出（VCF/VCT/両ミセ/Mise-VCF） ───
   let t0 = performance.now();
   let { forcedWin, forcedWinType, doubleMiseMoves, doubleMiseBestMove } =
-    detectForcedWin(
-      board,
-      color,
-      opponentHasFour,
-      false,
-      wasmSearchEngine,
-      // coach は着手ごとに走るので上限付き（振り返りの既定は VCT が
-      // timeLimit: Infinity で、実測 30 秒超になる局面がある）。
-      coach ? COACH_FORCED_WIN_LIMITS : REVIEW_FORCED_WIN_LIMITS,
-    );
+    detectForcedWin(board, color, opponentHasFour, false, wasmSearchEngine);
   timings.forcedWinDetection = performance.now() - t0;
 
   // ─── 相手の必勝手順検出 ───
@@ -508,8 +479,7 @@ export function executeFullEval(
       wasmSearchEngine,
       board,
       color,
-      // coach は分岐収集オフ・有限 timeLimit の縮小版でテールを抑える（01 §2.1）。
-      coach ? COACH_VCT_RETRY_OPTIONS : REVIEW_VCT_OPTIONS_WITH_BRANCHES,
+      REVIEW_VCT_OPTIONS_WITH_BRANCHES,
     );
     if (vctRetry) {
       forcedWin = vctRetry;

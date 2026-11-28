@@ -1,11 +1,15 @@
 /**
  * 指導対局モードの解説セリフテンプレート（カテゴリ × キャラ）
  *
- * docs/coach-mode/03-phase3-explanation.md §2.3, §2.4。
+ * docs/coach-mode/08-forced-win-only.md §4。
  *
  * セリフはコンポーネントに埋め込まず、ここに集約する。座標・詰み種別は
  * `CoachDialogueContext` として差し込む。用語は確立した連珠用語のみ
- * （四追い・追い詰め・ミセ手・四三・活三…）。VCF/VCT 等の内部名や造語は出さない。
+ * （四追い・追い詰め・ミセ手・四三…）。VCF/VCT 等の内部名や造語は出さない。
+ *
+ * 介入は詰みの見逃しだけなので、言うのは「どこに詰みがあったか」「どこで受ければ
+ * 消せたか」まで。実手の良し悪しや、提示手が最善かどうかは語らない（評価は
+ * 詰み探索だけで、それを言う根拠を持たない）。
  */
 
 import type { EmotionId } from "@/types/character";
@@ -13,10 +17,6 @@ import type {
   CoachExplanationMessage,
   CoachInterventionCategory,
 } from "@/types/coach";
-import type { ForcedWinType } from "@/types/review";
-
-import type { PlayedAssessment } from "./coachPlayedAssessment";
-import type { CoachPraise } from "./coachPraise";
 
 /**
  * 解説対象のキャラクター。
@@ -34,120 +34,20 @@ interface CoachEmotionSet {
 
 /**
  * 感情 ID（`useCpuDialogue` の表情マップに合わせる）。
- * 指摘=思案系 / 提示=明るい系 / 称賛=喜び系。
+ * 指摘=思案系 / 提示=明るい系 / 承認=喜び系。
  */
 const EMOTION: Record<CoachCharacter, CoachEmotionSet> = {
   fubuki: { think: 1, present: 19, praise: 26 },
 };
 
-/** 詰み種別 → 連珠用語（称賛セリフ用。coachExplanation の WIN_TYPE_LABEL と対） */
-const WIN_TYPE_TERM: Record<ForcedWinType, string> = {
-  vcf: "四追い",
-  vct: "追い詰め",
-  "mise-vcf": "ミセ手からの四追い",
-  "forbidden-trap": "禁手を突く筋",
-  "double-mise": "両ミセ",
-};
-
-/** scoreDiff がこの値以上なら「ぐっと良い」強めの語調にする（mistake 級） */
-const STRONG_DIFF = 400;
-
-/**
- * prospect 空点カテゴリの正準名 → 連珠用語（docs/coach-mode/04 §3.2）。
- *
- * **確信を持って言語化できるカテゴリだけ**を載せる。ここに無いカテゴリは
- * 解説で沈黙する（無理な言語化をしない。00 §4.4 の用語規約）。正準名の SSoT は
- * `prospect.zig` の `categoryNameSlice`。
- *
- * 攻め（自分が育てる点）と受け（相手に許さない点）で語れる範囲が違う。
- * 相手に止められて終わる形は「狙える」と言ってはいけない一方、相手がそれを
- * 打ってくる筋は止める価値があるため、2つのテーブルに分ける。
- */
-
-/**
- * 受け（相手の点を消す）として語れるカテゴリ。相手が打ってきたら受けを
- * 強いられる形・負ける形をすべて含む。
- */
-const DEFENSIVE_CATEGORY_TERM: Record<string, string> = {
-  WIN: "五", // 打たれたら五連（負け）
-  FOUR_THREE: "四三", // 四と活三の複合（勝ちに直結）
-  SOLO_F4: "達四", // 止められない四
-  DOUBLE_FOUR_WHITE: "四四", // 白の四四（白に禁手はない）
-  DOUBLE_THREE_WHITE: "三三", // 白の三三（白に禁手はない）
-  SOLO_B4: "四", // 止め四。受けを強要される
-  B4_F2: "四", // 止め四（＋活二）
-  SOLO_F3: "活三", // 両端の開いた三
-  F3_F2: "活三", // 活三（＋活二）
-  F3_B3: "活三", // 活三（＋止め三）
-};
-
-/**
- * 攻め（自分が育てる点）として語れるカテゴリ。
- *
- * **単独の四・五は攻めとして語らない**。連珠では単独の四は相手が受けて終わり
- * （引き分けの四を引いて相手の見逃しを待つのは初心者の手）で、攻めが続くのは
- * 四三・達四・四四か、その布石になる活三だから。受け側のテーブルには残す
- * （相手に四を打たれれば受けを強いられるのは事実）。
- */
-const OFFENSIVE_CATEGORY_TERM: Record<string, string> = {
-  FOUR_THREE: "四三", // 四と活三の複合（受けきれない＝勝ち）
-  // SOLO_F4（達四点）は載せない: 達四点は自分の活三が立っている間だけ存在し、
-  // 相手は当然その活三を受けるので「達四を狙える」は相手の見逃し頼み
-  // （単独の四と同じ構図。2026-08-02 ボス指摘: G8 の説明が「F8とJ8の達四を
-  // 狙える」になっていた。語るべきは活三そのもの＝attackFlow/PV 側が担う）。
-  DOUBLE_FOUR_WHITE: "四四", // 片方を止めてももう片方で五
-  DOUBLE_THREE_WHITE: "三三", // 白の三三（攻めが続く）
-  SOLO_F3: "活三", // 受けさせながら四三を狙える
-  F3_F2: "活三",
-  F3_B3: "活三",
-};
-// DOUBLE_THREE_BLACK_RISK は黒の三三（禁手）で「作れる点」と言うと誤解を招くため
-// 意図的に載せない。
-
-/**
- * 用語のおおまかな強さ。同座標での「より強い/弱い」比較と、
- * 攻め（育つ点）と受け（消せる点）のどちらを主文にするかの判断に使う。
- */
-const TERM_RANK: Record<string, number> = {
-  五: 5,
-  四三: 4,
-  達四: 4,
-  四四: 4,
-  三三: 3,
-  活三: 2,
-  四: 2,
-};
-
-/**
- * prospect カテゴリ正準名を連珠用語へ。語れないカテゴリは undefined。
- *
- * @param role 攻め（自分が育てる点）か受け（相手に許さない点）か。
- */
-export function prospectCategoryTerm(
-  category: string,
-  role: "offense" | "defense",
-): string | undefined {
-  const table =
-    role === "offense" ? OFFENSIVE_CATEGORY_TERM : DEFENSIVE_CATEGORY_TERM;
-  return table[category];
-}
-
-/** 連珠用語のおおまかな強さ（未知の用語は最弱扱い）。 */
-export function prospectTermRank(term: string): number {
-  return TERM_RANK[term] ?? 1;
-}
-
-/** 差分解説で言及する空点（用語 + 座標）。 */
-export interface ProspectMention {
-  term: string;
-  coord: string;
-}
+/** 「詰みの流れ」ビューのボタン文言（セリフの案内と揃える）。 */
+export const FLOW_VIEW_LABEL = "詰みの流れ";
 
 /**
  * テンプレートに差し込む文脈（座標・種別はすべて整形済み文字列）。
  */
 export interface CoachDialogueContext {
-  /** 最善手のユーザー向け座標（例: "H8"） */
+  /** 提示手のユーザー向け座標（例: "H8"） */
   bestCoord: string;
   /** 実手のユーザー向け座標 */
   playedCoord: string;
@@ -159,98 +59,13 @@ export interface CoachDialogueContext {
    * 相手の攻め手の座標列（allowedLoss。受け手は含まない）。
    *
    * 「四追いを許す」とだけ言われても、どこから追われるのかが分からないと
-   * 学べない。盤に番号を振ると「自分が打つ手」と混同するためセリフで示す。
+   * 学べない。既定の表示では盤に手順を出さないので、セリフで示す。
    */
   threatCoords: string[];
   /** 両ミセの2標的座標（missedDoubleMise） */
   targetCoords: string[];
-  /** 最善手からの予想手順の座標列（betterMove） */
-  pvCoords: string[];
-  /** 最善手からの攻めの流れ（座標 + 作る形。betterMove） */
-  attackFlow: { coord: string; shape: string | null }[];
-  /** 攻めの流れに相手の受けの想定を含むか（betterMove。仮石の注記の要否に使う） */
-  attackFlowHasReplies: boolean;
-  /** スコア差（語調の強弱に使う） */
-  scoreDiff: number;
-  /** 詰み手順を盤に出したか（missedWin） */
-  hasSequence: boolean;
-  /** 敗着の手番を特定できたか（lostPosition。false なら断定なしの告知だけ） */
-  hasLosingMove: boolean;
-  /** 敗着の手数表示（lostPosition。1始まりの「N手目」） */
-  losingMoveNumber: number;
-  /** 敗着の実手が最善手とほぼ同等だったか（lostPosition。断定を避ける） */
-  losingMoveNearBest: boolean;
-  /** 敗着がコーチの挙げた狙い点だったか（lostPosition。狙いを認めつつ順番を正す） */
-  losingMoveWasSuggested: boolean;
-  /** 実手が直前の解説で「狙える」と名指しした点か（betterMove の導入に一言添える） */
-  playedWasSuggested: boolean;
-  /** 最善手で育つ自色の高カテゴリ点（betterMove の prospect 深掘り） */
-  prospectGains?: ProspectMention[];
-  /** 最善手が消せる相手の高カテゴリ点（betterMove の prospect 深掘り） */
-  prospectRemovals?: ProspectMention[];
-  /** 実手の対比評価（betterMove。「自分の手の何が足りなかったか」を1文で言う） */
-  playedAssessment?: PlayedAssessment;
-}
-
-/**
- * 言及点の文字列化。
- *
- * 吹き出しは 3 行しか入らないので詰める。同じ用語が並ぶときは
- * 「F11とJ7の活三」とまとめる（「活三（F11）と活三（J7）」より 7 文字短い）。
- */
-function mentionsText(mentions: ProspectMention[]): string {
-  const [first, ...rest] = mentions;
-  if (!first) {
-    return "";
-  }
-  if (rest.every((m) => m.term === first.term)) {
-    return `${mentions.map((m) => m.coord).join("と")}の${first.term}`;
-  }
-  return mentions.map((m) => `${m.coord}の${m.term}`).join("と");
-}
-
-/**
- * 受けの言い回し。消す点が提示手そのものなら座標の重複を避ける。
- */
-function removalText(m: ProspectMention, bestCoord: string): string {
-  return m.coord === bestCoord
-    ? `相手の${m.term}`
-    : `相手の${m.coord}の${m.term}`;
-}
-
-/**
- * 攻めの流れを示す一文（betterMove）。
- *
- * 「G11で活三、そこからF8→H9と攻めが続くんだ」のように、最初の1手は形を
- * 名指しし、以降は座標だけ連ねる（吹き出しに 2〜3 行しか入らないため）。
- */
-export function attackFlowText(
-  flow: { coord: string; shape: string | null }[],
-  hasReplies = false,
-): string {
-  // 座標は盤の番号で追ってもらい、セリフでは形の並びだけを語る。
-  const shapes = flow
-    .map((step) => step.shape)
-    .filter((shape): shape is string => shape !== null);
-  if (shapes.length === 0) {
-    return "";
-  }
-  // 連続する同じ形だけ畳む（全体の Set だと 活三→四→活三 が「活三→四」に
-  // なり、流れの終着が変わって見える。2026-08-02 の実プレイ）。
-  const collapsed = shapes.filter((s, i) => i === 0 || s !== shapes[i - 1]);
-  const chain = collapsed.join("→");
-  // 仮石表示（相手の受けも番号に含む）のときは「番号の順に打つと」が
-  // 相手の番号まで自分が打つように読めるため「この流れで」に変える。
-  const lead = hasReplies ? "この流れで" : "この番号の順に打つと、";
-  if (shapes.length === 1) {
-    return `${lead}${chain}が作れるんだ。`;
-  }
-  // 形が1種類しか出ないのに「活三と攻めが続く」では日本語が繋がらないので、
-  // 作りながら続ける言い回しにする（2026-08-02 の実プレイ）。
-  if (collapsed.length === 1) {
-    return `${lead}${chain}を作りながら攻めが続くんだ。`;
-  }
-  return `${lead}${chain}と攻めが続くんだ。`;
+  /** 「詰みの流れ」ビューがあるか（ボタンの案内を言うか） */
+  hasFlowView: boolean;
 }
 
 /**
@@ -262,7 +77,7 @@ function threatLine(threatCoords: string[], bestCoord: string): string {
   if (!first) {
     return "";
   }
-  // 相手の攻め手が提示手と同じ1点だけなら、直前の「◯◯に受けておけば」と
+  // 相手の攻め手が提示手と同じ1点だけなら、直後の「◯◯に受けておけば」と
   // 同じ座標を繰り返すだけになるので出さない。
   if (rest.length === 0 && first === bestCoord) {
     return "";
@@ -274,74 +89,10 @@ function threatLine(threatCoords: string[], bestCoord: string): string {
   return `このままだと${line}と攻められて受けが無いんだ。`;
 }
 
-/** lostPosition の本文を選ぶ。優先順: 敗着不明 → 最善同等 → 挙げた狙い点 → 断定。 */
-function lostPositionDetail(
-  ctx: CoachDialogueContext,
-  variants: {
-    unknown: string;
-    nearBest: string;
-    suggested: string;
-    blame: string;
-  },
-): string {
-  if (!ctx.hasLosingMove) {
-    return variants.unknown;
-  }
-  if (ctx.losingMoveNearBest) {
-    return variants.nearBest;
-  }
-  return ctx.losingMoveWasSuggested ? variants.suggested : variants.blame;
-}
-
-/**
- * 実手の対比文（betterMove）。「自分の手の何が足りなかったか」を1文で言う。
- *
- * 「浮いた手」（形も作らず受けにも働いていない）はいつでも言えるが、「形は
- * 作ったが優先順位が違う」は受けが主文のとき（`prospectRemovals` があり、
- * 直後に受けの文を語る＝ `prospectDefenseFirst`。04 §3.2）だけ言う。攻め同士の
- * 比較では「今はそれではない」の理由を正しく言語化できないため。
- *
- * `playedWasSuggested`（さっき狙いに挙げた点だった）が導入で既に事情を説明
- * しているときは重複・冗長になるので出さない。
- */
-function playedAssessmentText(ctx: CoachDialogueContext): string {
-  const assessment = ctx.playedAssessment;
-  if (!assessment || ctx.playedWasSuggested) {
-    return "";
-  }
-  if (assessment.kind === "aimless") {
-    return `${ctx.playedCoord}は攻めにも受けにもつながらないんだ。`;
-  }
-  const prospectDefenseFirst = (ctx.prospectRemovals?.length ?? 0) > 0;
-  if (!prospectDefenseFirst) {
-    return "";
-  }
-  return `${ctx.playedCoord}の${assessment.shape}も分かるけど、今は${ctx.bestCoord}が先なんだ。`;
-}
-
-/**
- * betterMove の導入文を選ぶ。優先順: 直前に狙いとして挙げた点への一言 →
- * 点差バンド（強/弱）。
- */
-function betterMoveLead(
-  ctx: CoachDialogueContext,
-  variants: { suggested: string; strong: string; weak: string },
-): string {
-  if (ctx.playedWasSuggested) {
-    return variants.suggested;
-  }
-  return ctx.scoreDiff >= STRONG_DIFF ? variants.strong : variants.weak;
-}
-
 type DialogueBuilder = (
   ctx: CoachDialogueContext,
   emotion: CoachEmotionSet,
 ) => CoachExplanationMessage[];
-
-/** 手順を盤に出したときの案内文（missedWin 用の共通末尾）。 */
-function sequenceHint(hasSequence: boolean, tail: string): string {
-  return hasSequence ? tail : "";
-}
 
 const BUILDERS: Record<
   CoachInterventionCategory,
@@ -361,17 +112,18 @@ const BUILDERS: Record<
       },
     ],
   },
+  // 「ここに詰みがあった」とだけ言う。実手も別の勝ち筋だった可能性を探索の
+  // 上限で取りこぼしうるので、実手を悪いとは言わない（08 §3.1）。
   missedWin: {
     fubuki: (ctx, e) => [
       {
-        text: `うーん、今の${ctx.playedCoord}よりも、${ctx.bestCoord}のほうが良かったねぇ。`,
+        text: `ここは${ctx.bestCoord}に打てば、${ctx.winTypeLabel}で勝ちがあったんだ。`,
         emotion: e.think,
       },
       {
-        text: `そこからは${ctx.winTypeLabel}で、相手に受けが無いんだ。${sequenceHint(
-          ctx.hasSequence,
-          "盤の番号の順に進むんだ。相手の石は受けだよ。",
-        )}`,
+        text: ctx.hasFlowView
+          ? `相手はもう受けきれないよ。手順は「${FLOW_VIEW_LABEL}」で見られるからね。`
+          : "相手はもう受けきれない形だよ。",
         emotion: e.present,
       },
     ],
@@ -405,97 +157,10 @@ const BUILDERS: Record<
       },
     ],
   },
-  betterMove: {
-    fubuki: (ctx, e) => {
-      // 直前の解説で「狙える」と挙げた点なら、黙って否定せず一言添える
-      // （相手の応手で事情が変わったことを伝える）。
-      const lead = betterMoveLead(ctx, {
-        suggested: `さっき狙いに挙げた${ctx.playedCoord}だけど、この形では${ctx.bestCoord}が先だったんだ。`,
-        strong: `ここは${ctx.playedCoord}より${ctx.bestCoord}がぐっと良かったねぇ。`,
-        weak: `${ctx.playedCoord}も悪くないけど、${ctx.bestCoord}のほうが形が良いよ。`,
-      });
-      const messages: CoachExplanationMessage[] = [
-        { text: lead, emotion: e.think },
-      ];
-
-      // 実手の対比文（自分の手の何が足りなかったか）。受け文よりさらに前、
-      // 本文の1文目に置く（07）。
-      const assessmentText = playedAssessmentText(ctx);
-      if (assessmentText) {
-        messages.push({ text: assessmentText, emotion: e.think });
-      }
-
-      // 「狙い」と「攻めの流れ」は実質同じ内容なので1ビューに統合する
-      // （ボス指摘 2026-08-02）。順序: 受け（流れが持たない固有情報）→
-      // 流れがあれば流れ、無ければ攻めの狙い点 → それも無ければ PV。
-      const removals = ctx.prospectRemovals ?? [];
-      if (removals[0]) {
-        messages.push({
-          text: `${ctx.bestCoord}なら${removalText(removals[0], ctx.bestCoord)}を止められるんだ。`,
-          emotion: e.present,
-        });
-      }
-
-      if (ctx.attackFlow.length > 0) {
-        // 流れは受け（見合い）を語れないので、攻め側の狙い点はここでは言わない
-        // （流れの筋と重複するため）。
-        messages.push(
-          ...buildFlowViewMessages(
-            "fubuki",
-            ctx.attackFlow,
-            ctx.attackFlowHasReplies,
-          ),
-        );
-      } else {
-        const gains = ctx.prospectGains ?? [];
-        if (gains.length > 0) {
-          messages.push({
-            text: `${ctx.bestCoord}なら${mentionsText(gains)}を狙えるんだ。`,
-            emotion: e.present,
-          });
-        } else if (ctx.pvCoords.length > 0) {
-          // 結びの強さは導入（ぐっと良かった/形が良い）のバンドと揃える。
-          // pvCoords は自分の手だけ（相手の受けは含まない）。
-          messages.push({
-            text:
-              ctx.scoreDiff >= STRONG_DIFF
-                ? `この後 ${ctx.pvCoords.join("→")} と打っていくと、はっきり打ちやすくなるんだ。`
-                : `この後 ${ctx.pvCoords.join("→")} と打っていくと、少し打ちやすくなるんだ。`,
-            emotion: e.present,
-          });
-        }
-      }
-      return messages;
-    },
-  },
-  // 着手前から敗勢が確定した局面（05）。負けを告げるだけで終わらせず、
-  // どこが分かれ目だったかと、そこで打つべきだった手をセットで示す。
-  lostPosition: {
-    fubuki: (ctx, e) => [
-      {
-        text: "うーん、この形はもう受けが無いんだ…。",
-        emotion: e.think,
-      },
-      {
-        // 実手が最善とほぼ同等（着手時は指摘していない）なら「分かれ目」と
-        // 断定せず、戻って別の手を試す提案にする（コーチ自身が同等と扱った手を
-        // 後から敗着扱いすると矛盾する。2026-08-02 の実プレイ）。
-        // 敗着を特定できないとき（全手番で最善どおり等）は断定なしの告知だけ。
-        text: lostPositionDetail(ctx, {
-          unknown:
-            "どこか一手のせいというより、少しずつ差が開いちゃったんだ。ここからは最後までやってみよう。",
-          nearBest: `${ctx.losingMoveNumber}手目の頃はまだ戦えたんだ。そこまで戻って、今度は${ctx.bestCoord}を試してみる？`,
-          suggested: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}、狙いは悪くないんだけど${ctx.bestCoord}が先だったんだ。そこまで戻ってみる？`,
-          blame: `${ctx.losingMoveNumber}手目の${ctx.playedCoord}が分かれ目。${ctx.bestCoord}に打っていれば戦えたんだ。そこまで戻ってみる？`,
-        }),
-        emotion: e.present,
-      },
-    ],
-  },
 };
 
 /**
- * カテゴリ × キャラのセリフ列を生成する。
+ * カテゴリ × キャラのセリフ列を生成する。先頭が導入、残りが既定ビューの本文。
  */
 export function buildDialogueMessages(
   category: CoachInterventionCategory,
@@ -506,7 +171,10 @@ export function buildDialogueMessages(
 }
 
 /**
- * 打ち直しで提示手を打ったときの承認セリフ（評価はスキップ。02 §2.4 / 03 §2.3）。
+ * 打ち直しで提示手を打ったときの承認セリフ（評価はスキップ。02 §2.4）。
+ *
+ * 手の良し悪しの称賛ではなく、打ち直しへの応答（称賛は廃止したが、これは残す。
+ * ボス確定 2026-11-28）。
  */
 export function buildApprovalMessage(
   character: CoachCharacter,
@@ -514,6 +182,18 @@ export function buildApprovalMessage(
   return {
     text: "そうそう、その手だよ！ばっちりだねぇ。",
     emotion: EMOTION[character].praise,
+  };
+}
+
+/**
+ * 「詰みの流れ」ビューのセリフ（missedWin / missedDoubleMise。盤の番号と対で読む）。
+ */
+export function buildFlowViewMessage(
+  character: CoachCharacter,
+): CoachExplanationMessage {
+  return {
+    text: "盤の番号の順に進むんだ。相手の色の石は受けの想定だよ。",
+    emotion: EMOTION[character].present,
   };
 }
 
@@ -538,79 +218,6 @@ export function buildThreatViewMessage(
     text: `相手は盤の番号の順に${threatLabel}で攻めてくるんだ。自分の色の石は受けの想定だよ。`,
     emotion: EMOTION[character].think,
   };
-}
-
-/**
- * 「攻めの流れ」ビューのセリフ（betterMove。盤の番号と対で読む）。
- */
-export function buildFlowViewMessages(
-  character: CoachCharacter,
-  flow: { coord: string; shape: string | null }[],
-  hasReplies = false,
-): CoachExplanationMessage[] {
-  const body = attackFlowText(flow, hasReplies);
-  // 盤の仮石（相手の受けの想定を相手色の石で表示）の説明。自分の手だけだと
-  // 白の応手を無視した計画に見える（2026-08-02 ボス指摘）。
-  const note = hasReplies
-    ? "盤の番号の順に進む想定だよ。相手の石は受けだね。"
-    : "";
-  const messages: CoachExplanationMessage[] = [
-    { text: `${note}${body}`, emotion: EMOTION[character].present },
-  ];
-  // 途中に四を含む流れは、四の意味（先手を取って次の形につなぐ）を補足する
-  // （「この四の意味が見いだせない」2026-08-02 ボス指摘）。
-  if (flow.some((step) => step.shape === "四")) {
-    messages.push({
-      text: "途中の四は、受けさせて先手を取る手だよ。",
-      emotion: EMOTION[character].present,
-    });
-  }
-  return messages;
-}
-
-/**
- * 好手を打てたときの称賛セリフ（`coachPraise.decidePraise` の結果に対応）。
- *
- * 指摘と違って選択肢は出さず、CPU が応手するまでの短い間に見せるだけなので
- * 1文で切る。
- */
-export function buildPraiseMessage(
-  character: CoachCharacter,
-  praise: CoachPraise,
-): CoachExplanationMessage {
-  if (praise.kind === "forcedWin") {
-    // プレイヤーが四三・達四そのものを打った場合は「四追いに入った」と言うと
-    // 滑稽（四三・達四は原則勝ちなので、手順の入口ではなく結果を褒める。
-    // 2026-08-02 ボス指摘）。手順の途中（forcedWinType だけが付き、形を名指し
-    // できない）ときは従来どおり手順の入口として褒める。
-    if (praise.shape === "四三") {
-      return {
-        text: "いいねぇ、四三ができたよ！このまま勝ちだねぇ。",
-        emotion: EMOTION[character].praise,
-      };
-    }
-    if (praise.shape === "達四") {
-      return {
-        text: "達四だね！もう止められないよ。",
-        emotion: EMOTION[character].praise,
-      };
-    }
-    const label = WIN_TYPE_TERM[praise.winType];
-    return {
-      text: `いいねぇ、${label}に入ったよ！`,
-      emotion: EMOTION[character].praise,
-    };
-  }
-  // 形を名指しできるときは、何が良かったのかを伝える（初学者の正の強化。
-  // 2026-08-02 ボス指摘: 「そうそう、その手だよ！ばっちりだねぇ。」だけでは
-  // 何が良かったのか学べない）。
-  if (praise.shape) {
-    return {
-      text: `そうそう、その手だよ！その${praise.shape}がいい形だねぇ。`,
-      emotion: EMOTION[character].praise,
-    };
-  }
-  return { text: "うん、いい手だねぇ。", emotion: EMOTION[character].praise };
 }
 
 /**

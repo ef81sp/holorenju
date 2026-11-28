@@ -27,7 +27,7 @@ import type {
 } from "@/types/coach";
 import type { BoardState, Position } from "@/types/game";
 
-import { decideFromCoachEval } from "@/logic/cpu/coach/coachDecision";
+import { decideIntervention } from "@/logic/cpu/coach/coachDecision";
 import {
   buildApprovalMessage,
   buildRedoGuideMessage,
@@ -467,7 +467,6 @@ export function useCoachGameFlow(
           category: "missedFive",
           bestMove: missedFive,
           playedMove,
-          scoreDiff: 0,
         }),
       );
       startCpuThinking(generation);
@@ -479,7 +478,7 @@ export function useCoachGameFlow(
     evaluateMove(moveHistory)
       .then((result) => {
         const intervention =
-          result && playedMove ? decideFromCoachEval(result, playedMove) : null;
+          result && playedMove ? decideIntervention(result, playedMove) : null;
         if (import.meta.env.DEV) {
           console.warn(
             `[coach] eval done in ${Math.round(performance.now() - evalStartedAt)}ms`,

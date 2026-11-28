@@ -219,12 +219,6 @@ export interface ReviewEvalRequest {
   /** PV事後検証を実行するか */
   preciseAnalysis?: boolean;
   /**
-   * 指導対局モード（coach）の fullEval を使うか（docs/coach-mode/01 §2.1）。
-   * 詰み検出サブパスの上限化・collectBranches オフ・TT 持ち越しで単発評価の
-   * ウォールタイムを抑える。review のバッチ解析では使わない。
-   */
-  coach?: boolean;
-  /**
    * 指導対局の評価（詰み探索だけ。docs/coach-mode/08 §3）。
    * - "precompute": `moveHistory` の局面（プレイヤーの着手前）で、自分の詰みの検出と
    *   初手の検査を先に走らせる。`moveIndex` は使わない
@@ -239,15 +233,6 @@ export interface ReviewEvalRequest {
    * preload のみ実行し、探索はしない。初回評価にロードコストを乗せないため。
    */
   warmup?: boolean;
-  /**
-   * 空点プロスペクト内訳サマリのみ取得する（docs/coach-mode/04 §3.1）。探索なし。
-   * 盤面は vctCheckOnly と同じ規約で構築する（moves[0..moveIndex] に
-   * candidatePosition があればそれを、なければ moves[moveIndex] を置いた局面）。
-   * 視点は moveIndex の手番色、stm は「相手手番」（着手直後は相手番のため）。
-   */
-  prospectSummaryOnly?: boolean;
-  /** prospectSummaryOnly の取得上限点数（未指定時は worker 既定）。 */
-  prospectMaxPoints?: number;
   /**
    * 世代トークン（着手 ID）。応答にそのままエコーされる。coach の単発評価で
    * stale な応答（打ち直し前の局面への評価結果）を捨てるために使う。
@@ -274,61 +259,6 @@ export interface WarmupResult {
   mode: "warmup";
   /** リクエストの世代トークンのエコー */
   requestId?: number;
-}
-
-/**
- * 空点プロスペクト内訳サマリの1点（指導対局モード=coach 用。docs/coach-mode/04 §3.1）。
- *
- * カテゴリ名は Zig の正準名テーブル（getProspectCategoryName）由来の文字列
- * （例 "FOUR_THREE"）。TS 側に名前の重複定義を作らない（SSoT は prospect.zig）。
- */
-export interface ProspectSummaryPoint {
-  position: Position;
-  /** perspective 色の空点カテゴリ正準名 */
-  selfCategory: string;
-  /** 相手色の空点カテゴリ正準名 */
-  opponentCategory: string;
-  /** この空点の perspective 視点スコア寄与 */
-  score: number;
-}
-
-/**
- * 1局面の空点プロスペクト内訳サマリ。
- */
-export interface ProspectSummary {
-  /** 視点（この色の立場でカテゴリ・スコアを算出した） */
-  perspective: "black" | "white";
-  /** |スコア寄与| 降順の上位空点 */
-  points: ProspectSummaryPoint[];
-  /**
-   * 取得上限で切り詰められた可能性があるか（points.length >= 上限）。
-   *
-   * true のとき「リストに無い＝その点が弱くなった」とは限らない（他の点に
-   * 押し出されただけかもしれない）。差分解説はこの旗で断定を避ける。
-   */
-  truncated?: boolean;
-}
-
-/**
- * 最善手後・実手後の2局面分サマリ（betterMove 解説の差分入力。Phase 3/4 が使う）。
- */
-export interface ProspectDiff {
-  /** 最善手を打った後の盤面のサマリ */
-  best: ProspectSummary;
-  /** 実手を打った後の盤面のサマリ */
-  played: ProspectSummary;
-}
-
-/**
- * prospectSummaryOnly リクエストの Worker 応答（docs/coach-mode/04 §3.1）。
- * ReviewWorkerResult 判別共用体には含めない（review ハンドラに影響させない）。
- */
-export interface ProspectSummaryResult extends ReviewWorkerResultBase {
-  mode: "prospectSummary";
-  perspective: "black" | "white";
-  points: ProspectSummaryPoint[];
-  /** 取得上限で切り詰められた可能性（points.length >= 上限） */
-  truncated: boolean;
 }
 
 /**

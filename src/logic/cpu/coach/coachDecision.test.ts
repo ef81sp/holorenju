@@ -1,203 +1,109 @@
 /**
- * coachDecision の介入判定テスト（docs/coach-mode/01 §4）
+ * 詰み探索だけの評価 → 介入カテゴリの写像（docs/coach-mode/08 §2）
  */
 
 import { describe, expect, test } from "vitest";
 
-import type { EvaluatedMove, ReviewCandidate } from "@/types/review";
-
-import { PATTERN_SCORES } from "@/logic/cpu/evaluation/patternScores";
+import type { CoachEvalResult, CoachOwnWin } from "@/types/coach";
+import type { ForcedWinNode } from "@/types/review";
 
 import { decideIntervention } from "./coachDecision";
 
-const { FIVE } = PATTERN_SCORES;
+const PLAYED = { row: 3, col: 3 };
+const WIN_MOVE = { row: 7, col: 6 };
+const DEFENSE = { row: 6, col: 6 };
 
-/** テスト用 EvaluatedMove を組み立てる（既定は「最善手を打った静かな好手」） */
-function makeMove(partial: Partial<EvaluatedMove> = {}): EvaluatedMove {
+function ownWin(partial: Partial<CoachOwnWin> = {}): CoachOwnWin {
   return {
-    moveIndex: 5,
-    position: { row: 7, col: 8 },
-    isPlayerMove: true,
-    quality: "excellent",
-    playedScore: 0,
-    bestScore: 0,
-    scoreDiff: 0,
-    bestMove: { row: 7, col: 8 },
-    candidates: [],
+    type: "vcf",
+    firstMove: WIN_MOVE,
+    doubleMiseMoves: [],
     ...partial,
   };
 }
 
-/** opponentForcedWin 付き候補（= この手を打つと負ける） */
-function losingCandidate(row: number, col: number): ReviewCandidate {
+function result(partial: Partial<CoachEvalResult> = {}): CoachEvalResult {
   return {
-    position: { row, col },
-    searchScore: -100_000,
-    opponentForcedWin: "vcf",
+    ownWin: null,
+    playedWins: false,
+    opponentWin: null,
+    safeDefense: null,
+    ...partial,
   };
 }
 
-/** 安全な候補（opponentForcedWin なし） */
-function safeCandidate(row: number, col: number, score = 100): ReviewCandidate {
-  return { position: { row, col }, searchScore: score };
-}
-
 describe("decideIntervention", () => {
-  test("着手前に自分の詰みがあり実手が逃した → missedWin", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 7, col: 7 },
-      forcedWinType: "vcf",
-      bestScore: FIVE,
-      playedScore: 200,
-      scoreDiff: FIVE - 200,
-      quality: "blunder",
-    });
-    const result = decideIntervention(move);
-    expect(result?.category).toBe("missedWin");
-    expect(result?.bestMove).toEqual({ row: 7, col: 7 });
-    expect(result?.forcedWinType).toBe("vcf");
+  test("自分の詰みも相手の詰みも無ければ介入しない", () => {
+    expect(decideIntervention(result(), PLAYED)).toBeNull();
   });
 
-  test("実手で相手詰みが生じ着手前は回避可能 → allowedLoss", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 8, col: 8 },
-      forcedLossType: "vcf",
-      candidates: [safeCandidate(8, 8), losingCandidate(3, 3)],
-      bestScore: 100,
-      playedScore: -100_000,
-      scoreDiff: 100_100,
-      quality: "blunder",
+  test("詰みがあり実手が詰みの手でなければ missedWin（提示手は詰みの初手）", () => {
+    const tree: ForcedWinNode = { attackerMove: WIN_MOVE, defenses: [] };
+    const got = decideIntervention(
+      result({ ownWin: ownWin({ type: "vct", tree }) }),
+      PLAYED,
+    );
+    expect(got).toMatchObject({
+      category: "missedWin",
+      bestMove: WIN_MOVE,
+      playedMove: PLAYED,
+      forcedWinType: "vct",
+      forcedWinTree: tree,
     });
-    const result = decideIntervention(move);
-    expect(result?.category).toBe("allowedLoss");
-    expect(result?.opponentThreat).toBe("vcf");
-    expect(result?.bestMove).toEqual({ row: 8, col: 8 });
   });
 
-  test("着手前から被詰みが確定（全候補が負け）→ null", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      forcedLossType: "vcf",
-      candidates: [losingCandidate(3, 3), losingCandidate(4, 4)],
-      quality: "blunder",
-    });
-    expect(decideIntervention(move)).toBeNull();
-  });
-
-  test("両ミセ見逃し → missedDoubleMise", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 9, col: 9 },
-      forcedWinType: "double-mise",
-      missedDoubleMise: [{ row: 9, col: 9 }],
-      doubleMiseTargets: [
-        { row: 9, col: 10 },
-        { row: 10, col: 9 },
-      ],
-      bestScore: FIVE,
-      playedScore: 100,
-      scoreDiff: FIVE - 100,
-      quality: "good",
-    });
-    const result = decideIntervention(move);
-    expect(result?.category).toBe("missedDoubleMise");
-    expect(result?.doubleMiseTargets).toHaveLength(2);
-  });
-
-  test("scoreDiff 400 超・詰みなし → betterMove", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 7, col: 7 },
-      bestScore: 800,
-      playedScore: 100,
-      scoreDiff: 700,
-      quality: "mistake",
-    });
-    const result = decideIntervention(move);
-    expect(result?.category).toBe("betterMove");
-    expect(result?.scoreDiff).toBe(700);
-  });
-
-  test("inaccuracy → 既定で介入（betterMove。最善以外は全部指摘の方針）", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 7, col: 7 },
-      bestScore: 300,
-      playedScore: 100,
-      scoreDiff: 200,
-      quality: "inaccuracy",
-    });
-    const result = decideIntervention(move);
-    expect(result?.category).toBe("betterMove");
-  });
-
-  test("inaccuracy は interveneOnInaccuracy: false で介入を抑止できる", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 7, col: 7 },
-      bestScore: 300,
-      playedScore: 100,
-      scoreDiff: 200,
-      quality: "inaccuracy",
-    });
+  test("詰みがあっても実手が詰みの手なら介入しない", () => {
     expect(
-      decideIntervention(move, { interveneOnInaccuracy: false }),
+      decideIntervention(
+        result({ ownWin: ownWin(), playedWins: true }),
+        PLAYED,
+      ),
     ).toBeNull();
   });
 
-  test("good 域（scoreDiff < 150）はノイズ扱いで介入しない", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 7, col: 7 },
-      bestScore: 200,
-      playedScore: 100,
-      scoreDiff: 100,
-      quality: "good",
+  test("両ミセの見逃しは missedDoubleMise（標的点つき）", () => {
+    const targets = [
+      { row: 5, col: 5 },
+      { row: 9, col: 9 },
+    ];
+    const got = decideIntervention(
+      result({
+        ownWin: ownWin({
+          type: "double-mise",
+          doubleMiseMoves: [WIN_MOVE],
+          doubleMiseTargets: targets,
+        }),
+      }),
+      PLAYED,
+    );
+    expect(got).toMatchObject({
+      category: "missedDoubleMise",
+      bestMove: WIN_MOVE,
+      doubleMiseTargets: targets,
     });
-    expect(decideIntervention(move)).toBeNull();
   });
 
-  test("実手 = 補正後 bestMove → null", () => {
-    const move = makeMove({
-      position: { row: 7, col: 7 },
-      bestMove: { row: 7, col: 7 },
-      quality: "mistake",
-      scoreDiff: 700,
+  test("相手の詰みを許し、検査を通った受けがあれば allowedLoss（提示手は受け）", () => {
+    const sequence = [DEFENSE, { row: 6, col: 7 }, { row: 6, col: 8 }];
+    const got = decideIntervention(
+      result({ opponentWin: { type: "vcf", sequence }, safeDefense: DEFENSE }),
+      PLAYED,
+    );
+    expect(got).toMatchObject({
+      category: "allowedLoss",
+      bestMove: DEFENSE,
+      playedMove: PLAYED,
+      opponentThreat: "vcf",
+      opponentThreatSequence: sequence,
     });
-    expect(decideIntervention(move)).toBeNull();
   });
 
-  test("実手が勝着 → null", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 7, col: 7 },
-      forcedWinType: "vcf",
-      bestScore: FIVE,
-      playedScore: FIVE,
-      scoreDiff: 0,
-      quality: "excellent",
-    });
-    expect(decideIntervention(move)).toBeNull();
-  });
-
-  test("複数該当（詰み逃し + blunder）→ 最上位 missedWin", () => {
-    const move = makeMove({
-      position: { row: 3, col: 3 },
-      bestMove: { row: 7, col: 7 },
-      forcedWinType: "vct",
-      forcedLossType: "vcf",
-      candidates: [safeCandidate(7, 7), losingCandidate(3, 3)],
-      bestScore: FIVE,
-      playedScore: -100_000,
-      scoreDiff: FIVE + 100_000,
-      quality: "blunder",
-    });
-    expect(decideIntervention(move)?.category).toBe("missedWin");
-  });
-
-  test("静かな好手（最善一致・詰みなし）→ null", () => {
-    expect(decideIntervention(makeMove())).toBeNull();
+  test("相手の詰みがあっても、検査を通った受けが無ければ介入しない", () => {
+    expect(
+      decideIntervention(
+        result({ opponentWin: { type: "vcf", sequence: [DEFENSE] } }),
+        PLAYED,
+      ),
+    ).toBeNull();
   });
 });

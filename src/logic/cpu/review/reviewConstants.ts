@@ -63,30 +63,6 @@ export const REVIEW_PROFILE_PRECISE = {
   evalOptionsOverride: undefined as number | undefined,
 };
 
-/**
- * 指導対局モード（coach）プロファイル（docs/coach-mode/01 §2.1）。
- *
- * FAST をベースに、対局中の単発評価としてウォールタイムを抑える調整を加える:
- * - minimax timeLimit は **FAST と同じ 5,000ms を維持**（しきい値 150/400/2500 は
- *   FAST で較正済み。短縮は較正前提を崩すため行わない）
- * - `clearTT: false`: 同一対局の連続局面評価なので TT 持ち越しが効く
- *   （決定論性の要求は振り返りより弱い）
- * - `verifyCandidatesBudget`: 小さい固定値。候補検証は allowedLoss の回避可能性
- *   判定（安全な bestMove の再計算）に必要なので 0 にはせず、時間だけ抑える
- *
- * 詰み検出サブパスの上限は VCT リトライ側（COACH_VCT_RETRY_OPTIONS）で対処する。
- */
-export const COACH_PROFILE = {
-  maxNodes: 2_000_000,
-  timeLimit: 5_000 as number | undefined,
-  absoluteTimeLimit: 10_000 as number | undefined,
-  aspirationWidths: undefined as number[] | undefined,
-  verifyCandidatesBudget: 2_000 as "dynamic" | number,
-  enablePVVerification: false,
-  clearTT: false,
-  evalOptionsOverride: undefined as number | undefined,
-};
-
 /** 振り返り用VCT探索パラメータ（forcedWin表示用、分岐収集あり） */
 export const REVIEW_VCT_OPTIONS_WITH_BRANCHES: VCTSearchOptions = {
   maxDepth: 6,
@@ -106,17 +82,10 @@ export const REVIEW_VCT_OPTIONS_WITH_BRANCHES: VCTSearchOptions = {
 };
 
 /**
- * 指導対局モード（coach）用の強制勝ち検出（VCF / ミセ四追い / VCT）の上限。
+ * 強制勝ち検出（VCF / ミセ四追い / VCT）の探索上限。
  *
- * 2026-07-25 の実測（`scripts/coach-eval-profile.ts`）で、fullEval の 10〜35 秒の
- * ほぼ全部が `detectForcedWin` だと判明した。振り返り用の既定は VCF 5,000ms +
- * ミセ四追い 5,000ms + **VCT は timeLimit: Infinity** で、積み上がると数十秒になる。
- * 振り返り（オフライン解析）には妥当でも、着手ごとに走る coach では介入が
- * デッドライン負けして「何も言わない」結果にしかならない。
- *
- * 打ち切りは「見つからなかった」に倒れるだけで誤検出は生まない（安全側）。
- * 深い追い詰めを取りこぼす代わりに、拾えた分は必ず表示できる状態を選ぶ。
- * 最悪でも VCF + ミセ四追い + VCT = 5.5 秒に収まる。
+ * 振り返り（オフライン解析）は検出漏れの少なさを優先した既定を使う。着手ごとに
+ * 走る指導対局は、同じ検出を短い上限で呼ぶ（`coach/coachEvalLimits`）。
  */
 export interface ForcedWinSearchLimits {
   vcf: VCFSearchOptions;
@@ -129,60 +98,9 @@ export interface ForcedWinSearchLimits {
   vctTotalBudgetMs?: number;
 }
 
-export const COACH_VCF_OPTIONS: VCFSearchOptions = {
-  maxDepth: 16,
-  timeLimit: 1_500,
-  maxNodes: 200_000,
-};
-
-export const COACH_MISE_VCF_OPTIONS: MiseVCFSearchOptions = {
-  vcfOptions: { maxDepth: 12, timeLimit: 1_000, maxNodes: 200_000 },
-  timeLimit: 1_500,
-};
-
-/**
- * coach の VCT 探索。分岐収集は残す（missedWin の手順マークがこれを使う）。
- */
-export const COACH_VCT_OPTIONS: VCTSearchOptions = {
-  maxDepth: 6,
-  timeLimit: 2_000,
-  maxNodes: 200_000,
-  vcfOptions: {
-    maxDepth: 16,
-  },
-  collectBranches: true,
-};
-
-/**
- * 指導対局モード（coach）用の自分の追い詰め（VCT）リトライ探索パラメータ。
- *
- * REVIEW_VCT_OPTIONS_WITH_BRANCHES との違い（docs/coach-mode/01 §2.1）:
- * - `collectBranches: false`: 詰み手順の分岐収集は介入判定には不要。手順表示
- *   （Phase 3）が必要になった介入確定後に遅延実行する
- * - `timeLimit` を有限化（Infinity → 5,000ms）: 単発評価のテールを抑える
- * - `maxNodes` を縮小（500K → 200K）
- */
-export const COACH_VCT_RETRY_OPTIONS: VCTSearchOptions = {
-  maxDepth: 6,
-  timeLimit: 5_000,
-  maxNodes: 200_000,
-  vcfOptions: {
-    maxDepth: 16,
-  },
-  collectBranches: false,
-};
-
 /** 振り返り（オフライン解析）の既定。時間より検出漏れの少なさを優先する。 */
 export const REVIEW_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
   vcf: REVIEW_VCF_OPTIONS,
   miseVcf: REVIEW_MISE_VCF_OPTIONS,
   vct: REVIEW_VCT_OPTIONS_WITH_BRANCHES,
-};
-
-/** 指導対局（着手ごとに走る）の上限。デッドライン内に収めることを優先する。 */
-export const COACH_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
-  vcf: COACH_VCF_OPTIONS,
-  miseVcf: COACH_MISE_VCF_OPTIONS,
-  vct: COACH_VCT_OPTIONS,
-  vctTotalBudgetMs: COACH_VCT_OPTIONS.timeLimit,
 };

@@ -27,10 +27,9 @@ const RESPONSE: CpuResponse = {
 };
 
 const INTERVENTION: CoachIntervention = {
-  category: "betterMove",
+  category: "missedWin",
   bestMove: { row: 8, col: 8 },
   playedMove: { row: 3, col: 3 },
-  scoreDiff: 500,
 };
 
 describe("coachFlowMachine", () => {

@@ -20,7 +20,7 @@ import { preloadForbiddenWasm } from "../wasm/forbiddenAdapter";
 import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
 import { preloadThreatWasm } from "../wasm/threatAdapter";
-import { decideFromCoachEval } from "./coachDecision";
+import { decideIntervention } from "./coachDecision";
 import {
   defenseCandidates,
   executeCoachEval,
@@ -44,8 +44,8 @@ function evaluate(record: string, played: string): CoachEvalResult {
 
 function category(record: string, played: string): string | null {
   return (
-    decideFromCoachEval(evaluate(record, played), parseMove(played))
-      ?.category ?? null
+    decideIntervention(evaluate(record, played), parseMove(played))?.category ??
+    null
   );
 }
 

@@ -10,6 +10,7 @@ import { describe, expect, test } from "vitest";
 import {
   COACH_DEADLINE_MS,
   COACH_DEFENSE_BUDGET_MS,
+  COACH_OWN_WIN_LIMITS,
   defenseShareMs,
   worstCaseMs,
 } from "./coachEvalLimits";
@@ -18,6 +19,22 @@ describe("指導対局の評価の時間上限", () => {
   test("評価 1 回の最悪の和が締切より短い", () => {
     expect(Number.isFinite(worstCaseMs())).toBe(true);
     expect(worstCaseMs()).toBeLessThan(COACH_DEADLINE_MS);
+  });
+
+  test("自分の詰みの検出は、3 工程すべてと追い詰めの合計に有限の上限を持つ", () => {
+    const { vcf, miseVcf, vct, vctTotalBudgetMs } = COACH_OWN_WIN_LIMITS;
+    for (const limit of [
+      vcf.timeLimit,
+      miseVcf.timeLimit,
+      vct.timeLimit,
+      vctTotalBudgetMs,
+    ]) {
+      expect(Number.isFinite(limit ?? Infinity)).toBe(true);
+    }
+  });
+
+  test("追い詰めの分岐収集は残す（詰みの流れの表示に使う）", () => {
+    expect(COACH_OWN_WIN_LIMITS.vct.collectBranches).toBe(true);
   });
 
   test("受けの検査は先頭の候補に予算の半分を配る", () => {
