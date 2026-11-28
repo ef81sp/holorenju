@@ -15,7 +15,6 @@ import {
   onEvalResult,
   onProceed,
   onRedo,
-  onRewind,
   type CoachFlowEffect,
   type CoachFlowState,
 } from "./coachFlowMachine";
@@ -124,25 +123,12 @@ describe("coachFlowMachine", () => {
 
       expect(state.phase).toBe("settled");
       expect(state.heldResponse).toBeNull();
-      expect(effects).toEqual([{ type: "undo", count: 1 }, { type: "settle" }]);
+      expect(effects).toEqual([{ type: "undo" }, { type: "settle" }]);
     });
 
-    test("「その手まで戻る」は敗着までの手数をまとめて取り消す（05 §4）", () => {
-      let state = initialCoachFlowState();
-      let effects: readonly CoachFlowEffect[] = [];
-
-      [state, effects] = onCpuResult(state, RESPONSE);
-      [state, effects] = onEvalResult(state, INTERVENTION);
-      [state, effects] = onRewind(state, 5);
-
-      expect(state.phase).toBe("settled");
-      expect(state.heldResponse).toBeNull();
-      expect(effects).toEqual([{ type: "undo", count: 5 }, { type: "settle" }]);
-    });
-
-    test("介入中でなければ巻き戻さない", () => {
+    test("介入中でなければ打ち直さない", () => {
       const state = initialCoachFlowState();
-      const [next, effects] = onRewind(state, 5);
+      const [next, effects] = onRedo(state);
       expect(next).toBe(state);
       expect(effects).toEqual([]);
     });

@@ -2,6 +2,7 @@
  * 振り返り（棋譜評価）関連の型定義
  */
 
+import type { CoachPrecomputeResult } from "./coach";
 import type { CpuBattleRecord } from "./cpu";
 import type { Position } from "./game";
 
@@ -223,6 +224,16 @@ export interface ReviewEvalRequest {
    * ウォールタイムを抑える。review のバッチ解析では使わない。
    */
   coach?: boolean;
+  /**
+   * 指導対局の評価（詰み探索だけ。docs/coach-mode/08 §3）。
+   * - "precompute": `moveHistory` の局面（プレイヤーの着手前）で、自分の詰みの検出と
+   *   初手の検査を先に走らせる。`moveIndex` は使わない
+   * - "eval": `moves[moveIndex]` を実手として評価する。`coachPrecomputed` があれば
+   *   その続きから走る
+   */
+  coachMode?: "precompute" | "eval";
+  /** 先読みの結果（coachMode: "eval" に添える。無ければ worker が最初から走らせる） */
+  coachPrecomputed?: CoachPrecomputeResult;
   /**
    * warmup リクエスト（docs/coach-mode/01 §2.2）。WASM・thin wasm・ブックの
    * preload のみ実行し、探索はしない。初回評価にロードコストを乗せないため。

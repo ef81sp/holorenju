@@ -7,6 +7,7 @@
  * import ReviewWorker from './review.worker?worker'
  */
 
+import type { CoachEvalResponse, CoachPrecomputeResponse } from "@/types/coach";
 import type {
   FullEvalResult,
   LightEvalResult,
@@ -21,6 +22,7 @@ import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 import type { WasmModuleContext } from "./wasm/types";
 
 import { isWithinBookRange } from "./bookGate";
+import { executeCoachEval, precomputeCoachEval } from "./coach/coachEval";
 import { countStones } from "./core/boardUtils";
 // 注釈専用API（isBookMove）のみを import する。着手API（getBookMove）は
 // import しない（opening-book-2026-07-16.md §3: 振り返りの着手選択には
@@ -63,6 +65,8 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     candidatePosition,
     preciseAnalysis,
     coach,
+    coachMode,
+    coachPrecomputed,
     warmup,
     requestId,
     prospectSummaryOnly,
@@ -80,6 +84,56 @@ self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
     }
     const response: WarmupResult = { mode: "warmup", requestId };
     self.postMessage(response);
+    return;
+  }
+
+  // 指導対局の評価（詰み探索だけ。docs/coach-mode/08 §3）。中身は coach/coachEval。
+  if (coachMode) {
+    try {
+      const searchEngine = new WasmSearchEngine(await getWasmModule());
+      const moves = moveHistory.trim().split(/\s+/).filter(Boolean);
+      if (coachMode === "precompute") {
+        const { board, nextColor } = createBoardFromRecord(moves.join(" "));
+        const response: CoachPrecomputeResponse = {
+          mode: "coachPrecompute",
+          requestId,
+          result: precomputeCoachEval(
+            board,
+            nextColor as "black" | "white",
+            searchEngine,
+          ),
+        };
+        self.postMessage(response);
+        return;
+      }
+      const played = moves[moveIndex];
+      if (!played) {
+        throw new Error(`実手がありません: moveIndex=${moveIndex}`);
+      }
+      const { board, nextColor } = createBoardFromRecord(
+        moves.slice(0, moveIndex).join(" "),
+      );
+      const response: CoachEvalResponse = {
+        mode: "coachEval",
+        requestId,
+        result: executeCoachEval(
+          board,
+          nextColor as "black" | "white",
+          parseMove(played),
+          searchEngine,
+          coachPrecomputed,
+        ),
+      };
+      self.postMessage(response);
+    } catch (error) {
+      // 評価の失敗は「介入なし」で進める（指導が対局を壊さないこと最優先）。
+      console.error("Review Worker coach error:", error);
+      const response: CoachPrecomputeResponse | CoachEvalResponse =
+        coachMode === "precompute"
+          ? { mode: "coachPrecompute", requestId, result: null }
+          : { mode: "coachEval", requestId, result: null };
+      self.postMessage(response);
+    }
     return;
   }
 

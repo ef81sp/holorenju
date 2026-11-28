@@ -44,7 +44,7 @@ export interface CoachFlowState {
 export type CoachFlowEffect =
   | { type: "release"; response: CpuResponse } // 保留 CPU 応手を盤へ適用
   | { type: "intervene"; intervention: CoachIntervention } // 介入 UI 表示
-  | { type: "undo"; count: number } // 手を取り消す（打ち直し=1 / 敗着まで巻き戻し=n）
+  | { type: "undo" } // プレイヤーの手を 1 手取り消す（打ち直し）
   | { type: "settle" }; // 後始末（マーク消去など）
 
 export type CoachFlowResult = readonly [
@@ -146,27 +146,12 @@ export function onProceed(state: CoachFlowState): CoachFlowResult {
  * 「打ち直す」。保留 CPU 応手を破棄し、プレイヤーの手を取り消す。
  */
 export function onRedo(state: CoachFlowState): CoachFlowResult {
-  return onUndoChoice(state, 1);
-}
-
-/**
- * 「その手まで戻る」（敗勢の提示。05 §4）。保留 CPU 応手を破棄し、敗着の手番まで
- * まとめて取り消す。`count` は現在の手数と敗着の手番の差。
- */
-export function onRewind(
-  state: CoachFlowState,
-  count: number,
-): CoachFlowResult {
-  return onUndoChoice(state, count);
-}
-
-function onUndoChoice(state: CoachFlowState, count: number): CoachFlowResult {
   if (state.phase !== "intervening") {
     return [state, []];
   }
   return [
     { ...state, phase: "settled", heldResponse: null, cpuReady: false },
-    [{ type: "undo", count }, { type: "settle" }],
+    [{ type: "undo" }, { type: "settle" }],
   ];
 }
 

@@ -281,3 +281,17 @@ export interface CoachEvalResult {
   /** 検査を通った受け（相手の詰みが残らない手）。無ければ null */
   safeDefense: Position | null;
 }
+
+/** worker の応答: 先読み（評価に失敗したら result は null）。 */
+export interface CoachPrecomputeResponse {
+  mode: "coachPrecompute";
+  requestId?: number;
+  result: CoachPrecomputeResult | null;
+}
+
+/** worker の応答: 評価（評価に失敗したら result は null）。 */
+export interface CoachEvalResponse {
+  mode: "coachEval";
+  requestId?: number;
+  result: CoachEvalResult | null;
+}
