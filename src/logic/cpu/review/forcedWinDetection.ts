@@ -125,6 +125,12 @@ function findVCTByFirstMoveIteration(
   const treeOptionsFor = (): VCTSearchOptions => ({
     ...options,
     timeLimit: Math.min(options.timeLimit ?? Infinity, remainingMs()),
+    // 初手は総当たりのノード上限で詰みと確定している。それより小さい上限で
+    // 引き直すと、同じ初手を読み切れず木が付かない（上限なしはそのまま）。
+    maxNodes:
+      options.maxNodes === undefined
+        ? undefined
+        : Math.max(options.maxNodes, VCT_FALLBACK_MAX_NODES),
     collectBranches: true,
   });
 

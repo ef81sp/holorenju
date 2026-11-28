@@ -102,14 +102,21 @@ const FORCED_LOSS_SEARCHES = 6;
  * 振り返りの既定（四追い 5 秒＋ミセ四追い 5 秒＋追い詰め 10 秒）は、着手ごとに走る
  * 指導対局には長すぎる（2026-07-25 の実測で 1 手 10〜35 秒。締切を超えて介入が丸ごと
  * 破棄されていた）。打ち切りは「見つからなかった」に倒れるだけで誤検出は生まない。
- * 追い詰めは分岐収集を残す（「詰みの流れ」の表示がこれを使う）。
+ *
+ * 追い詰めのノード上限は、時間の上限が先に効く大きさにする。20 万だと 0.14 秒で
+ * 打ち切られ、2 秒の持ち時間をほとんど使わずに「見つからない」になっていた
+ * （2026-11-29。毎秒 約 140 万ノード）。
+ *
+ * 追い詰めの検出では受けの分岐を集めない（集めると 2 倍ほど遅い）。分岐は、詰みが
+ * 確定した初手に対して `COACH_WIN_TREE_LIMITS` で別に取る。
  */
+const OWN_VCT_NODE_CAP = 2_000_000;
 const OWN_WIN_VCT: VCTSearchOptions = {
   maxDepth: 6,
   timeLimit: 2_000,
-  maxNodes: NODE_CAP,
+  maxNodes: OWN_VCT_NODE_CAP,
   vcfOptions: { maxDepth: 16 },
-  collectBranches: true,
+  collectBranches: false,
 };
 export const COACH_OWN_WIN_LIMITS: ForcedWinSearchLimits = {
   vcf: { maxDepth: 16, timeLimit: 1_000, maxNodes: NODE_CAP },
@@ -120,6 +127,19 @@ export const COACH_OWN_WIN_LIMITS: ForcedWinSearchLimits = {
   vct: OWN_WIN_VCT,
   // 追い詰め本体と初手総当たりのフォールバックを合わせた上限。
   vctTotalBudgetMs: OWN_WIN_VCT.timeLimit,
+};
+
+/**
+ * 手順 1 の続き: 追い詰めの詰み木（受けの分岐）。「詰みの流れ」で相手の受けを
+ * 選べるようにするためのもの。
+ *
+ * 詰みと確定した初手 1 つに対して、分岐を集めながら探し直す。時間切れなら木は付かず、
+ * 流れは一本道（探索が返した手順）になる。詰みの判定は変わらない。
+ */
+export const COACH_WIN_TREE_LIMITS: VCTSearchOptions = {
+  ...OWN_WIN_VCT,
+  timeLimit: 1_500,
+  collectBranches: true,
 };
 
 /** 手順 2: 詰みの初手の検査（1 探索あたり）。 */
@@ -163,7 +183,7 @@ export function defenseShareMs(index: number, candidateCount: number): number {
 /**
  * 評価 1 回の最悪の所要時間（ms）。
  *
- * 「自分の詰みがあった」経路（手順 1＋2＋3）と「無かった」経路（手順 1＋2＋4＋5。
+ * 「自分の詰みがあった」経路（手順 1＋2＋詰み木＋3）と「無かった」経路（手順 1＋2＋4＋5。
  * 手順 2 で詰みが取り消されて 4 へ進む場合を含む）の大きい方。
  */
 export function worstCaseMs(): number {
@@ -179,5 +199,6 @@ export function worstCaseMs(): number {
     (COACH_PLAYED_WIN_LIMITS.vctFirstMoveCheck.timeLimit ?? Infinity);
   const step4 = COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES;
   const step5 = COACH_DEFENSE_BUDGET_MS;
-  return Math.max(step1 + step2 + step3, step1 + step2 + step4 + step5);
+  const tree = COACH_WIN_TREE_LIMITS.timeLimit ?? Infinity;
+  return Math.max(step1 + step2 + tree + step3, step1 + step2 + step4 + step5);
 }

@@ -125,6 +125,21 @@ describe("executeCoachEval: 相手の詰み", () => {
   });
 });
 
+// 実対局（2026-11-29）: 黒に追い詰めがある。四追いもミセ四追いも無い。
+const BLACK_VCT = "H8 I9 I8 H7 G10 H9 F9 E8 F10 F7";
+
+describe("executeCoachEval: 追い詰めの詰み木", () => {
+  test("追い詰めの詰み木は、相手の受けの分岐を持つ（一本道にしない）", () => {
+    const { ownWin } = evaluate(BLACK_VCT, "G9");
+    expect(ownWin?.type).toBe("vct");
+    // 追い詰めの初手は三（か四）。三なら止め方は複数ある。
+    expect(ownWin?.tree?.defenses.length).toBeGreaterThanOrEqual(2);
+    for (const defense of ownWin?.tree?.defenses ?? []) {
+      expect(defense.next.attackerMove).toBeDefined();
+    }
+  });
+});
+
 // 黒の両ミセ: I6 を打つと、K8（縦の止め四＋斜めの跳び三 K8・I6・H5）と
 // G8（縦の止め四＋斜めの跳び三 G8・I6・J5）の 2 か所で四三ができる。白は K12・G12 で縦を片側だけ止めている。
 const BLACK_DOUBLE_MISE =

@@ -12,6 +12,7 @@ import {
   COACH_DEFENSE_BUDGET_MS,
   COACH_OWN_WIN_LIMITS,
   defenseShareMs,
+  COACH_WIN_TREE_LIMITS,
   worstCaseMs,
 } from "./coachEvalLimits";
 
@@ -33,8 +34,12 @@ describe("指導対局の評価の時間上限", () => {
     }
   });
 
-  test("追い詰めの分岐収集は残す（詰みの流れの表示に使う）", () => {
-    expect(COACH_OWN_WIN_LIMITS.vct.collectBranches).toBe(true);
+  test("追い詰めの検出は分岐を集めず、詰み木は確定した初手に対して別に取る", () => {
+    expect(COACH_OWN_WIN_LIMITS.vct.collectBranches).toBe(false);
+    expect(COACH_WIN_TREE_LIMITS.collectBranches).toBe(true);
+    expect(Number.isFinite(COACH_WIN_TREE_LIMITS.timeLimit ?? Infinity)).toBe(
+      true,
+    );
   });
 
   test("受けの検査は先頭の候補に予算の半分を配る", () => {

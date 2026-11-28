@@ -36,6 +36,8 @@ import {
   hasOwnFour,
 } from "../review/forcedLossCheck";
 import { detectForcedWin } from "../review/forcedWinDetection";
+import { wasmFindVCTSequenceFromFirstMove } from "../review/wasmAdapters";
+import { validateVCTSequence } from "../search/vctValidation";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { linearTreeFromSequence } from "../wasm/forcedWinTreeWire";
 import { detectOpponentThreats, findMiseTargets } from "../wasm/threatAdapter";
@@ -45,6 +47,7 @@ import {
   COACH_OPPONENT_WIN_MS,
   COACH_OWN_WIN_LIMITS,
   COACH_PLAYED_WIN_LIMITS,
+  COACH_WIN_TREE_LIMITS,
   defenseCheckOptionsFor,
   defenseShareMs,
   forcedLossOptionsFor,
@@ -84,6 +87,30 @@ function doubleMiseTargetsOf(
   return withStone(board, move, color, () =>
     findMiseTargets(board, move.row, move.col, color),
   );
+}
+
+/**
+ * 追い詰めの詰み木（受けの分岐つき）を、詰みと確定した初手から取る。
+ *
+ * 検出（手順 1）は分岐を集めずに速く回し、木はここで別に取る。時間切れや、
+ * 探し直した手順が検証を通らないときは undefined（流れは一本道の表示になる）。
+ */
+function vctTreeFrom(
+  board: BoardState,
+  firstMove: Position,
+  color: Color,
+  engine: WasmSearchEngine,
+): ForcedWinNode | undefined {
+  const result = wasmFindVCTSequenceFromFirstMove(
+    engine,
+    board,
+    firstMove,
+    color,
+    COACH_WIN_TREE_LIMITS,
+  );
+  return result?.tree && validateVCTSequence(board, color, result.sequence)
+    ? result.tree
+    : undefined;
 }
 
 /**
@@ -148,7 +175,12 @@ export function precomputeCoachEval(
     }
   } else {
     tree =
-      forcedWin.tree ?? linearTreeFromSequence(forcedWin.sequence) ?? undefined;
+      forcedWin.tree ??
+      (forcedWinType === "vct"
+        ? vctTreeFrom(board, firstMove, color, engine)
+        : undefined) ??
+      linearTreeFromSequence(forcedWin.sequence) ??
+      undefined;
   }
 
   const ownWin: CoachOwnWin = {
