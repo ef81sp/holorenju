@@ -125,18 +125,34 @@ describe("executeCoachEval: 相手の詰み", () => {
   });
 });
 
-// 実対局（2026-11-29）: 黒に追い詰めがある。四追いもミセ四追いも無い。
-const BLACK_VCT = "H8 I9 I8 H7 G10 H9 F9 E8 F10 F7";
+// 白の追い詰め（三三）: 横 C4・D4 と縦 E5・E6 が E4 で交わる。白番。黒は離れた石だけ。
+// 読み切りが速い局面を使う（上限の値そのものは coachEvalLimits.test で固定する。
+// 重い実局面は、並列で走るテストでは時間切れになりうる）。
+const WHITE_VCT = "H8 C4 A15 D4 O15 E5 O1 E6 A1";
 
 describe("executeCoachEval: 追い詰めの詰み木", () => {
   test("追い詰めの詰み木は、相手の受けの分岐を持つ（一本道にしない）", () => {
-    const { ownWin } = evaluate(BLACK_VCT, "G9");
+    const { ownWin } = evaluate(WHITE_VCT, "O8");
     expect(ownWin?.type).toBe("vct");
-    // 追い詰めの初手は三（か四）。三なら止め方は複数ある。
+    expect(formatMove(ownWin!.firstMove)).toBe("E4");
+    // 三三の止め方は複数ある。どの受けにも続きの攻めが付く。
     expect(ownWin?.tree?.defenses.length).toBeGreaterThanOrEqual(2);
     for (const defense of ownWin?.tree?.defenses ?? []) {
       expect(defense.next.attackerMove).toBeDefined();
     }
+  });
+});
+
+describe("executeCoachEval: 提示手と違う追い詰めを打った場合", () => {
+  test("実手が別の追い詰めなら、見逃しと言わない", () => {
+    // 検出されるのは E4。E7（縦の三）からでも追い詰めになる。
+    const result = evaluate(WHITE_VCT, "E7");
+    expect(result.playedWins).toBe(true);
+    expect(category(WHITE_VCT, "E7")).toBeNull();
+  });
+
+  test("追い詰めにならない手なら missedWin", () => {
+    expect(category(WHITE_VCT, "O8")).toBe("missedWin");
   });
 });
 

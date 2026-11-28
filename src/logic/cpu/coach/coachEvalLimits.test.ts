@@ -12,6 +12,7 @@ import {
   COACH_DEFENSE_BUDGET_MS,
   COACH_OWN_WIN_LIMITS,
   defenseShareMs,
+  COACH_PLAYED_WIN_LIMITS,
   COACH_WIN_TREE_LIMITS,
   worstCaseMs,
 } from "./coachEvalLimits";
@@ -40,6 +41,12 @@ describe("指導対局の評価の時間上限", () => {
     expect(Number.isFinite(COACH_WIN_TREE_LIMITS.timeLimit ?? Infinity)).toBe(
       true,
     );
+  });
+
+  test("実手が追い詰めかの検査は、検出と同じノード上限で 1 秒は読む（打ち切りは誤った介入になる）", () => {
+    const { vct } = COACH_PLAYED_WIN_LIMITS;
+    expect(vct.timeLimit).toBeGreaterThanOrEqual(1_000);
+    expect(vct.maxNodes).toBe(COACH_OWN_WIN_LIMITS.vct.maxNodes);
   });
 
   test("受けの検査は先頭の候補に予算の半分を配る", () => {

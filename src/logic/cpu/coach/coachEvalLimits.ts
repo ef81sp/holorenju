@@ -20,7 +20,7 @@ import {
 } from "../review/forcedLossCheck";
 
 /** フロー側の締切（ms）。評価の最悪の和はこれより短くする。 */
-export const COACH_DEADLINE_MS = 8_000;
+export const COACH_DEADLINE_MS = 9_000;
 
 const NODE_CAP = 200_000;
 
@@ -145,18 +145,25 @@ export const COACH_WIN_TREE_LIMITS: VCTSearchOptions = {
 /** 手順 2: 詰みの初手の検査（1 探索あたり）。 */
 export const COACH_FIRST_MOVE_CHECK_MS = 80;
 
-/** 手順 3: 実手が詰みの手か。 */
+/**
+ * 手順 3: 実手が詰みの手か。
+ *
+ * ここの打ち切りは誤った介入に倒れる（実手が追い詰めなのに「詰みを見逃した」と
+ * 言ってしまう）。提示手と違う追い詰めを打った場合に備え、追い詰めは検出（手順 1）
+ * に近い深さまで読む（2026-11-29: 0.3 秒・20 万ノードでは、0.74 秒かかる追い詰めの
+ * 実手を見逃しと扱っていた）。
+ */
 const PLAYED_VCT: VCTSearchOptions = {
   maxDepth: 6,
-  timeLimit: 300,
-  maxNodes: NODE_CAP,
+  timeLimit: 1_000,
+  maxNodes: OWN_VCT_NODE_CAP,
   vcfOptions: { maxDepth: 16 },
   collectBranches: false,
 };
 export const COACH_PLAYED_WIN_LIMITS: PlayedForcedWinLimits = {
   vcf: { maxDepth: 16, timeLimit: 400, maxNodes: NODE_CAP },
   vct: PLAYED_VCT,
-  vctFirstMoveCheck: PLAYED_VCT,
+  vctFirstMoveCheck: { ...PLAYED_VCT, timeLimit: 300 },
 };
 
 /** 手順 4: 実手の後の相手の詰み（1 探索あたり）。 */
