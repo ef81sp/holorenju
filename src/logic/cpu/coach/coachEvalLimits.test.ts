@@ -14,6 +14,7 @@ import {
   defenseShareMs,
   COACH_PLAYED_WIN_LIMITS,
   COACH_WIN_TREE_LIMITS,
+  isInconclusive,
   worstCaseMs,
 } from "./coachEvalLimits";
 
@@ -47,6 +48,12 @@ describe("指導対局の評価の時間上限", () => {
     const { vct } = COACH_PLAYED_WIN_LIMITS;
     expect(vct.timeLimit).toBeGreaterThanOrEqual(1_000);
     expect(vct.maxNodes).toBe(COACH_OWN_WIN_LIMITS.vct.maxNodes);
+  });
+
+  test("検査にかかった時間が追い詰めの持ち時間に届いていたら、読み切れなかったとみなす", () => {
+    expect(isInconclusive(95, 100)).toBe(true);
+    expect(isInconclusive(100, 100)).toBe(true);
+    expect(isInconclusive(20, 100)).toBe(false);
   });
 
   test("受けの検査は先頭の候補に予算の半分を配る", () => {

@@ -60,6 +60,9 @@ export function forcedLossOptionsFor(
     vctOptions: {
       ...CANDIDATE_VERIFY_VCT_OPTIONS,
       timeLimit: vctMs,
+      // 時間の上限が先に効く大きさにする。打ち切りを経過時間で見分けるため
+      // （`isInconclusive`）、ノード数で先に切れてはいけない。
+      maxNodes: OWN_VCT_NODE_CAP,
       vcfOptions: {
         ...CANDIDATE_VERIFY_VCT_OPTIONS.vcfOptions,
         timeLimit: vctMs,
@@ -84,7 +87,15 @@ export function forcedLossOptionsFor(
 export function defenseCheckOptionsFor(
   shareMs: number,
 ): ForcedLossCheckOptions {
-  return forcedLossOptionsFor(shareMs / 2 / FORCED_LOSS_SEARCHES, shareMs / 2);
+  return forcedLossOptionsFor(
+    shareMs / 2 / FORCED_LOSS_SEARCHES,
+    defenseVctMs(shareMs),
+  );
+}
+
+/** 受けの候補 1 つの検査のうち、追い詰めに使う時間（配分の半分）。 */
+export function defenseVctMs(shareMs: number): number {
+  return shareMs / 2;
 }
 
 /**
@@ -166,12 +177,38 @@ export const COACH_PLAYED_WIN_LIMITS: PlayedForcedWinLimits = {
   vctFirstMoveCheck: { ...PLAYED_VCT, timeLimit: 300 },
 };
 
-/** 手順 4: 実手の後の相手の詰み（1 探索あたり）。 */
+/** 手順 4: 実手の後の相手の詰み（四追い系の 1 探索あたり）。 */
 export const COACH_OPPONENT_WIN_MS = 150;
+/**
+ * 手順 4: 実手の後の相手の追い詰め（08 §6）。打ち切りは「見つからなかった」に
+ * 倒れるだけ（介入しない）。
+ */
+export const COACH_OPPONENT_VCT_MS = 1_000;
+
+/**
+ * 相手の詰みの検査が、読み切れずに終わった疑いがあるか。
+ *
+ * 探索は時間切れでも「詰み無し」を返す。受けの検査でこれを「通った」と扱うと、
+ * 読み切れていない手を「ここに受ければ消せた」と言うことになる（08 §6.2）。
+ * 探索結果に打ち切りの情報は無いので、かかった時間が追い詰めの持ち時間に
+ * 届いていたら読み切れなかったとみなす（安全側。その受けは示さない）。
+ *
+ * @param elapsedMs 検査 1 回にかかった時間
+ * @param vctMs その検査の追い詰めの持ち時間
+ */
+export function isInconclusive(elapsedMs: number, vctMs: number): boolean {
+  return elapsedMs >= vctMs * 0.9;
+}
 
 /** 手順 5: 受けの検査。候補の合計の予算と、検査する候補の数。 */
 export const COACH_DEFENSE_BUDGET_MS = 1_500;
 export const COACH_DEFENSE_MAX_CANDIDATES = 6;
+/**
+ * 受けの検査の 2 段目（石の近くの点）: 候補 1 つに配る時間と、これを切ったら
+ * 打ち切る残り時間。1 段目が使い残した予算の中で回す。
+ */
+export const COACH_NEARBY_DEFENSE_SHARE_MS = 200;
+export const COACH_NEARBY_DEFENSE_MIN_MS = 40;
 
 /**
  * 受けの候補 `index`（0 始まり）に配る時間（ms）。
@@ -204,7 +241,8 @@ export function worstCaseMs(): number {
     (COACH_PLAYED_WIN_LIMITS.vcf.timeLimit ?? Infinity) +
     (COACH_PLAYED_WIN_LIMITS.vct.timeLimit ?? Infinity) +
     (COACH_PLAYED_WIN_LIMITS.vctFirstMoveCheck.timeLimit ?? Infinity);
-  const step4 = COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES;
+  const step4 =
+    COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES + COACH_OPPONENT_VCT_MS;
   const step5 = COACH_DEFENSE_BUDGET_MS;
   const tree = COACH_WIN_TREE_LIMITS.timeLimit ?? Infinity;
   return Math.max(step1 + step2 + tree + step3, step1 + step2 + step4 + step5);

@@ -42,15 +42,21 @@ import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { linearTreeFromSequence } from "../wasm/forcedWinTreeWire";
 import { detectOpponentThreats, findMiseTargets } from "../wasm/threatAdapter";
 import {
+  COACH_DEFENSE_BUDGET_MS,
   COACH_DEFENSE_MAX_CANDIDATES,
   COACH_FIRST_MOVE_CHECK_MS,
+  COACH_NEARBY_DEFENSE_MIN_MS,
+  COACH_NEARBY_DEFENSE_SHARE_MS,
+  COACH_OPPONENT_VCT_MS,
   COACH_OPPONENT_WIN_MS,
   COACH_OWN_WIN_LIMITS,
   COACH_PLAYED_WIN_LIMITS,
   COACH_WIN_TREE_LIMITS,
   defenseCheckOptionsFor,
   defenseShareMs,
+  defenseVctMs,
   forcedLossOptionsFor,
+  isInconclusive,
 } from "./coachEvalLimits";
 
 type Color = "black" | "white";
@@ -251,34 +257,89 @@ export function defenseCandidates(
     if (candidates.length >= COACH_DEFENSE_MAX_CANDIDATES) {
       break;
     }
-    if (board[position.row]?.[position.col] !== null) {
-      continue;
-    }
-    // 実手そのものは受けではない（打った結果、相手に詰みが生じている）。
-    if (played && isSamePosition(position, played)) {
-      continue;
-    }
-    if (candidates.some((c) => isSamePosition(c, position))) {
-      continue;
-    }
     if (
-      color === "black" &&
-      isForbiddenForBlack(board, position.row, position.col)
+      !candidates.some((c) => isSamePosition(c, position)) &&
+      isUsableDefense(board, color, position, played)
     ) {
-      continue;
+      candidates.push(position);
     }
-    const makesOwnFour = withStone(board, position, color, () =>
-      hasOwnFour(board, color),
-    );
-    if (makesOwnFour) {
-      continue;
-    }
-    candidates.push(position);
   }
   return candidates;
 }
 
-/** 手順 5: 候補を順に検査し、最初に通った受けを返す。 */
+/** 受けの候補として検査に回せる点か（空点・実手でない・禁手でない・自分の四でない）。 */
+function isUsableDefense(
+  board: BoardState,
+  color: Color,
+  position: Position,
+  played?: Position,
+): boolean {
+  if (board[position.row]?.[position.col] !== null) {
+    return false;
+  }
+  // 実手そのものは受けではない（打った結果、相手に詰みが生じている）。
+  if (played && isSamePosition(position, played)) {
+    return false;
+  }
+  if (
+    color === "black" &&
+    isForbiddenForBlack(board, position.row, position.col)
+  ) {
+    return false;
+  }
+  return !withStone(board, position, color, () => hasOwnFour(board, color));
+}
+
+/** 石の近く（縦横斜め 2 路以内）とみなす距離。 */
+const NEARBY_DISTANCE = 2;
+
+/**
+ * 受けの候補の 2 段目: 石の近くの空点を、相手の攻めの初手に近い順に並べる。
+ *
+ * 1 段目（相手の手順と脅威の受け点）に受けが無いときに使う。追い詰めの受けは、
+ * 相手の手順上の点とは限らない（自分の形を作って相手の三を先手で止める点など。
+ * 2026-11-29 の実対局で、手順上の 6 点は全滅、手順に無い 2 点が受けだった）。
+ */
+export function nearbyDefenseCandidates(
+  board: BoardState,
+  color: Color,
+  anchor: Position,
+  played: Position,
+  tried: Position[],
+): Position[] {
+  const distance = (a: Position, b: Position): number =>
+    Math.max(Math.abs(a.row - b.row), Math.abs(a.col - b.col));
+  const stones: Position[] = [];
+  for (const [row, line] of board.entries()) {
+    for (const [col, cell] of line.entries()) {
+      if (cell !== null) {
+        stones.push({ row, col });
+      }
+    }
+  }
+  const candidates: Position[] = [];
+  for (const [row, line] of board.entries()) {
+    for (const [col, cell] of line.entries()) {
+      const position = { row, col };
+      if (
+        cell === null &&
+        stones.some((stone) => distance(stone, position) <= NEARBY_DISTANCE) &&
+        !tried.some((t) => isSamePosition(t, position)) &&
+        isUsableDefense(board, color, position, played)
+      ) {
+        candidates.push(position);
+      }
+    }
+  }
+  return candidates.sort((a, b) => distance(a, anchor) - distance(b, anchor));
+}
+
+/**
+ * 手順 5: 候補を順に検査し、最初に通った受けを返す。
+ *
+ * 1 段目は相手の手順と脅威の受け点（`defenseCandidates`）。全滅したら、残りの時間で
+ * 石の近くの点（`nearbyDefenseCandidates`）を調べる。合計は `COACH_DEFENSE_BUDGET_MS`。
+ */
 function findSafeDefense(
   board: BoardState,
   color: Color,
@@ -286,10 +347,15 @@ function findSafeDefense(
   played: Position,
   engine: WasmSearchEngine,
 ): Position | null {
-  const candidates = defenseCandidates(board, color, sequence, played);
   const stoneCount = countStones(board);
   const opponentColor = opponentOf(color);
-  for (const [index, candidate] of candidates.entries()) {
+  const startedAt = performance.now();
+  const remainingMs = (): number =>
+    COACH_DEFENSE_BUDGET_MS - (performance.now() - startedAt);
+
+  /** 候補 1 つを検査する。読み切れずに終わった疑いがある受けは通さない（08 §6.2）。 */
+  const isSafe = (candidate: Position, shareMs: number): boolean => {
+    const checkStartedAt = performance.now();
     const loss = checkCandidateForcedLoss(
       board,
       candidate,
@@ -297,9 +363,44 @@ function findSafeDefense(
       opponentColor,
       stoneCount,
       engine,
-      defenseCheckOptionsFor(defenseShareMs(index, candidates.length)),
+      defenseCheckOptionsFor(shareMs),
     );
-    if (!loss) {
+    return (
+      !loss &&
+      !isInconclusive(performance.now() - checkStartedAt, defenseVctMs(shareMs))
+    );
+  };
+
+  const candidates = defenseCandidates(board, color, sequence, played);
+  for (const [index, candidate] of candidates.entries()) {
+    const shareMs = Math.min(
+      defenseShareMs(index, candidates.length),
+      remainingMs(),
+    );
+    if (shareMs <= 0) {
+      return null;
+    }
+    if (isSafe(candidate, shareMs)) {
+      return candidate;
+    }
+  }
+
+  const [anchor] = sequence;
+  if (!anchor) {
+    return null;
+  }
+  for (const candidate of nearbyDefenseCandidates(
+    board,
+    color,
+    anchor,
+    played,
+    candidates,
+  )) {
+    const shareMs = Math.min(COACH_NEARBY_DEFENSE_SHARE_MS, remainingMs());
+    if (shareMs < COACH_NEARBY_DEFENSE_MIN_MS) {
+      break;
+    }
+    if (isSafe(candidate, shareMs)) {
       return candidate;
     }
   }
@@ -350,7 +451,7 @@ export function executeCoachEval(
     opponentColor,
     countStones(board),
     engine,
-    forcedLossOptionsFor(COACH_OPPONENT_WIN_MS),
+    forcedLossOptionsFor(COACH_OPPONENT_WIN_MS, COACH_OPPONENT_VCT_MS),
   );
   if (!loss) {
     return {

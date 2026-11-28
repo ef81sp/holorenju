@@ -25,6 +25,7 @@ import {
   defenseCandidates,
   executeCoachEval,
   precomputeCoachEval,
+  nearbyDefenseCandidates,
 } from "./coachEval";
 import { COACH_OWN_WIN_LIMITS } from "./coachEvalLimits";
 
@@ -162,6 +163,53 @@ describe("executeCoachEval: 提示手と違う追い詰めを打った場合", (
 
   test("追い詰めにならない手なら missedWin", () => {
     expect(category(WHITE_VCT, "O8")).toBe("missedWin");
+  });
+});
+
+// 実対局（2026-11-29）: 白番。白 G12 のあと、黒に追い詰めがある（四追いは無い）。
+// 受けは相手の手順上には無く、石の近くの点（H11 など）にある。
+const ALLOWS_BLACK_VCT = "H8 I8 F7 H9 G10 I9 G9 I7 I10 I6 I5 H10 G11 G8 F9";
+
+describe("executeCoachEval: 相手の追い詰めを許す手", () => {
+  test("相手の追い詰めを許せば allowedLoss（種類は追い詰め）", () => {
+    const result = evaluate(ALLOWS_BLACK_VCT, "G12");
+    expect(result.opponentWin?.type).toBe("vct");
+    expect(category(ALLOWS_BLACK_VCT, "G12")).toBe("allowedLoss");
+  });
+
+  test("受けは相手の手順上に無くても、石の近くの点から探す", () => {
+    const result = evaluate(ALLOWS_BLACK_VCT, "G12");
+    const defense = result.safeDefense!;
+    expect(defense).not.toBeNull();
+    const onSequence = result.opponentWin!.sequence.some(
+      (p) => p.row === defense.row && p.col === defense.col,
+    );
+    expect(onSequence).toBe(false);
+    // 提示した受けを打てば、相手の追い詰めは消える。
+    expect(category(ALLOWS_BLACK_VCT, formatMove(defense))).toBeNull();
+  });
+});
+
+describe("nearbyDefenseCandidates", () => {
+  test("石の近くの空点を、基準の点に近い順に並べる（試した点と実手は除く）", () => {
+    const { board } = createBoardFromRecord("H8 I9");
+    const anchor = parseMove("H8")!;
+    const tried = [parseMove("G8")!];
+    const got = nearbyDefenseCandidates(
+      board,
+      "black",
+      anchor,
+      parseMove("I8")!,
+      tried,
+    ).map((position) => formatMove(position));
+    expect(got).not.toContain("G8");
+    expect(got).not.toContain("I8");
+    expect(got).not.toContain("H8");
+    expect(got).toContain("H9");
+    // 石から 3 路離れた点は入らない。
+    expect(got).not.toContain("D8");
+    // 基準の点の隣が、2 路離れた点より先に来る。
+    expect(got.indexOf("H9")).toBeLessThan(got.indexOf("H10"));
   });
 });
 
