@@ -211,6 +211,21 @@ export const COACH_PLAYED_WIN_LIMITS: PlayedForcedWinLimits = {
   vctFirstMoveCheck: { ...PLAYED_VCT, timeLimit: 300 },
 };
 
+/**
+ * 手順 4 の後: 相手の追い詰めの詰み木（自分の受けの分岐）を集める探索。
+ *
+ * 検出とは別に走らせる。検出の探索で木も集めると読む順が変わり、検出の結果
+ * （見つかる手順）まで変わるので、検出はそのままにして、追い詰めが見つかった
+ * ときだけ木を取りにいく。時間内に取れなければ、手順 1 本だけを見せる。
+ */
+export const COACH_OPPONENT_TREE_MS = 500;
+export const COACH_OPPONENT_TREE_OPTIONS: VCTSearchOptions = {
+  // 深さとノード数は検出の探索と同じにする（時間だけ短い）。
+  ...forcedLossOptionsFor(COACH_OPPONENT_TREE_MS, COACH_OPPONENT_TREE_MS)
+    .vctOptions,
+  collectBranches: true,
+};
+
 /** 手順 4: 実手の後の相手の詰み（四追い系の 1 探索あたり）。 */
 export const COACH_OPPONENT_WIN_MS = 150;
 /**
@@ -316,7 +331,11 @@ export function worstCaseMs(): number {
   // ノリ手の検査は実手が四のときだけ走り、そのとき手順 4 の探索は走らない
   // （どちらも `hasOwnFour` で分かれる）ので、大きい方だけを数える。探索の前の
   // 盤の走査（数十 ms）は数えていない。
-  const step4 = Math.max(COACH_OPPONENT_SEARCH_MS, COACH_NORI_BUDGET_MS);
+  // 相手の追い詰めの詰み木は、手順 4 の探索で追い詰めが見つかったときだけ集める。
+  const step4 = Math.max(
+    COACH_OPPONENT_SEARCH_MS + COACH_OPPONENT_TREE_MS,
+    COACH_NORI_BUDGET_MS,
+  );
   const step5 = COACH_DEFENSE_BUDGET_MS;
   const tree = COACH_WIN_TREE_LIMITS.timeLimit ?? Infinity;
   // 反撃の四の検査は、最後の 1 探索が上限いっぱいまで走りうる。

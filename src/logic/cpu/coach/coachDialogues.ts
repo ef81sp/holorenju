@@ -317,6 +317,7 @@ export function buildThreatViewMessage(
   opponentFive = false,
   opponentOpenFour = false,
   nori?: CoachNoriCoords,
+  hasBranches = false,
 ): CoachExplanationMessage {
   if (nori) {
     const text: Record<CoachNori["shape"], string> = {
@@ -344,7 +345,9 @@ export function buildThreatViewMessage(
     };
   }
   return {
-    text: `相手は盤の番号の順に${threatLabel}で攻めてくるんだ。自分の色の石は受けの想定だよ。`,
+    text: hasBranches
+      ? `相手は盤の番号の順に${threatLabel}で攻めてくるんだ。自分の受けは右で選べるよ。どう受けても決まっちゃうんだ。`
+      : `相手は盤の番号の順に${threatLabel}で攻めてくるんだ。自分の色の石は受けの想定だよ。`,
     emotion: EMOTION[character].think,
   };
 }

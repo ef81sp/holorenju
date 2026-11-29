@@ -317,6 +317,11 @@ function handleLargeBoardDismiss(): void {
 // 盤面拡大モード
 const isLargeBoard = computed(() => preferencesStore.isLargeBoardForCpuPlay);
 
+/** 受けの欄の見出し。「相手の攻め」では、受けるのは自分。 */
+const branchTitle = computed(() =>
+  activeViewId.value === "threat" ? "自分の受けを選ぶ" : "相手の受けを選ぶ",
+);
+
 /** 盤面拡大の吹き出しの 1 ページの行数 */
 const COMPACT_DIALOG_PAGE_LINES = 3;
 const compactDialogRef = ref<InstanceType<
@@ -441,6 +446,7 @@ const gameEndMessage = computed(() => {
             :views="explanationViews"
             :active-view-id="activeViewId"
             :branch-points="flowBranchPoints"
+            :branch-title="branchTitle"
             :glossary-entries="glossaryEntries"
             :choices="dialogStore.currentMessage?.choices"
             :compact="isLargeBoard"

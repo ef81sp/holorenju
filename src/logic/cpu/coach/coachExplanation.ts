@@ -213,11 +213,28 @@ export function buildExplanation(
   // 1 手だけなら提示手のマークと同じなので、流れのビューは作らない。
   const hasFlowView = winLine.length >= 2;
 
-  // 相手の詰み手順（allowedLoss）。[攻め, 受け, 攻め, …] の交互列。
-  const threatSequence =
+  // ノリ手の手順は [止める手, 自分の受け, 相手の攻め, …]。残る詰みの呼び方は、
+  // 先頭の 2 手を除いた手順で決める。
+  const nori =
     intervention.category === "allowedLoss"
-      ? (intervention.opponentThreatSequence ?? [])
-      : [];
+      ? intervention.opponentNori
+      : undefined;
+  // 相手の詰み木（追い詰め）。あれば「相手の攻め」で自分の受けを選べる。ノリ手の
+  // 手順は先頭の 2 手が木に無いので、木は使わない。
+  const threatFlow =
+    intervention.category === "allowedLoss" &&
+    !nori &&
+    intervention.opponentThreatTree
+      ? resolveFlowLine(intervention.opponentThreatTree)
+      : null;
+  const hasThreatBranches = (threatFlow?.branchPoints.length ?? 0) > 0;
+  // 相手の詰み手順（allowedLoss）。[攻め, 受け, 攻め, …] の交互列。木があれば、
+  // 盤の手順と揃えるために木の本線（いちばん粘る受け）を使う。
+  let threatSequence: Position[] = [];
+  if (intervention.category === "allowedLoss") {
+    threatSequence =
+      threatFlow?.moves ?? intervention.opponentThreatSequence ?? [];
+  }
   // セリフでは受け手を読み違えないよう攻め手だけを取る。
   const threatPositions = threatSequence
     .filter((_, i) => i % 2 === 0)
@@ -225,12 +242,6 @@ export function buildExplanation(
   // 仮石は手順を最後まで見せる（途中で切ると、どう決まるのかが分からない。
   // セリフの座標だけ、吹き出しに収まる数に絞る）。
   const threatStones = threatSequence;
-  // ノリ手の手順は [止める手, 自分の受け, 相手の攻め, …]。残る詰みの呼び方は、
-  // 先頭の 2 手を除いた手順で決める。
-  const nori =
-    intervention.category === "allowedLoss"
-      ? intervention.opponentNori
-      : undefined;
   const noriCoords = nori && {
     blockCoord: formatMove(nori.block),
     replyCoord: formatMove(nori.reply),
@@ -311,10 +322,15 @@ export function buildExplanation(
           opponentFive,
           opponentOpenFour,
           noriCoords,
+          hasThreatBranches,
         ),
       ],
       marks: [playedMark],
       stones: buildAlternatingStones(threatStones, opponentColor),
+      flowTree:
+        threatFlow && intervention.opponentThreatTree
+          ? { tree: intervention.opponentThreatTree, firstColor: opponentColor }
+          : undefined,
     });
   }
 

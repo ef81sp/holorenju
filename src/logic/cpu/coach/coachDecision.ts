@@ -77,6 +77,7 @@ export function decideIntervention(
       category: "allowedLoss",
       opponentThreat: opponentWin.type,
       opponentThreatSequence: opponentWin.sequence,
+      opponentThreatTree: opponentWin.tree,
       opponentImmediateFive: opponentWin.immediateFive,
       opponentOpenFour: opponentWin.openFour,
       opponentNori: opponentWin.nori,

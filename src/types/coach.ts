@@ -43,6 +43,11 @@ export interface CoachIntervention {
   opponentThreat?: ForcedLossType;
   /** 実手が許した相手の詰み手順（allowedLoss 用。[攻め, 受け, …] の交互列） */
   opponentThreatSequence?: Position[];
+  /**
+   * 実手が許した相手の詰みの詰み木（allowedLoss 用。追い詰めのときだけ）。
+   * 攻めが相手、受けが自分。「相手の攻め」で自分の受けを選ぶ出どころ。
+   */
+  opponentThreatTree?: ForcedWinNode;
   /** 相手が次の 1 手で五を作れるか（allowedLoss 用。四が止まっていない） */
   opponentImmediateFive?: boolean;
   /** 相手が次の 1 手で達四を作れるか（allowedLoss 用。活三が止まっていない） */
@@ -211,6 +216,11 @@ export interface CoachOpponentWin {
   type: ForcedLossType;
   /** [攻め, 受け, 攻め, …] の交互列（ノリ手なら先頭が四を止める手） */
   sequence: Position[];
+  /**
+   * 相手の詰みの詰み木（追い詰めのときだけ。攻めが相手、受けが自分）。
+   * 受けは、手数が長くなる（長く粘る）ものを先頭に並べる。
+   */
+  tree?: ForcedWinNode;
   /** 相手が次の 1 手で五を作れるか（四が止まっていない） */
   immediateFive: boolean;
   /** 相手が次の 1 手で達四を作れるか（活三が止まっていない） */

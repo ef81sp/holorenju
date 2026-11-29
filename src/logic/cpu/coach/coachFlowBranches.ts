@@ -43,6 +43,39 @@ export type CoachFlowSelection = Readonly<Record<string, string>>;
 
 const ROOT_KEY = "r";
 
+/** 木の手数（根の攻めから、いちばん長く粘ったときの終わりまで）。 */
+function lineLength(node: ForcedWinNode): number {
+  let longest = 0;
+  for (const defense of node.defenses) {
+    longest = Math.max(longest, 1 + lineLength(defense.next));
+  }
+  return 1 + longest;
+}
+
+/**
+ * 受けを、手数が長くなる（長く粘る）順に並べ直した木を返す（元の木は書き換えない）。
+ *
+ * 探索が返す受けの順は読んだ順で、先頭がすぐ決まる受けのことがある。そのまま本線に
+ * すると「別の点に受ければ止まるのでは」と見える（実対局 2026-11-29）。既定の手順を
+ * いちばん粘る受けにして、それでも決まることを見せる。手数が同じ受けは元の順を保つ。
+ */
+export function orderByResistance(tree: ForcedWinNode): ForcedWinNode {
+  const defenses = tree.defenses
+    .map((defense) => ({
+      defenderMove: defense.defenderMove,
+      next: orderByResistance(defense.next),
+    }))
+    .map((defense, index) => ({
+      defense,
+      index,
+      length: lineLength(defense.next),
+    }))
+    // 新しく作った配列なので、その場で並べ替えてよい。
+    .sort((a, b) => b.length - a.length || a.index - b.index)
+    .map(({ defense }) => defense);
+  return { attackerMove: tree.attackerMove, defenses };
+}
+
 /**
  * 選んだ受けに沿って詰み木をたどり、手順と分岐を返す。
  */

@@ -40,6 +40,7 @@ import { detectForcedWin } from "../review/forcedWinDetection";
 import {
   wasmFindVCTSequence,
   wasmFindVCTSequenceFromFirstMove,
+  wasmFindVCTSequenceStrict,
 } from "../review/wasmAdapters";
 import { validateVCTSequence } from "../search/vctValidation";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
@@ -60,6 +61,7 @@ import {
   COACH_MIN_LOSS_CHECK_MS,
   COACH_NEARBY_DEFENSE_MIN_MS,
   COACH_NEARBY_DEFENSE_SHARE_MS,
+  COACH_OPPONENT_TREE_OPTIONS,
   COACH_OPPONENT_VCT_MS,
   COACH_OPPONENT_WIN_MS,
   COACH_OWN_WIN_LIMITS,
@@ -72,6 +74,7 @@ import {
   forcedLossOptionsFor,
   isInconclusive,
 } from "./coachEvalLimits";
+import { orderByResistance } from "./coachFlowBranches";
 import { findNoriLoss } from "./coachNori";
 
 /** 両ミセの手を打った後に四三ができる点。 */
@@ -540,6 +543,34 @@ function findSafeDefense(
 }
 
 /**
+ * 実手の後の相手の追い詰めの詰み木（攻めが相手、受けが自分）。
+ *
+ * 解説の「相手の攻め」で自分の受けを選べるようにする。受けは長く粘る順に並べる。
+ * 時間内に集められなければ undefined（手順 1 本だけを見せる）。
+ */
+function opponentVctTree(
+  board: BoardState,
+  played: Position,
+  color: Color,
+  engine: WasmSearchEngine,
+): ForcedWinNode | undefined {
+  const result = withStone(board, played, color, () =>
+    wasmFindVCTSequenceStrict(
+      engine,
+      board,
+      opponentOf(color),
+      COACH_OPPONENT_TREE_OPTIONS,
+    ),
+  );
+  // 木の探索は検出と読む順が違うので、禁手を突く筋を返すことがある。検出は
+  // 「追い詰め」と呼んでいるので、呼び方と合わない木は使わない。
+  if (!result?.tree || result.isForbiddenTrap) {
+    return undefined;
+  }
+  return orderByResistance(result.tree);
+}
+
+/**
  * 評価の本体。
  *
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
@@ -611,6 +642,10 @@ export function executeCoachEval(
   const opponentWin: CoachOpponentWin = {
     type: loss.type,
     sequence: loss.sequence,
+    tree:
+      loss.type === "vct"
+        ? opponentVctTree(board, played, color, engine)
+        : undefined,
     immediateFive,
     openFour:
       !immediateFive &&
