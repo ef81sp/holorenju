@@ -361,8 +361,9 @@ function timedLossCheck(
  *   かけ、通るものがあれば安全（四で要点を取り、もう 1 手で受け切る形）
  * - 相手の止めた石が四になる場合（ノリ手）は、読まずに通さない
  *
- * 使う時間は合わせて `shareMs` まで。四の受けでは、止めた後の検査に半分、続きの
- * 候補に残りを等分する（続きを読まない深さでは、止めた後の検査にすべて使う）。
+ * 使う時間は合わせて `shareMs` まで。四の受けでは、止めた後の検査に半分まで、
+ * 続きの候補にはその時点の残りを等分する（続きを読まない深さでは、止めた後の
+ * 検査にすべて使う）。
  * 読み切れたかは検査 1 回ごとに判定する。
  */
 function defenseHolds(
@@ -398,7 +399,8 @@ function defenseHolds(
       );
     }
     const canFollowUp = depth < FOUR_DEFENSE_MAX_DEPTH;
-    const afterBlockMs = canFollowUp ? shareMs / 2 : shareMs;
+    const startedAt = performance.now();
+    const remainingMs = (): number => shareMs - (performance.now() - startedAt);
     return withStone(board, four.block, opponentColor, () => {
       if (fivePoints(board, opponentColor).length > 0) {
         return false;
@@ -408,7 +410,7 @@ function defenseHolds(
         opponentColor,
         stoneCount + 2,
         engine,
-        afterBlockMs,
+        canFollowUp ? shareMs / 2 : shareMs,
       );
       if (loss === "none") {
         return true;
@@ -416,20 +418,23 @@ function defenseHolds(
       if (loss === "unknown" || !canFollowUp) {
         return false;
       }
-      const followUpMs = (shareMs - afterBlockMs) / FOUR_DEFENSE_FOLLOW_UPS;
-      return defenseCandidates(board, color, loss.sequence)
-        .slice(0, FOUR_DEFENSE_FOLLOW_UPS)
-        .some((next) =>
-          defenseHolds(
-            board,
-            next,
-            color,
-            stoneCount + 2,
-            engine,
-            followUpMs,
-            depth + 1,
-          ),
-        );
+      // 続きの候補には、その時点の残りを残りの候補で等分する（止めた後の検査は
+      // 詰みが見つかれば早く終わるので、使い残しを回す）。
+      const followUps = defenseCandidates(board, color, loss.sequence).slice(
+        0,
+        FOUR_DEFENSE_FOLLOW_UPS,
+      );
+      return followUps.some((next, index) =>
+        defenseHolds(
+          board,
+          next,
+          color,
+          stoneCount + 2,
+          engine,
+          remainingMs() / (followUps.length - index),
+          depth + 1,
+        ),
+      );
     });
   });
 }
