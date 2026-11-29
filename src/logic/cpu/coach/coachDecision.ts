@@ -79,6 +79,7 @@ export function decideIntervention(
       opponentThreatSequence: opponentWin.sequence,
       opponentImmediateFive: opponentWin.immediateFive,
       opponentOpenFour: opponentWin.openFour,
+      opponentNori: opponentWin.nori,
     };
   }
 

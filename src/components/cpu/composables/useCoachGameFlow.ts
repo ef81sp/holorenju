@@ -35,6 +35,8 @@ import {
   buildApprovalMessage,
   buildRedoGuideMessage,
   buildWinHintMessage,
+  COACH_SPEAKER,
+  type CoachCharacter,
 } from "@/logic/cpu/coach/coachDialogues";
 import { COACH_DEADLINE_MS } from "@/logic/cpu/coach/coachEvalLimits";
 import {
@@ -75,12 +77,9 @@ const DEFAULT_DEADLINE_MS = COACH_DEADLINE_MS;
 /** 正解打ち直しの承認セリフを見せてから CPU が着手するまでの間（ミリ秒） */
 const APPROVAL_LINGER_MS = 1200;
 
-/**
- * ボス指示（2026-08-02）: コーチはフブキ専用。対局相手が誰でも常にフブキの
- * 口調で解説する（みこの分岐は削除済み）。
- */
-function toCoachCharacter(_character: CharacterType): "fubuki" {
-  return "fubuki";
+/** 指導の話し手は対局相手によらない（`COACH_SPEAKER`）。 */
+function toCoachCharacter(_character: CharacterType): CoachCharacter {
+  return COACH_SPEAKER;
 }
 
 export interface UseCoachGameFlowDeps {

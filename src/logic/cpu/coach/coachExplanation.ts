@@ -29,6 +29,7 @@ import {
   buildDialogueMessages,
   buildFlowViewMessage,
   buildThreatViewMessage,
+  COACH_SPEAKER,
   FLOW_VIEW_LABEL,
   type CoachCharacter,
   type CoachDialogueContext,
@@ -61,13 +62,9 @@ const MAX_THREAT_MOVES = 3;
 /** 両ミセ標的のラベル */
 const TARGET_LABELS = ["A", "B"];
 
-/**
- * ボス指示（2026-08-02）: コーチはフブキ専用。対局相手が誰でも常にフブキの
- * 口調で解説する（みこの分岐は削除済み）。吹き出しの顔と名前もフブキにする
- * （useCpuDialogue の COACH_SPEAKER）。
- */
+/** 指導の話し手は対局相手によらない（`COACH_SPEAKER`）。 */
 function toCoachCharacter(_character: CharacterType): CoachCharacter {
-  return "fubuki";
+  return COACH_SPEAKER;
 }
 
 /** 提示手マークのラベル（打ち直し待ちのガイドでも同じ見た目を使う） */
@@ -96,6 +93,9 @@ const DEFAULT_VIEW_LABEL: Record<CoachIntervention["category"], string> = {
   allowedLoss: "受け方",
   missedDoubleMise: "両ミセ",
 };
+
+/** ノリ手の既定ビューのボタン文言。 */
+const NORI_VIEW_LABEL = "代わりの手";
 
 /**
  * 交互手順（自分/相手の手が交互に並ぶ Position 配列）を仮石に変換する。
@@ -223,7 +223,16 @@ export function buildExplanation(
   // 仮石は手順を最後まで見せる（途中で切ると、どう決まるのかが分からない。
   // セリフの座標だけ、吹き出しに収まる数に絞る）。
   const threatStones = threatSequence;
-  const threatLabel = threatLabelOf(intervention, threatSequence);
+  // ノリ手の手順は [止める手, 自分の受け, 相手の攻め, …]。残る詰みの呼び方は、
+  // 先頭の 2 手を除いた手順で決める。
+  const nori =
+    intervention.category === "allowedLoss"
+      ? intervention.opponentNori
+      : undefined;
+  const threatLabel = threatLabelOf(
+    intervention,
+    nori ? threatSequence.slice(2) : threatSequence,
+  );
   const opponentFive = intervention.opponentImmediateFive ?? false;
   const opponentOpenFour = intervention.opponentOpenFour ?? false;
 
@@ -243,6 +252,11 @@ export function buildExplanation(
     opponentFive,
     opponentOpenFour,
     ownOpenFour: intervention.ownOpenFour ?? false,
+    nori: nori && {
+      blockCoord: formatMove(nori.block),
+      replyCoord: formatMove(nori.reply),
+      shape: nori.shape,
+    },
   };
 
   const [lead, ...detailMessages] = buildDialogueMessages(
@@ -258,7 +272,8 @@ export function buildExplanation(
   const views: CoachExplanationView[] = [
     {
       id: "aim",
-      label: DEFAULT_VIEW_LABEL[intervention.category],
+      // ノリ手は受ける話ではない（四を打たなければ済んだ）。
+      label: nori ? NORI_VIEW_LABEL : DEFAULT_VIEW_LABEL[intervention.category],
       messages: detailMessages,
       marks: buildMarks(intervention, targetPositions),
     },
@@ -292,6 +307,7 @@ export function buildExplanation(
           ctx.threatCoords,
           opponentFive,
           opponentOpenFour,
+          nori,
         ),
       ],
       marks: [playedMark],

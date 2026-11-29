@@ -158,6 +158,97 @@ describe("活三と達四（決め手 1 手の四を形の名前で言う）", (
   });
 });
 
+describe("ノリ手（自分の四を止めた石が相手の四になる）", () => {
+  const nori = ctx({
+    playedCoord: "F8",
+    bestCoord: "H10",
+    threatLabel: "四追い",
+    nori: { blockCoord: "E8", replyCoord: "E4", shape: "four" },
+  });
+
+  test("導入は、実手の四と止める点を言い、ノリ手と呼ぶ", () => {
+    const [lead] = buildDialogueMessages("allowedLoss", "fubuki", nori);
+    expect(lead?.text).toBe("あっ、F8の四は、E8で止められるとノリ手になるよ。");
+  });
+
+  test("本文は、受けても詰みが残ることと、代わりの手を言う", () => {
+    const [, body] = buildDialogueMessages("allowedLoss", "fubuki", nori);
+    expect(body?.text).toBe(
+      "止めた石が相手の四になって、E4で受けても四追いが残るんだ。H10なら大丈夫だったよ。",
+    );
+  });
+
+  test("止めた石が止められない四（達四・四四）になるなら、そう言う", () => {
+    const [, body] = buildDialogueMessages(
+      "allowedLoss",
+      "fubuki",
+      ctx({
+        bestCoord: "H10",
+        nori: { blockCoord: "E8", replyCoord: "E4", shape: "open-four" },
+      }),
+    );
+    expect(body?.text).toBe(
+      "止めた石が相手の止められない四になるんだ。H10なら大丈夫だったよ。",
+    );
+  });
+
+  test("止めた石が活三になるなら、どこで止めても詰みが残ると言う", () => {
+    const [, body] = buildDialogueMessages(
+      "allowedLoss",
+      "fubuki",
+      ctx({
+        bestCoord: "H10",
+        threatLabel: "四追い",
+        nori: { blockCoord: "E8", replyCoord: "E4", shape: "three" },
+      }),
+    );
+    expect(body?.text).toBe(
+      "止めた石が相手の活三になって、どこで止めても四追いが残るんだ。H10なら大丈夫だったよ。",
+    );
+    expect(
+      buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
+        shape: "three",
+      }).text,
+    ).toBe(
+      "1で四を止めた石が相手の活三になるんだ。2で止めても、続けて四追いが決まるよ。",
+    );
+  });
+
+  test("吹き出しに収まる長さ", () => {
+    for (const shape of ["four", "three"] as const) {
+      for (const message of buildDialogueMessages(
+        "allowedLoss",
+        "fubuki",
+        ctx({
+          playedCoord: "M12",
+          bestCoord: "H10",
+          threatLabel: "ミセ手からの四追い",
+          nori: { blockCoord: "N11", replyCoord: "K14", shape },
+        }),
+      )) {
+        expect(message.text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+      }
+    }
+  });
+
+  test("相手の攻めのビューは、番号で止める手と受ける手を指す", () => {
+    expect(
+      buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
+        shape: "four",
+      }).text,
+    ).toBe(
+      "1で四を止めた石が相手の四になるんだ。2で受けても、続けて四追いが決まるよ。",
+    );
+    expect(
+      buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
+        shape: "open-four",
+      }).text,
+    ).toBe(
+      "1で四を止めた石が、相手の止められない四になるんだ。2で止めても3で五になるよ。",
+    );
+  });
+});
+
 describe("ビューと打ち直しのセリフ", () => {
   test("詰みの流れは盤の番号と相手の受けを案内する", () => {
     const { text } = buildFlowViewMessage("fubuki");

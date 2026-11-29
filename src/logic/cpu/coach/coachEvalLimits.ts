@@ -20,7 +20,7 @@ import {
 } from "../review/forcedLossCheck";
 
 /** フロー側の締切（ms）。評価の最悪の和はこれより短くする。 */
-export const COACH_DEADLINE_MS = 11_000;
+export const COACH_DEADLINE_MS = 12_000;
 
 const NODE_CAP = 200_000;
 
@@ -177,6 +177,16 @@ export const COACH_COUNTER_FOUR_LIMITS: ForcedWinSearchLimits = {
   vctTotalBudgetMs: 300,
 };
 
+/**
+ * 反撃の四を止めた後の盤で見つかった詰みの初手が提示手と違うとき、提示手が詰みの
+ * 手かを確かめる上限。
+ */
+export const COACH_COUNTER_FOUR_PLAYED_LIMITS: PlayedForcedWinLimits = {
+  vcf: { maxDepth: 16, timeLimit: 100, maxNodes: NODE_CAP },
+  vct: { ...OWN_WIN_VCT, timeLimit: 300 },
+  vctFirstMoveCheck: { ...OWN_WIN_VCT, timeLimit: 200 },
+};
+
 /** 手順 2: 詰みの初手の検査（1 探索あたり）。 */
 export const COACH_FIRST_MOVE_CHECK_MS = 80;
 
@@ -208,6 +218,24 @@ export const COACH_OPPONENT_WIN_MS = 150;
  * 倒れるだけ（介入しない）。
  */
 export const COACH_OPPONENT_VCT_MS = 1_000;
+
+/**
+ * ノリ手で生じる相手の詰みの検査（`coachNori`）。実手が四のときだけ走る。そのとき
+ * 手順 4 の探索は「相手は四を止めるしかない」として走らないので、同じ時間を使う。
+ * 止めた石が活三になる形では、受けの候補（`COACH_NORI_MAX_REPLIES` 個まで）で等分する。
+ */
+export const COACH_NORI_BUDGET_MS =
+  COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES + COACH_OPPONENT_VCT_MS;
+export const COACH_NORI_MAX_REPLIES = 6;
+
+/** ノリ手の検査 1 回の上限。合計が `ms` になるよう、手順 4 と同じ比で割る。 */
+export function noriCheckOptionsFor(ms: number): ForcedLossCheckOptions {
+  const scale = ms / COACH_NORI_BUDGET_MS;
+  return forcedLossOptionsFor(
+    COACH_OPPONENT_WIN_MS * scale,
+    COACH_OPPONENT_VCT_MS * scale,
+  );
+}
 
 /**
  * 相手の詰みの検査が、読み切れずに終わった疑いがあるか。
@@ -242,23 +270,20 @@ export const COACH_NEARBY_DEFENSE_MIN_MS = 40;
  * 等分する。前の候補が早く終われば、使い残しが後ろの候補に回る（固定の等分だと、
  * 先頭が一瞬で落ちても後ろは 0.15 秒ずつしか読めず、読み切れない受けが続いた）。
  *
- * @param remainingMs その時点の残り予算。省略時は、前の候補が配分を使い切った場合の値
+ * @param remainingMs その時点の残り予算（先頭の候補では使わない）
  */
 export function defenseShareMs(
   index: number,
   candidateCount: number,
-  remainingMs?: number,
+  remainingMs: number,
 ): number {
   if (candidateCount <= 1) {
     return COACH_DEFENSE_BUDGET_MS;
   }
-  const half = COACH_DEFENSE_BUDGET_MS / 2;
   if (index === 0) {
-    return half;
+    return COACH_DEFENSE_BUDGET_MS / 2;
   }
-  const remaining =
-    remainingMs ?? half - ((index - 1) * half) / (candidateCount - 1);
-  return Math.max(0, remaining) / (candidateCount - index);
+  return Math.max(0, remainingMs) / (candidateCount - index);
 }
 
 /**
@@ -288,11 +313,15 @@ export function worstCaseMs(): number {
     miseVcf: cfMise,
     vctTotalBudgetMs: cfVct,
   } = COACH_COUNTER_FOUR_LIMITS;
+  const cfPlayed = COACH_COUNTER_FOUR_PLAYED_LIMITS;
   const counterFour =
     COACH_COUNTER_FOUR_BUDGET_MS +
     (cfVcf.timeLimit ?? Infinity) +
     (cfMise.timeLimit ?? Infinity) +
-    (cfVct ?? Infinity);
+    (cfVct ?? Infinity) +
+    (cfPlayed.vcf.timeLimit ?? Infinity) +
+    (cfPlayed.vct.timeLimit ?? Infinity) +
+    (cfPlayed.vctFirstMoveCheck.timeLimit ?? Infinity);
   return Math.max(
     step1 + step2 + counterFour + tree + step3,
     step1 + step2 + counterFour + step4 + step5,

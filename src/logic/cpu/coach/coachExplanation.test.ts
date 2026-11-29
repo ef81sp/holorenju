@@ -246,6 +246,57 @@ describe("buildExplanation: 相手の攻め（要求時）", () => {
   });
 });
 
+describe("buildExplanation: ノリ手", () => {
+  // 実手 C3 の四を G9 で止められ、その石が四になる。F9 で受けても K9→G10 で詰む。
+  const nori = allowedLoss({
+    bestMove: p("H10"),
+    opponentThreat: "vcf",
+    opponentThreatSequence: ["G9", "F9", "K9", "L9", "G10"].map((m) => p(m)),
+    opponentNori: { block: p("G9"), reply: p("F9"), shape: "four" },
+  });
+
+  test("セリフは止める点・受ける点・残る詰みの種類を言う", () => {
+    const { lead, views } = buildExplanation(nori, "fubuki");
+    expect(lead.text).toContain("G9で止められるとノリ手");
+    expect(views[0]!.label).toBe("代わりの手");
+    expect(views[0]!.messages[0]!.text).toBe(
+      "止めた石が相手の四になって、F9で受けても四追いが残るんだ。H10なら大丈夫だったよ。",
+    );
+  });
+
+  test("残る詰みの呼び方は、止める手と受ける手を除いた手順で決める", () => {
+    const { views } = buildExplanation(
+      allowedLoss({
+        bestMove: p("H10"),
+        opponentThreat: "vcf",
+        opponentThreatSequence: ["G9", "F9", "K9"].map((m) => p(m)),
+        opponentNori: { block: p("G9"), reply: p("F9"), shape: "four" },
+      }),
+      "fubuki",
+    );
+    expect(views[0]!.messages[0]!.text).toContain("止められない四が残る");
+  });
+
+  test("相手の攻めは、止める手を 1 番にして最後まで番号つきの仮石で見せる", () => {
+    const { views } = buildExplanation(nori, "fubuki", {
+      playerColor: "black",
+    });
+    expect(views.map((v) => v.id)).toEqual(["aim", "threat"]);
+    expect(views[1]!.stones).toEqual([
+      { position: p("G9"), color: "white", label: "1" },
+      { position: p("F9"), color: "black", label: "2" },
+      { position: p("K9"), color: "white", label: "3" },
+      { position: p("L9"), color: "black", label: "4" },
+      { position: p("G10"), color: "white", label: "5" },
+    ]);
+    expect(views[1]!.messages[0]!.text).toContain("1で四を止めた石");
+  });
+
+  test("ノリ手は用語パネルで説明できる", () => {
+    expect(COACH_GLOSSARY["ノリ手"]).toBeDefined();
+  });
+});
+
 describe("buildExplanation: 呼び方を事実に合わせる", () => {
   test("相手の五の点は「四追い」と呼ばず、四が止まっていないと言う", () => {
     const texts = textsOf(

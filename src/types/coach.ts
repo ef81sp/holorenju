@@ -49,6 +49,28 @@ export interface CoachIntervention {
   opponentOpenFour?: boolean;
   /** 見逃した詰みが、活三を伸ばす達四 1 手か（missedWin 用） */
   ownOpenFour?: boolean;
+  /**
+   * 実手の四を止めた石が相手の四・活三になる（ノリ手）ことで詰みが生じたか（allowedLoss 用）。
+   * このとき `opponentThreatSequence` は [止める手, 自分の受け, 相手の攻め, …]。
+   */
+  opponentNori?: CoachNori;
+}
+
+/**
+ * ノリ手（自分の四を止めた相手の石が、相手の四や三になる）の中身。
+ */
+export interface CoachNori {
+  /** 相手が自分の四を止める点（この石が相手の四・活三になる） */
+  block: Position;
+  /** それを自分が受ける点（活三のときは、受けの候補の 1 つ） */
+  reply: Position;
+  /**
+   * 止めた石の形。
+   * - four: 四。受ける点は 1 つで、受けた後に詰みが続く
+   * - open-four: 止められない四（達四・四四）
+   * - three: 活三。どこで止めても詰みが続く
+   */
+  shape: "four" | "open-four" | "three";
 }
 
 /**
@@ -183,12 +205,14 @@ export interface CoachPrecomputeResult {
 /** 実手の後の盤で見つけた相手の詰み。 */
 export interface CoachOpponentWin {
   type: ForcedLossType;
-  /** [攻め, 受け, 攻め, …] の交互列 */
+  /** [攻め, 受け, 攻め, …] の交互列（ノリ手なら先頭が四を止める手） */
   sequence: Position[];
   /** 相手が次の 1 手で五を作れるか（四が止まっていない） */
   immediateFive: boolean;
   /** 相手が次の 1 手で達四を作れるか（活三が止まっていない） */
   openFour: boolean;
+  /** 実手の四を止めた石が相手の四・活三になって生じた詰みか（ノリ手） */
+  nori?: CoachNori;
 }
 
 /**

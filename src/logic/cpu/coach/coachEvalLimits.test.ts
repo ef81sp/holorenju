@@ -57,16 +57,36 @@ describe("指導対局の評価の時間上限", () => {
   });
 
   test("受けの検査は先頭の候補に予算の半分を配る", () => {
-    expect(defenseShareMs(0, 6)).toBe(COACH_DEFENSE_BUDGET_MS / 2);
+    expect(defenseShareMs(0, 6, COACH_DEFENSE_BUDGET_MS)).toBe(
+      COACH_DEFENSE_BUDGET_MS / 2,
+    );
   });
 
-  test("受けの検査の配分の合計は予算を超えない", () => {
+  test("候補が 1 つなら予算をすべて配る", () => {
+    expect(defenseShareMs(0, 1, COACH_DEFENSE_BUDGET_MS)).toBe(
+      COACH_DEFENSE_BUDGET_MS,
+    );
+  });
+
+  test("2 つ目以降は、その時点の残りを残りの候補で等分する", () => {
+    expect(defenseShareMs(1, 6, 1_000)).toBe(200);
+    expect(defenseShareMs(5, 6, 300)).toBe(300);
+    expect(defenseShareMs(3, 6, -10)).toBe(0);
+  });
+
+  test("前の候補が早く終われば、使い残しが後ろの候補に回る", () => {
+    const usedUp = defenseShareMs(1, 6, COACH_DEFENSE_BUDGET_MS / 2);
+    const leftOver = defenseShareMs(1, 6, COACH_DEFENSE_BUDGET_MS - 10);
+    expect(leftOver).toBeGreaterThan(usedUp);
+  });
+
+  test("配分どおりに使い切っても、合計は予算を超えない", () => {
     for (const count of [1, 2, 3, 6]) {
-      let sum = 0;
+      let remaining = COACH_DEFENSE_BUDGET_MS;
       for (let i = 0; i < count; i++) {
-        sum += defenseShareMs(i, count);
+        remaining -= defenseShareMs(i, count, remaining);
       }
-      expect(sum).toBeLessThanOrEqual(COACH_DEFENSE_BUDGET_MS);
+      expect(remaining).toBeGreaterThanOrEqual(-1e-6);
     }
   });
 });

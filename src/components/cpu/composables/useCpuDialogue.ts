@@ -9,6 +9,7 @@ import { ref, type Ref } from "vue";
 import type { CharacterType, DialogChoice, EmotionId } from "@/types/character";
 import type { CpuDifficulty } from "@/types/cpu";
 
+import { COACH_SPEAKER } from "@/logic/cpu/coach/coachDialogues";
 import { parseText } from "@/logic/textParser";
 import { useDialogStore } from "@/stores/dialogStore";
 
@@ -135,12 +136,6 @@ function randomChoice<T>(arr: T[]): T {
 function generateDialogId(): string {
   return `cpu-dialog-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
-
-/**
- * 指導のセリフの話し手。セリフがフブキの口調で書かれているので、対局相手が
- * みこでもフブキの顔と名前で出す（ボス指示 2026-11-29）。
- */
-export const COACH_SPEAKER: CharacterType = "fubuki";
 
 /**
  * coach 用発話の指定（任意メッセージ + choices + 感情）。

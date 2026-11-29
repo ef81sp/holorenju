@@ -61,6 +61,19 @@ const {
 const dialogSpeaker = computed(
   () => dialogStore.currentMessage?.character ?? cpuCharacter.value,
 );
+const dialogSpeakerStyle = computed(() =>
+  dialogSpeaker.value === "fubuki"
+    ? {
+        name: "フブキ",
+        bg: "var(--color-fubuki-bg)",
+        primary: "var(--color-fubuki-primary)",
+      }
+    : {
+        name: "みこ",
+        bg: "var(--color-miko-bg)",
+        primary: "var(--color-miko-primary)",
+      },
+);
 const dialogEmotion = computed(
   () => dialogStore.currentMessage?.emotion ?? currentEmotion.value,
 );
@@ -446,12 +459,7 @@ const gameEndMessage = computed(() => {
         >
           <div
             class="dialog-avatar"
-            :style="{
-              backgroundColor:
-                dialogSpeaker === 'fubuki'
-                  ? 'var(--color-fubuki-bg)'
-                  : 'var(--color-miko-bg)',
-            }"
+            :style="{ backgroundColor: dialogSpeakerStyle.bg }"
           >
             <CharacterSprite
               :character="dialogSpeaker"
@@ -462,24 +470,14 @@ const gameEndMessage = computed(() => {
           <div
             class="dialog-bubble"
             :class="{ 'is-clickable': isCoachAwaitingContinue }"
-            :style="{
-              borderColor:
-                dialogSpeaker === 'fubuki'
-                  ? 'var(--color-fubuki-primary)'
-                  : 'var(--color-miko-primary)',
-            }"
+            :style="{ borderColor: dialogSpeakerStyle.primary }"
             @click="advanceCoachMessage"
           >
             <div
               class="dialog-character-name"
-              :style="{
-                color:
-                  dialogSpeaker === 'fubuki'
-                    ? 'var(--color-fubuki-primary)'
-                    : 'var(--color-miko-primary)',
-              }"
+              :style="{ color: dialogSpeakerStyle.primary }"
             >
-              {{ dialogSpeaker === "fubuki" ? "フブキ" : "みこ" }}
+              {{ dialogSpeakerStyle.name }}
             </div>
             <div class="dialog-text-wrapper">
               <DialogText :nodes="dialogStore.currentMessage.text" />
@@ -571,12 +569,14 @@ const gameEndMessage = computed(() => {
 }
 
 /* 指導対局: 右の列は盤の段とセリフの段をまたぐ（GamePlayerLayout の tallInfo）。
-   列の中を外側と同じ段の比・同じ間隔で区切り、上の段（解説・選択肢）の上端と下端を
+   列の中を外側と同じ段の比・同じ間隔（GamePlayerLayout の変数）で区切り、上の段（解説・選択肢）の上端と下端を
    盤に揃える。待ったなどは下の段に置く。 */
 .info-content.is-coach {
   display: grid;
-  grid-template-rows: minmax(0, 7fr) minmax(0, 2fr);
-  gap: var(--size-14);
+  grid-template-rows:
+    minmax(0, var(--game-layout-board-row))
+    minmax(0, var(--game-layout-dialog-row));
+  gap: var(--game-layout-gap);
   padding: 0 var(--size-12);
 }
 

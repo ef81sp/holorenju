@@ -445,3 +445,58 @@ describe("defenseCandidates", () => {
     expect(got).toEqual(["C3"]);
   });
 });
+
+describe("executeCoachEval: ノリ手（実手の四を止めた石が相手の四になる）", () => {
+  // 白番。L9 の四は J7 で止められ、その石が黒の四になる。白が J9 で受けても
+  // 黒 K6 で決まる。
+  const NORI = "H8 H7 I7 I6 H6 H5 J6 G9 J5 I4 G4 G6 J3 J4 J8 G5 I8 K8 L5";
+  // 白番。G7 の四は G8 で止められ、その石が黒の達四になる。
+  const NORI_OPEN_FOUR = "H8 H7 I7 I6 H6 H5 J6 G9 J5 I4 G4 G6 J3 J4 J8 G5 I8";
+
+  test("止めた石が相手の四になり、受けた後に詰みが残る四は allowedLoss", () => {
+    const result = evaluate(NORI, "L9");
+    expect(result.ownWin).toBeNull();
+    expect(result.opponentWin?.nori).toEqual({
+      block: parseMove("J7"),
+      reply: parseMove("J9"),
+      shape: "four",
+    });
+    expect(result.opponentWin?.sequence.map(formatMove).slice(0, 3)).toEqual([
+      "J7",
+      "J9",
+      "K6",
+    ]);
+    expect(result.safeDefense).not.toBeNull();
+    expect(formatMove(result.safeDefense!)).not.toBe("L9");
+    expect(category(NORI, "L9")).toBe("allowedLoss");
+  });
+
+  test("止めた石が相手の達四になる四は、止められない四として返す", () => {
+    const result = evaluate(NORI_OPEN_FOUR, "G7");
+    expect(result.opponentWin?.nori?.block).toEqual(parseMove("G8"));
+    expect(result.opponentWin?.nori?.shape).toBe("open-four");
+    expect(result.opponentWin?.sequence).toHaveLength(3);
+  });
+
+  test("止めた石が相手の活三になり、どう止めても詰む四は allowedLoss", () => {
+    // 実対局（2026-11-29）: 黒 K5 の四を白 K4 で止めると、白の活三（J4 K4 L4）と
+    // 四四の点（J5）が同時にできる。黒に四を作る手は無い。
+    const record =
+      "I8 H7 H8 I9 J8 G8 K8 L8 F9 J6 K7 K9 J9 J10 I11 L7 M7 L6 L9 L4 L5 J4 K6 J7";
+    const result = evaluate(record, "K5");
+    expect(result.opponentWin?.nori?.block).toEqual(parseMove("K4"));
+    expect(result.opponentWin?.nori?.shape).toBe("three");
+    expect(category(record, "K5")).toBe("allowedLoss");
+  });
+
+  test("止めた石が相手の活三になっても、止めて受かるなら介入しない", () => {
+    // 黒 H8 I8 J8 に K8 で四。白 L8 で止めると L8 L9 L10 の活三になるが、
+    // 黒は L11 か L7 で止めれば何も残らない。
+    expect(evaluate("H8 G8 I8 L9 J8 L10 A1 A15", "K8").opponentWin).toBeNull();
+  });
+
+  test("止めた石が相手の四にならない四には介入しない", () => {
+    // 黒 H8 I8 J8 に K8 で四（白 G8 が片側を止めている）。白 L8 は四にならない。
+    expect(evaluate("H8 G8 I8 A15 J8 O1", "K8").opponentWin).toBeNull();
+  });
+});

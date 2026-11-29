@@ -16,6 +16,7 @@ import type { EmotionId } from "@/types/character";
 import type {
   CoachExplanationMessage,
   CoachInterventionCategory,
+  CoachNori,
 } from "@/types/coach";
 
 /**
@@ -25,6 +26,12 @@ import type {
  * すべて削除した（narration も指導役にはならないため対象外）。
  */
 export type CoachCharacter = "fubuki";
+
+/**
+ * 指導のセリフの話し手。対局相手が誰でも、口調も、吹き出しの顔と名前もフブキにする
+ * （ボス指示 2026-11-29。★・★★の相手はみこだが、指導のセリフだけフブキが話す）。
+ */
+export const COACH_SPEAKER: CoachCharacter = "fubuki";
 
 interface CoachEmotionSet {
   think: EmotionId;
@@ -78,6 +85,11 @@ export interface CoachDialogueContext {
   opponentOpenFour: boolean;
   /** 見逃した詰みが、自分の活三を伸ばす達四 1 手か（missedWin） */
   ownOpenFour: boolean;
+  /**
+   * 実手の四を止めた石が相手の四になる（ノリ手）ときの座標（allowedLoss）。
+   * `threatLabel` は、受けた後に残る詰みの呼び方。
+   */
+  nori?: { blockCoord: string; replyCoord: string; shape: CoachNori["shape"] };
 }
 
 /**
@@ -152,6 +164,26 @@ const BUILDERS: Record<
   },
   allowedLoss: {
     fubuki: (ctx, e) => {
+      if (ctx.nori) {
+        const { blockCoord, replyCoord, shape } = ctx.nori;
+        // 受けておく脅威が着手前にあったとは限らない（四を打たなければ済んだ）ので、
+        // 「受けておけば」ではなく「〜なら大丈夫だった」と言う。
+        const why: Record<CoachNori["shape"], string> = {
+          four: `止めた石が相手の四になって、${replyCoord}で受けても${ctx.threatLabel}が残るんだ。`,
+          "open-four": "止めた石が相手の止められない四になるんだ。",
+          three: `止めた石が相手の活三になって、どこで止めても${ctx.threatLabel}が残るんだ。`,
+        };
+        return [
+          {
+            text: `あっ、${ctx.playedCoord}の四は、${blockCoord}で止められるとノリ手になるよ。`,
+            emotion: e.think,
+          },
+          {
+            text: `${why[shape]}${ctx.bestCoord}なら大丈夫だったよ。`,
+            emotion: e.present,
+          },
+        ];
+      }
       if (ctx.opponentFive) {
         return [
           {
@@ -275,7 +307,17 @@ export function buildThreatViewMessage(
   threatCoords: string[],
   opponentFive = false,
   opponentOpenFour = false,
+  nori?: { shape: CoachNori["shape"] },
 ): CoachExplanationMessage {
+  if (nori) {
+    const text: Record<CoachNori["shape"], string> = {
+      four: `1で四を止めた石が相手の四になるんだ。2で受けても、続けて${threatLabel}が決まるよ。`,
+      "open-four":
+        "1で四を止めた石が、相手の止められない四になるんだ。2で止めても3で五になるよ。",
+      three: `1で四を止めた石が相手の活三になるんだ。2で止めても、続けて${threatLabel}が決まるよ。`,
+    };
+    return { text: text[nori.shape], emotion: EMOTION[character].think };
+  }
   // 攻め手が1つだけなら「この番号の順に」は大げさ（番号が①しか無い）。
   // その1点を名指しで言う（2026-08-02 の実プレイ）。
   const [first] = threatCoords;

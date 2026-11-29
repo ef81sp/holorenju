@@ -94,10 +94,15 @@ defineExpose({
   width: 100%;
   height: 100%;
   display: grid;
+  /* 段の比と間隔。スロットの中身が同じ区切りに揃えるときに参照する
+     （指導対局の右パネル: CpuGamePlayer の .info-content.is-coach）。 */
+  --game-layout-board-row: 7fr;
+  --game-layout-dialog-row: 2fr;
+  --game-layout-gap: var(--size-14);
   grid-template-columns: 4fr 8fr 4fr;
-  grid-template-rows: 7fr 2fr;
+  grid-template-rows: var(--game-layout-board-row) var(--game-layout-dialog-row);
   padding: var(--size-14);
-  gap: var(--size-14);
+  gap: var(--game-layout-gap);
   box-sizing: border-box;
   position: relative;
   overflow: hidden;
