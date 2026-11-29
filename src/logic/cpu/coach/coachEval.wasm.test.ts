@@ -170,6 +170,30 @@ describe("executeCoachEval: 初手指定の探索で木が取れない追い詰�
   });
 });
 
+// 実対局（2026-11-29）: 白番。詰み探索は白 D6（ミセ手）からの禁手追い込みを返すが、
+// 黒は D7 に四を打って白の四三の点を埋められる（Rapfi は白の負けと読む）。
+const BROKEN_BY_COUNTER_FOUR =
+  "H8 I8 I7 H7 G6 I6 F5 H9 G8 J7 K6 G9 G5 I9 J9 F8 F11 G7 H6 F4 K8 K9 E7 D10 E9 E5 E10 E8 C8 D9 L7 I10 B9";
+
+describe("executeCoachEval: 相手の反撃の四で崩れる詰み", () => {
+  test("反撃の四で要点を埋められる詰みは、詰みと扱わない（介入しない）", () => {
+    expect(evaluate(BROKEN_BY_COUNTER_FOUR, "O1").ownWin).toBeNull();
+    expect(category(BROKEN_BY_COUNTER_FOUR, "O1")).not.toBe("missedWin");
+  });
+
+  test("初手で五になる勝ちは、相手に四があっても取り消さない", () => {
+    // 実対局（2026-11-29）: 黒 H5 で五。白にも四を作る手がある。
+    const record =
+      "H9 F8 I9 G7 H8 I7 H6 H7 F7 G8 I6 G6 G9 F9 J9 K9 J7 F5 I8 K6 J8 J10 K8 L8 L9 M10";
+    expect(formatMove(evaluate(record, "O1").ownWin!.firstMove)).toBe("H5");
+  });
+
+  test("反撃の四があっても、止めた後に詰みが残るなら詰みのまま", () => {
+    // 白は E6 に四を打てるが、黒が D5 で止めた後も黒の詰みは残る。
+    expect(evaluate(TREE_NEEDS_FULL_SEARCH, "O1").ownWin?.type).toBe("vct");
+  });
+});
+
 describe("executeCoachEval: 提示手と違う追い詰めを打った場合", () => {
   test("実手が別の追い詰めなら、見逃しと言わない", () => {
     // 検出されるのは E4。E7（縦の三）からでも追い詰めになる。

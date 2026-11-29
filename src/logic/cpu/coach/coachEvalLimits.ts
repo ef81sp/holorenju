@@ -20,7 +20,7 @@ import {
 } from "../review/forcedLossCheck";
 
 /** フロー側の締切（ms）。評価の最悪の和はこれより短くする。 */
-export const COACH_DEADLINE_MS = 9_000;
+export const COACH_DEADLINE_MS = 11_000;
 
 const NODE_CAP = 200_000;
 
@@ -146,11 +146,35 @@ export const COACH_OWN_WIN_LIMITS: ForcedWinSearchLimits = {
  *
  * 詰みと確定した初手 1 つに対して、分岐を集めながら探し直す。時間切れなら木は付かず、
  * 流れは一本道（探索が返した手順）になる。詰みの判定は変わらない。
+ *
+ * 探し直しは 2 通りの探索を順に試す（`coachEval.vctTreeFrom`）。`timeLimit` は 2 つを
+ * 合わせた上限で、先に試す方は `COACH_WIN_TREE_FIRST_MS` まで。実対局の実測（node 単発）:
+ * 全体の探索の引き直しが 1.2〜1.6 秒、初手指定が 0.9 秒。片方しか木を返さない局面が
+ * どちら向きにもあるので、先の探索が時間を使い切っても後の探索に 1 秒残す。
  */
 export const COACH_WIN_TREE_LIMITS: VCTSearchOptions = {
   ...OWN_WIN_VCT,
-  timeLimit: 1_500,
+  timeLimit: 2_500,
   collectBranches: true,
+};
+export const COACH_WIN_TREE_FIRST_MS = 1_500;
+
+/**
+ * 手順 2 の続き: 自分の詰みが相手の反撃の四で崩れないかの検査（`coachCounterFour`）。
+ *
+ * 反撃の四 1 つごとに、止めた後の盤で詰みが残るかを短く探す。全体で
+ * `COACH_COUNTER_FOUR_BUDGET_MS` まで。使い切ったら「確かめ切れない」として詰みを
+ * 取り消す（介入しない側に倒す）。
+ */
+export const COACH_COUNTER_FOUR_BUDGET_MS = 600;
+export const COACH_COUNTER_FOUR_LIMITS: ForcedWinSearchLimits = {
+  vcf: { maxDepth: 16, timeLimit: 100, maxNodes: NODE_CAP },
+  miseVcf: {
+    vcfOptions: { maxDepth: 12, timeLimit: 100, maxNodes: NODE_CAP },
+    timeLimit: 150,
+  },
+  vct: { ...OWN_WIN_VCT, timeLimit: 300 },
+  vctTotalBudgetMs: 300,
 };
 
 /** 手順 2: 詰みの初手の検査（1 探索あたり）。 */
@@ -245,5 +269,19 @@ export function worstCaseMs(): number {
     COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES + COACH_OPPONENT_VCT_MS;
   const step5 = COACH_DEFENSE_BUDGET_MS;
   const tree = COACH_WIN_TREE_LIMITS.timeLimit ?? Infinity;
-  return Math.max(step1 + step2 + tree + step3, step1 + step2 + step4 + step5);
+  // 反撃の四の検査は、最後の 1 探索が上限いっぱいまで走りうる。
+  const {
+    vcf: cfVcf,
+    miseVcf: cfMise,
+    vctTotalBudgetMs: cfVct,
+  } = COACH_COUNTER_FOUR_LIMITS;
+  const counterFour =
+    COACH_COUNTER_FOUR_BUDGET_MS +
+    (cfVcf.timeLimit ?? Infinity) +
+    (cfMise.timeLimit ?? Infinity) +
+    (cfVct ?? Infinity);
+  return Math.max(
+    step1 + step2 + counterFour + tree + step3,
+    step1 + step2 + counterFour + step4 + step5,
+  );
 }

@@ -35,6 +35,12 @@ export interface ForcedWinInfo {
   isForbiddenTrap: boolean;
   /** 詰み木（#22。VCT/Mise-VCF は Zig 由来。VCF/両ミセ/単一初手は fullEval で合成） */
   tree?: ForcedWinNode;
+  /**
+   * 追い詰めの探索で見つかった場合、その経路。`direct` は全体の探索、`first-move` は
+   * 初手総当たりの予備経路。木を別に取り直す呼び出し側（coach）が、同じ経路の探索を
+   * 先に試すために使う（2 つの探索は判定が食い違うことがある）。
+   */
+  vctSource?: "direct" | "first-move";
 }
 
 export interface ForcedWinDetectionResult {
@@ -176,20 +182,21 @@ function findVCTWithinBudget(
   options: VCTSearchOptions,
   wasmSearchEngine: WasmSearchEngine,
   totalBudgetMs = Infinity,
-): VCTSequenceResult | null {
+): (VCTSequenceResult & Pick<ForcedWinInfo, "vctSource">) | null {
   const startedAt = performance.now();
   const direct = wasmFindVCTSequence(wasmSearchEngine, board, color, options);
   if (direct) {
-    return direct;
+    return { ...direct, vctSource: "direct" };
   }
   const remaining = totalBudgetMs - (performance.now() - startedAt);
-  return findVCTByFirstMoveIteration(
+  const fallback = findVCTByFirstMoveIteration(
     board,
     color,
     options,
     wasmSearchEngine,
     Math.max(0, remaining),
   );
+  return fallback && { ...fallback, vctSource: "first-move" };
 }
 
 /**

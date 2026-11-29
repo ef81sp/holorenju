@@ -45,6 +45,7 @@ import { validateVCTSequence } from "../search/vctValidation";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { linearTreeFromSequence } from "../wasm/forcedWinTreeWire";
 import { detectOpponentThreats, findMiseTargets } from "../wasm/threatAdapter";
+import { isBrokenByCounterFour } from "./coachCounterFour";
 import {
   COACH_DEFENSE_BUDGET_MS,
   COACH_DEFENSE_MAX_CANDIDATES,
@@ -55,6 +56,7 @@ import {
   COACH_OPPONENT_WIN_MS,
   COACH_OWN_WIN_LIMITS,
   COACH_PLAYED_WIN_LIMITS,
+  COACH_WIN_TREE_FIRST_MS,
   COACH_WIN_TREE_LIMITS,
   defenseCheckOptionsFor,
   defenseShareMs,
@@ -119,21 +121,33 @@ function isOpenFourFromOpenThree(
 }
 
 /**
- * 追い詰めの詰み木（受けの分岐つき）を、詰みと確定した初手から取る。
+ * 追い詰めの詰み木（受けの分岐つき）を、詰みと確定した初手に対して取り直す。
  *
- * 検出（手順 1）は分岐を集めずに速く回し、木はここで別に取る。時間切れや、
- * 探し直した手順が検証を通らないときは undefined（流れは一本道の表示になる）。
+ * 探索は 2 通りある。判定が食い違う局面があるので、検出したのと同じ経路を先に試し、
+ * 取れなければ残り時間でもう一方を試す（合わせて `COACH_WIN_TREE_LIMITS` の時間。
+ * 先に試す方は `COACH_WIN_TREE_FIRST_MS` まで）。
+ *
+ * - 全体の探索: 手順の途中として受けの後を読む。分岐つきで引き直し、初手が同じなら使う
+ * - 初手を指定した探索: 受けの後を新しい根として読み直すので判定が厳しい（相手の
+ *   四追いを深く読む・反撃の四への耐性を見る）。全体の探索が見つけた詰みを
+ *   「詰みなし」と返すことがある
+ *
+ * どちらでも取れなければ木は付かず、流れは一本道になる（詰みの判定は変わらない）。
  */
 function vctTreeFrom(
   board: BoardState,
   firstMove: Position,
   color: Color,
   engine: WasmSearchEngine,
+  source: "direct" | "first-move",
 ): ForcedWinNode | undefined {
   const deadline = performance.now() + (COACH_WIN_TREE_LIMITS.timeLimit ?? 0);
-  const limits = (): VCTSearchOptions => ({
+  const limits = (capMs = Infinity): VCTSearchOptions => ({
     ...COACH_WIN_TREE_LIMITS,
-    timeLimit: Math.max(1, Math.floor(deadline - performance.now())),
+    timeLimit: Math.max(
+      1,
+      Math.floor(Math.min(capMs, deadline - performance.now())),
+    ),
   });
   const usable = (
     result: VCTSequenceResult | null,
@@ -143,18 +157,23 @@ function vctTreeFrom(
     validateVCTSequence(board, color, result.sequence)
       ? result.tree
       : undefined;
+  const direct = (capMs?: number): ForcedWinNode | undefined =>
+    usable(wasmFindVCTSequence(engine, board, color, limits(capMs)));
+  const fromFirstMove = (capMs?: number): ForcedWinNode | undefined =>
+    usable(
+      wasmFindVCTSequenceFromFirstMove(
+        engine,
+        board,
+        firstMove,
+        color,
+        limits(capMs),
+      ),
+    );
 
-  const fromFirstMove = usable(
-    wasmFindVCTSequenceFromFirstMove(engine, board, firstMove, color, limits()),
-  );
-  if (fromFirstMove || performance.now() >= deadline) {
-    return fromFirstMove;
-  }
-  // 初手を指定した探索は、受けの後を「新しい根」として探し直すので、手順の途中として
-  // 探す全体の探索より判定が厳しい（相手の四追いを深く読む・反撃の四への耐性を見る）。
-  // 全体の探索で見つかった詰みを、初手指定では「詰みなし」と返すことがある。
-  // そのときは全体の探索を分岐つきで引き直し、同じ初手ならその木を使う。
-  return usable(wasmFindVCTSequence(engine, board, color, limits()));
+  const [first, second] =
+    source === "direct" ? [direct, fromFirstMove] : [fromFirstMove, direct];
+  const tree = first(COACH_WIN_TREE_FIRST_MS);
+  return tree || performance.now() >= deadline ? tree : second();
 }
 
 /**
@@ -202,6 +221,11 @@ export function precomputeCoachEval(
   if (lossAfterFirstMove) {
     return { ownWin: null };
   }
+  // 相手が四で反撃してから受ける手順は詰み探索が読まない。崩れる（または確かめ
+  // 切れない）詰みは、詰みと扱わない。
+  if (isBrokenByCounterFour(board, firstMove, color, engine)) {
+    return { ownWin: null };
+  }
 
   let tree: ForcedWinNode | undefined = undefined;
   let doubleMiseTargets: Position[] | undefined = undefined;
@@ -220,8 +244,8 @@ export function precomputeCoachEval(
   } else {
     tree =
       forcedWin.tree ??
-      (forcedWinType === "vct"
-        ? vctTreeFrom(board, firstMove, color, engine)
+      (forcedWin.vctSource
+        ? vctTreeFrom(board, firstMove, color, engine, forcedWin.vctSource)
         : undefined) ??
       linearTreeFromSequence(forcedWin.sequence) ??
       undefined;
