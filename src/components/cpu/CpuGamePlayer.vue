@@ -229,10 +229,19 @@ function handleEscapeKey(event: KeyboardEvent): void {
  * なので着手キーとは競合しない）。
  */
 function handleCoachAdvanceKey(event: KeyboardEvent): void {
-  if (!isCoachAwaitingContinue.value || isCutinVisible.value) {
+  if (isCutinVisible.value) {
     return;
   }
-  if (event.key === " " || event.key === "Enter") {
+  if (event.key !== " " && event.key !== "Enter") {
+    return;
+  }
+  // 盤面拡大: 介入の間は、セリフのページ送りも同じキーで行う。
+  if (isLargeBoard.value && isCoachActive.value) {
+    event.preventDefault();
+    compactDialogRef.value?.advance();
+    return;
+  }
+  if (isCoachAwaitingContinue.value) {
     event.preventDefault();
     advanceCoachMessage();
   }
@@ -307,6 +316,12 @@ function handleLargeBoardDismiss(): void {
 
 // 盤面拡大モード
 const isLargeBoard = computed(() => preferencesStore.isLargeBoardForCpuPlay);
+
+/** 盤面拡大の吹き出しの 1 ページの行数 */
+const COMPACT_DIALOG_PAGE_LINES = 3;
+const compactDialogRef = ref<InstanceType<
+  typeof CompactCharacterDialog
+> | null>(null);
 
 /**
  * 指導の解説を出している間か（介入から、打ち直し待ちのガイドが終わるまで）。
@@ -408,13 +423,15 @@ const gameEndMessage = computed(() => {
             :emotion-id="currentEmotion"
           />
           <!-- 拡大モード時: ダイアログを右パネルに統合 -->
-          <!-- 指導の解説に続きがあるときは、押して送れる（▶ を出す） -->
+          <!-- 長いセリフは 3 行ずつのページ送り（列の高さを他の欄に譲る）。
+               指導の解説に続きがあるときは、最後のページで押すと次へ送る -->
           <CompactCharacterDialog
             v-if="isLargeBoard && dialogStore.currentMessage"
+            ref="compactDialogRef"
             :message="dialogStore.currentMessage"
-            :can-navigate-next="isCoachAwaitingContinue"
-            @dialog-clicked="advanceCoachMessage"
-            @dialog-next="advanceCoachMessage"
+            :page-lines="COMPACT_DIALOG_PAGE_LINES"
+            :can-continue="isCoachAwaitingContinue"
+            @continue="advanceCoachMessage"
           />
 
           <!-- 指導対局の右パネル（解説の切り替え・相手の受け・用語・選択肢）。
@@ -794,35 +811,37 @@ const gameEndMessage = computed(() => {
   position: relative;
 }
 
-.dialog-character-name {
-  flex-shrink: 0;
-  font-weight: 500;
-  font-size: var(--size-14);
-}
-
 /* 収まらないセリフはこの中でスクロールさせる（画面外に描画させない）。 */
 .dialog-scroll {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
 
-/* 指導対局: 解説は 3 行になる。名前を枠の上辺に載せ、枠の中を 3 行ぶん空ける
-   （文字サイズ「大」でも収まるよう、行間も少し詰める）。 */
-.is-two-column .dialog-character-name {
+/* 名前は枠の上辺に載せ、枠の中を 3 行ぶん空ける（指導の解説は 3 行になる。
+   文字サイズ「大」でも収まるよう、行間も少し詰める）。 */
+.dialog-character-name {
   position: absolute;
   top: 0;
   left: var(--size-12);
   transform: translateY(-50%);
   padding: 0 var(--size-8);
   font-size: var(--size-12);
+  font-weight: 500;
   line-height: 1.4;
   background: white;
   border: var(--size-2) solid;
   border-radius: var(--size-8);
 }
 
-.is-two-column .dialog-text-wrapper :deep(.rich-text) {
+/* セリフは枠の上下の中央に置く（あふれるときは上から。auto の余白は負にならない）。 */
+.dialog-text-wrapper {
+  margin-block: auto;
+}
+
+.dialog-text-wrapper :deep(.rich-text) {
   line-height: 1.4;
 }
 
