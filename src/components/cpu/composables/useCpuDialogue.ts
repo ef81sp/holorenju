@@ -137,6 +137,12 @@ function generateDialogId(): string {
 }
 
 /**
+ * 指導のセリフの話し手。セリフがフブキの口調で書かれているので、対局相手が
+ * みこでもフブキの顔と名前で出す（ボス指示 2026-11-29）。
+ */
+export const COACH_SPEAKER: CharacterType = "fubuki";
+
+/**
  * coach 用発話の指定（任意メッセージ + choices + 感情）。
  *
  * 定型状況キー専用の `showDialogue` とは別に、指導介入の任意セリフや
@@ -145,7 +151,7 @@ function generateDialogId(): string {
 export interface CoachMessageOptions {
   /** 本文（parseText でリッチテキスト化する） */
   text: string;
-  /** 表情 ID（省略時は現在の表情を維持） */
+  /** 表情 ID（省略時は直前の指導のセリフの表情を維持） */
   emotion?: EmotionId;
   /** 選択肢（「打ち直す / このまま進む」など） */
   choices?: DialogChoice[];
@@ -169,6 +175,8 @@ export function useCpuDialogue(): UseCpuDialogueReturn {
 
   const cpuCharacter = ref<CharacterType>("fubuki");
   const currentEmotion = ref<EmotionId>(0);
+  /** 指導のセリフの表情（省略時に直前の値を保つ） */
+  const coachEmotion = ref<EmotionId>(0);
 
   /**
    * 難易度からキャラクターを初期化
@@ -176,6 +184,7 @@ export function useCpuDialogue(): UseCpuDialogueReturn {
   function initCharacter(difficulty: CpuDifficulty): void {
     cpuCharacter.value = DIFFICULTY_CHARACTER_MAP[difficulty];
     currentEmotion.value = 0;
+    coachEmotion.value = 0;
   }
 
   /**
@@ -208,20 +217,19 @@ export function useCpuDialogue(): UseCpuDialogueReturn {
 
   /**
    * coach 用の任意メッセージを表示（選択肢付き可）。
+   *
+   * 話し手は対局相手ではなくフブキ（COACH_SPEAKER）。表情も対局相手のものとは
+   * 別に持つ（みこの表情をフブキの顔に持ち込まない）。
    */
   function showCoachMessage(options: CoachMessageOptions): void {
-    const character = cpuCharacter.value;
-    if (character === "narration") {
-      return;
-    }
     if (options.emotion !== undefined) {
-      currentEmotion.value = options.emotion;
+      coachEmotion.value = options.emotion;
     }
     dialogStore.showMessage({
       id: generateDialogId(),
-      character,
+      character: COACH_SPEAKER,
       text: parseText(options.text),
-      emotion: currentEmotion.value,
+      emotion: coachEmotion.value,
       choices: options.choices,
     });
   }

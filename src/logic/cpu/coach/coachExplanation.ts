@@ -63,7 +63,8 @@ const TARGET_LABELS = ["A", "B"];
 
 /**
  * ボス指示（2026-08-02）: コーチはフブキ専用。対局相手が誰でも常にフブキの
- * 口調で解説する（みこの分岐は削除済み）。
+ * 口調で解説する（みこの分岐は削除済み）。吹き出しの顔と名前もフブキにする
+ * （useCpuDialogue の COACH_SPEAKER）。
  */
 function toCoachCharacter(_character: CharacterType): CoachCharacter {
   return "fubuki";

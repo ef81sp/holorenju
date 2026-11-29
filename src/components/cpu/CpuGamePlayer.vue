@@ -56,6 +56,15 @@ const {
   initCharacter,
 } = useCpuDialogue();
 
+// 吹き出しの顔と名前は、出ているセリフの話し手に合わせる
+// （指導のセリフは、対局相手がみこでもフブキが話す）
+const dialogSpeaker = computed(
+  () => dialogStore.currentMessage?.character ?? cpuCharacter.value,
+);
+const dialogEmotion = computed(
+  () => dialogStore.currentMessage?.emotion ?? currentEmotion.value,
+);
+
 // 禁手マーク表示
 const { showForbiddenMark, clearForbiddenMark } = useForbiddenMark();
 
@@ -439,14 +448,14 @@ const gameEndMessage = computed(() => {
             class="dialog-avatar"
             :style="{
               backgroundColor:
-                cpuCharacter === 'fubuki'
+                dialogSpeaker === 'fubuki'
                   ? 'var(--color-fubuki-bg)'
                   : 'var(--color-miko-bg)',
             }"
           >
             <CharacterSprite
-              :character="cpuCharacter"
-              :emotion-id="currentEmotion"
+              :character="dialogSpeaker"
+              :emotion-id="dialogEmotion"
               :is-active="true"
             />
           </div>
@@ -455,7 +464,7 @@ const gameEndMessage = computed(() => {
             :class="{ 'is-clickable': isCoachAwaitingContinue }"
             :style="{
               borderColor:
-                cpuCharacter === 'fubuki'
+                dialogSpeaker === 'fubuki'
                   ? 'var(--color-fubuki-primary)'
                   : 'var(--color-miko-primary)',
             }"
@@ -465,12 +474,12 @@ const gameEndMessage = computed(() => {
               class="dialog-character-name"
               :style="{
                 color:
-                  cpuCharacter === 'fubuki'
+                  dialogSpeaker === 'fubuki'
                     ? 'var(--color-fubuki-primary)'
                     : 'var(--color-miko-primary)',
               }"
             >
-              {{ cpuCharacter === "fubuki" ? "フブキ" : "みこ" }}
+              {{ dialogSpeaker === "fubuki" ? "フブキ" : "みこ" }}
             </div>
             <div class="dialog-text-wrapper">
               <DialogText :nodes="dialogStore.currentMessage.text" />
