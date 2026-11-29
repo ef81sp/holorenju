@@ -376,3 +376,54 @@ describe("buildRedoGuideMarks", () => {
     ]);
   });
 });
+
+describe("buildExplanation: 相手の攻めの分岐（追い詰め）", () => {
+  // 攻め G9 に受けが 2 つ: F9 → K9 で決まる ／ K9 → F9 で決まる。
+  const tree: ForcedWinNode = {
+    attackerMove: p("G9"),
+    defenses: [
+      {
+        defenderMove: p("F9"),
+        next: { attackerMove: p("K9"), defenses: [] },
+      },
+      {
+        defenderMove: p("K9"),
+        next: { attackerMove: p("F9"), defenses: [] },
+      },
+    ],
+  };
+  const withTree = (): CoachIntervention =>
+    allowedLoss({ opponentThreat: "vct", opponentThreatTree: tree });
+
+  test("詰み木があれば、相手の攻めのビューで自分の受けを選べる", () => {
+    const threat = buildExplanation(withTree(), "fubuki", {
+      playerColor: "black",
+    }).views[1]!;
+    expect(threat.flowTree).toEqual({ tree, firstColor: "white" });
+    expect(threat.messages[0]!.text).toContain("受けは右で選べる");
+  });
+
+  test("受けが 1 通りだけの木なら、選べるとは言わない", () => {
+    const single: ForcedWinNode = {
+      attackerMove: p("G9"),
+      defenses: [tree.defenses[0]!],
+    };
+    const threat = buildExplanation(
+      allowedLoss({ opponentThreat: "vct", opponentThreatTree: single }),
+      "fubuki",
+    ).views[1]!;
+    expect(threat.messages[0]!.text).not.toContain("選べる");
+  });
+
+  test("ノリ手の手順には木を使わない（先頭の 2 手が木に無い）", () => {
+    const threat = buildExplanation(
+      allowedLoss({
+        opponentThreat: "vct",
+        opponentThreatTree: tree,
+        opponentNori: { block: p("G9"), reply: p("F9"), shape: "three" },
+      }),
+      "fubuki",
+    ).views[1]!;
+    expect(threat.flowTree).toBeUndefined();
+  });
+});

@@ -7,7 +7,7 @@ import { describe, expect, test } from "vitest";
 import type { Position } from "@/types/game";
 import type { ForcedWinNode } from "@/types/review";
 
-import { resolveFlowLine } from "./coachFlowBranches";
+import { orderByResistance, resolveFlowLine } from "./coachFlowBranches";
 
 function p(row: number, col: number): Position {
   return { row, col };
@@ -97,5 +97,61 @@ describe("resolveFlowLine", () => {
       moves: [p(7, 7)],
       branchPoints: [],
     });
+  });
+});
+
+describe("orderByResistance", () => {
+  // 攻め (0,0) に受けが 2 つ。受け (1,0) はすぐ決まり、受け (1,1) は 1 往復ぶん長く粘る。
+  const SHORT_FIRST: ForcedWinNode = {
+    attackerMove: p(0, 0),
+    defenses: [
+      { defenderMove: p(1, 0), next: leaf(2, 0) },
+      {
+        defenderMove: p(1, 1),
+        next: {
+          attackerMove: p(2, 1),
+          defenses: [
+            { defenderMove: p(3, 0), next: leaf(4, 0) },
+            {
+              defenderMove: p(3, 1),
+              next: {
+                attackerMove: p(4, 1),
+                defenses: [{ defenderMove: p(5, 1), next: leaf(6, 1) }],
+              },
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  test("手数が長くなる受けを先頭にする（奥の局面も同じ）", () => {
+    const ordered = orderByResistance(SHORT_FIRST);
+    expect(ordered.defenses.map((d) => d.defenderMove)).toEqual([
+      p(1, 1),
+      p(1, 0),
+    ]);
+    expect(resolveFlowLine(ordered).moves).toEqual([
+      p(0, 0),
+      p(1, 1),
+      p(2, 1),
+      p(3, 1),
+      p(4, 1),
+      p(5, 1),
+      p(6, 1),
+    ]);
+  });
+
+  test("手数が同じ受けは元の順を保つ", () => {
+    const ordered = orderByResistance(TREE);
+    expect(ordered.defenses.map((d) => d.defenderMove)).toEqual([
+      p(1, 0),
+      p(1, 1),
+    ]);
+  });
+
+  test("元の木は書き換えない", () => {
+    orderByResistance(SHORT_FIRST);
+    expect(SHORT_FIRST.defenses[0]!.defenderMove).toEqual(p(1, 0));
   });
 });
