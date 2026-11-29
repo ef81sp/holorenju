@@ -229,10 +229,19 @@ function handleEscapeKey(event: KeyboardEvent): void {
  * なので着手キーとは競合しない）。
  */
 function handleCoachAdvanceKey(event: KeyboardEvent): void {
-  if (!isCoachAwaitingContinue.value || isCutinVisible.value) {
+  if (isCutinVisible.value) {
     return;
   }
-  if (event.key === " " || event.key === "Enter") {
+  if (event.key !== " " && event.key !== "Enter") {
+    return;
+  }
+  // 盤面拡大: 介入の間は、セリフのページ送りも同じキーで行う。
+  if (isLargeBoard.value && isCoachActive.value) {
+    event.preventDefault();
+    compactDialogRef.value?.advance();
+    return;
+  }
+  if (isCoachAwaitingContinue.value) {
     event.preventDefault();
     advanceCoachMessage();
   }
@@ -308,6 +317,32 @@ function handleLargeBoardDismiss(): void {
 // 盤面拡大モード
 const isLargeBoard = computed(() => preferencesStore.isLargeBoardForCpuPlay);
 
+/** 盤面拡大の吹き出しの 1 ページの行数 */
+const COMPACT_DIALOG_PAGE_LINES = 3;
+const compactDialogRef = ref<InstanceType<
+  typeof CompactCharacterDialog
+> | null>(null);
+
+/**
+ * 指導の解説を出している間か（介入から、打ち直し待ちのガイドが終わるまで）。
+ *
+ * 終局は含めない。打ち直しの手で勝つと解説の表示が残るが、終局の操作
+ * （もう一度・振り返り）を隠してはいけない。
+ */
+const isCoachExplaining = computed(
+  () =>
+    cpuGameStore.coachEnabled &&
+    !cpuGameStore.isGameOver &&
+    (explanationViews.value.length > 0 ||
+      (dialogStore.currentMessage?.choices?.length ?? 0) > 0),
+);
+
+/** 終局の結果を、指導対局の右パネル（選択肢の場所）に出すか */
+const showResultInCoachPanel = computed(
+  () =>
+    cpuGameStore.coachEnabled && cpuGameStore.isGameOver && !isLargeBoard.value,
+);
+
 // ゲーム終了メッセージ
 const gameEndMessage = computed(() => {
   if (!cpuGameStore.isGameOver) {
@@ -378,6 +413,7 @@ const gameEndMessage = computed(() => {
           <CpuGameStatus
             v-if="isLargeBoard"
             compact
+            :hide-history="isCoachExplaining"
           />
           <!-- キャラクター表示（通常モードのみ）。指導対局では出さない
                （下の吹き出しの左に同じ顔が出るので二重になる） -->
@@ -387,9 +423,15 @@ const gameEndMessage = computed(() => {
             :emotion-id="currentEmotion"
           />
           <!-- 拡大モード時: ダイアログを右パネルに統合 -->
+          <!-- 長いセリフは 3 行ずつのページ送り（列の高さを他の欄に譲る）。
+               指導の解説に続きがあるときは、最後のページで押すと次へ送る -->
           <CompactCharacterDialog
             v-if="isLargeBoard && dialogStore.currentMessage"
+            ref="compactDialogRef"
             :message="dialogStore.currentMessage"
+            :page-lines="COMPACT_DIALOG_PAGE_LINES"
+            :can-continue="isCoachAwaitingContinue"
+            @continue="advanceCoachMessage"
           />
 
           <!-- 指導対局の右パネル（解説の切り替え・相手の受け・用語・選択肢）。
@@ -401,22 +443,39 @@ const gameEndMessage = computed(() => {
             :branch-points="flowBranchPoints"
             :glossary-entries="glossaryEntries"
             :choices="dialogStore.currentMessage?.choices"
+            :compact="isLargeBoard"
             @select-view="selectExplanationView"
             @select-branch="selectFlowBranch"
             @choose="handleCoachChoice"
-          />
+          >
+            <!-- 終局の結果。下の段は対局の操作で埋まるので、選択肢の場所に出す -->
+            <template
+              v-if="showResultInCoachPanel"
+              #footer
+            >
+              <div class="game-result">
+                <p class="result-message">{{ gameEndMessage }}</p>
+                <p class="result-moves">{{ cpuGameStore.moveCount }}手</p>
+              </div>
+            </template>
+          </CoachSidePanel>
 
           <!-- 盤より下の段に置くもの（指導対局では、上の段を盤の高さに揃える） -->
           <div class="info-lower">
             <div class="game-controls">
+              <!-- 盤面拡大の指導対局では、介入の間は出さない（押せない間の場所を解説に回す） -->
               <button
+                v-if="!(isLargeBoard && isCoachActive)"
                 class="control-button"
                 :disabled="!cpuGameStore.canUndo || isThinking || isCoachActive"
                 @click="handleUndo"
               >
                 待った
               </button>
-              <div class="endgame-controls">
+              <div
+                v-if="!(isLargeBoard && isCoachExplaining)"
+                class="endgame-controls"
+              >
                 <button
                   v-if="cpuGameStore.isGameOver"
                   class="control-button primary"
@@ -442,7 +501,11 @@ const gameEndMessage = computed(() => {
 
             <!-- ゲーム終了時のメッセージ（通常モードのみ） -->
             <div
-              v-if="cpuGameStore.isGameOver && !isLargeBoard"
+              v-if="
+                cpuGameStore.isGameOver &&
+                !isLargeBoard &&
+                !showResultInCoachPanel
+              "
               class="game-result"
             >
               <p class="result-message">{{ gameEndMessage }}</p>
@@ -480,8 +543,10 @@ const gameEndMessage = computed(() => {
             >
               {{ dialogSpeakerStyle.name }}
             </div>
-            <div class="dialog-text-wrapper">
-              <DialogText :nodes="dialogStore.currentMessage.text" />
+            <div class="dialog-scroll">
+              <div class="dialog-text-wrapper">
+                <DialogText :nodes="dialogStore.currentMessage.text" />
+              </div>
             </div>
             <!-- 指導の解説に続きがあるときの送りインジケータ -->
             <div
@@ -550,6 +615,21 @@ const gameEndMessage = computed(() => {
   height: 100%;
 }
 
+/* 左の列: 対局状況の下の残りを棋譜の欄に渡し、長い棋譜は欄の中でスクロールさせる
+   （包みが block のままだと欄が伸び続け、列の下端で切れる）。 */
+:deep(.control-info-wrapper) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  flex: 1;
+  min-height: 0;
+}
+
+/* 棋譜の欄は中身の高さまで（短いうちは列の下端まで伸ばさない）。 */
+:deep(.control-info-wrapper .move-history-card) {
+  flex: 0 1 auto;
+}
+
 .info-content {
   display: flex;
   flex-direction: column;
@@ -562,6 +642,11 @@ const gameEndMessage = computed(() => {
 .info-content.large-board-info {
   gap: var(--size-8);
   overflow-y: auto;
+}
+
+/* 対局の操作は列の下端に置く（上の欄の出入りで動かさない）。 */
+.info-content.large-board-info .game-controls {
+  margin-top: auto;
 }
 
 /* 通常は包みを無いものとして扱い、中身を .info-content の並びにそのまま入れる。 */
@@ -644,6 +729,7 @@ const gameEndMessage = computed(() => {
 }
 
 .game-result {
+  flex-shrink: 0;
   margin-top: auto;
   padding: var(--size-16);
   background: var(--color-background-secondary);
@@ -713,9 +799,10 @@ const gameEndMessage = computed(() => {
 
 .dialog-bubble {
   grid-column: 2;
+  display: flex;
+  flex-direction: column;
   height: 100%;
-  /* 収まらないセリフは吹き出し内でスクロールさせる（画面外に描画させない）。 */
-  overflow-y: auto;
+  min-height: 0;
   padding: var(--size-8);
   background: white;
   border-radius: var(--size-12);
@@ -724,9 +811,40 @@ const gameEndMessage = computed(() => {
   position: relative;
 }
 
+/* 収まらないセリフはこの中でスクロールさせる（画面外に描画させない）。 */
+.dialog-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* 中のセリフが、この枠の高さ（cqh）から上の余白を決める。 */
+  container-type: size;
+}
+
+/* 名前は枠の上辺に載せ、枠の中を 3 行ぶん空ける（指導の解説は 3 行になる。
+   文字サイズ「大」でも収まるよう、行間も少し詰める）。 */
 .dialog-character-name {
+  position: absolute;
+  top: 0;
+  left: var(--size-12);
+  transform: translateY(-50%);
+  padding: 0 var(--size-8);
+  font-size: var(--size-12);
   font-weight: 500;
-  font-size: var(--size-14);
+  line-height: 1.4;
+  background: white;
+  border: var(--size-2) solid;
+  border-radius: var(--size-8);
+}
+
+/* セリフは上寄せ。上の余白は「3 行のときに上下が均等になる」量にする
+   （枠の高さ − 3 行ぶんの半分。1〜2 行のときも同じ位置から始まる）。 */
+.dialog-text-wrapper {
+  line-height: 1.4;
+  padding-top: max(0px, calc((100cqh - 3lh) / 2));
+}
+
+.dialog-text-wrapper :deep(.rich-text) {
+  line-height: inherit;
 }
 
 .dialog-bubble.is-clickable {
