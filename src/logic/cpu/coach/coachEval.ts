@@ -25,6 +25,7 @@ import type { ForcedWinNode } from "@/types/review";
 
 import { checkWin } from "@/logic/renjuRules";
 
+import type { VCTSearchOptions, VCTSequenceResult } from "../search/types";
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
 import { countStones, isSamePosition } from "../core/boardUtils";
@@ -36,7 +37,10 @@ import {
   hasOwnFour,
 } from "../review/forcedLossCheck";
 import { detectForcedWin } from "../review/forcedWinDetection";
-import { wasmFindVCTSequenceFromFirstMove } from "../review/wasmAdapters";
+import {
+  wasmFindVCTSequence,
+  wasmFindVCTSequenceFromFirstMove,
+} from "../review/wasmAdapters";
 import { validateVCTSequence } from "../search/vctValidation";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { linearTreeFromSequence } from "../wasm/forcedWinTreeWire";
@@ -126,16 +130,31 @@ function vctTreeFrom(
   color: Color,
   engine: WasmSearchEngine,
 ): ForcedWinNode | undefined {
-  const result = wasmFindVCTSequenceFromFirstMove(
-    engine,
-    board,
-    firstMove,
-    color,
-    COACH_WIN_TREE_LIMITS,
+  const deadline = performance.now() + (COACH_WIN_TREE_LIMITS.timeLimit ?? 0);
+  const limits = (): VCTSearchOptions => ({
+    ...COACH_WIN_TREE_LIMITS,
+    timeLimit: Math.max(1, Math.floor(deadline - performance.now())),
+  });
+  const usable = (
+    result: VCTSequenceResult | null,
+  ): ForcedWinNode | undefined =>
+    result?.tree &&
+    isSamePosition(result.tree.attackerMove, firstMove) &&
+    validateVCTSequence(board, color, result.sequence)
+      ? result.tree
+      : undefined;
+
+  const fromFirstMove = usable(
+    wasmFindVCTSequenceFromFirstMove(engine, board, firstMove, color, limits()),
   );
-  return result?.tree && validateVCTSequence(board, color, result.sequence)
-    ? result.tree
-    : undefined;
+  if (fromFirstMove || performance.now() >= deadline) {
+    return fromFirstMove;
+  }
+  // 初手を指定した探索は、受けの後を「新しい根」として探し直すので、手順の途中として
+  // 探す全体の探索より判定が厳しい（相手の四追いを深く読む・反撃の四への耐性を見る）。
+  // 全体の探索で見つかった詰みを、初手指定では「詰みなし」と返すことがある。
+  // そのときは全体の探索を分岐つきで引き直し、同じ初手ならその木を使う。
+  return usable(wasmFindVCTSequence(engine, board, color, limits()));
 }
 
 /**

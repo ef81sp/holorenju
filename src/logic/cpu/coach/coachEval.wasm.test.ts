@@ -153,6 +153,23 @@ describe("executeCoachEval: 追い詰めの詰み木", () => {
   });
 });
 
+// 実対局（2026-11-29）: 黒番。F12（トビ三）からの追い詰め。初手を指定した探索は
+// 「詰みなし」と返すので、全体の探索を分岐つきで引き直して木を取る。
+const TREE_NEEDS_FULL_SEARCH =
+  "H8 I9 I8 H7 G10 H9 F9 E8 F10 F7 G9 I7 G7 G8 I10 E10 H10 J10";
+
+describe("executeCoachEval: 初手指定の探索で木が取れない追い詰め", () => {
+  test("全体の探索から木を取り、トビ三の 3 通りの受けを持つ", () => {
+    const { ownWin } = evaluate(TREE_NEEDS_FULL_SEARCH, "O1");
+    expect(ownWin?.type).toBe("vct");
+    expect(formatMove(ownWin!.firstMove)).toBe("F12");
+    const defenses = (ownWin?.tree?.defenses ?? []).map((d) =>
+      formatMove(d.defenderMove),
+    );
+    expect(new Set(defenses)).toEqual(new Set(["F8", "F11", "F13"]));
+  });
+});
+
 describe("executeCoachEval: 提示手と違う追い詰めを打った場合", () => {
   test("実手が別の追い詰めなら、見逃しと言わない", () => {
     // 検出されるのは E4。E7（縦の三）からでも追い詰めになる。
