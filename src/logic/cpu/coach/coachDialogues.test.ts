@@ -207,6 +207,8 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
     );
     expect(
       buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
+        blockCoord: "E8",
+        replyCoord: "E4",
         shape: "three",
       }).text,
     ).toBe(
@@ -214,8 +216,59 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
     );
   });
 
+  test("止めた石で四四の狙いだけができるなら、活三とは言わない", () => {
+    const [, body] = buildDialogueMessages(
+      "allowedLoss",
+      "fubuki",
+      ctx({
+        bestCoord: "H10",
+        threatLabel: "四追い",
+        nori: { blockCoord: "E8", replyCoord: "E4", shape: "double-four" },
+      }),
+    );
+    expect(body?.text).toBe(
+      "止めた石で相手に四四の狙いができて、どう受けても四追いが残るんだ。H10なら大丈夫だったよ。",
+    );
+    expect(
+      buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
+        blockCoord: "E8",
+        replyCoord: "E4",
+        shape: "double-four",
+      }).text,
+    ).toBe(
+      "1で四を止めた石で、相手に四四の狙いができるんだ。2で受けても、続けて四追いが決まるよ。",
+    );
+  });
+
+  test("受ける点が禁手なら、禁手で止められないと言う", () => {
+    const nori = {
+      blockCoord: "K9",
+      replyCoord: "L9",
+      shape: "forbidden" as const,
+    };
+    const [, body] = buildDialogueMessages(
+      "allowedLoss",
+      "fubuki",
+      ctx({ bestCoord: "H10", nori }),
+    );
+    expect(body?.text).toBe(
+      "止めた石が相手の四になるけど、止めるL9は禁手で打てないんだ。H10なら大丈夫だったよ。",
+    );
+    expect(
+      buildThreatViewMessage("fubuki", "四追い", ["K9"], false, false, nori)
+        .text,
+    ).toBe(
+      "1で四を止めた石が相手の四になるんだ。止めるL9は禁手だから、五を防げないよ。",
+    );
+  });
+
   test("吹き出しに収まる長さ", () => {
-    for (const shape of ["four", "three"] as const) {
+    for (const shape of [
+      "four",
+      "three",
+      "double-four",
+      "forbidden",
+    ] as const) {
       for (const message of buildDialogueMessages(
         "allowedLoss",
         "fubuki",
@@ -234,6 +287,8 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
   test("相手の攻めのビューは、番号で止める手と受ける手を指す", () => {
     expect(
       buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
+        blockCoord: "E8",
+        replyCoord: "E4",
         shape: "four",
       }).text,
     ).toBe(
@@ -241,6 +296,8 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
     );
     expect(
       buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
+        blockCoord: "E8",
+        replyCoord: "E4",
         shape: "open-four",
       }).text,
     ).toBe(

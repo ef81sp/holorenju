@@ -55,16 +55,16 @@ export function isBrokenByCounterFour(
   const deadline = performance.now() + budgetMs;
 
   return withStone(board, firstMove, color, () => {
-    // 初手が五ならそこで勝ち。四なら、相手は止めるしかない（反撃の四を打つ暇が無い）。
-    if (
-      checkWin(board, firstMove, color) ||
-      fivePoints(board, color).length > 0
-    ) {
+    // 五は四に優先する: 初手が五ならそこで勝ち。相手に止まっていない四が残って
+    // いれば詰みではない。初手が四なら、相手は止めるしかない（反撃の四を打つ暇が無い）。
+    if (checkWin(board, firstMove, color)) {
       return false;
     }
-    // 相手に止まっていない四が残っているなら、反撃を読むまでもなく詰みではない。
     if (fivePoints(board, opponent).length > 0) {
       return true;
+    }
+    if (fivePoints(board, color).length > 0) {
+      return false;
     }
     for (const counter of emptyPoints(board)) {
       if (

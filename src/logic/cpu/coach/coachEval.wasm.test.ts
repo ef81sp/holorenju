@@ -485,6 +485,7 @@ describe("executeCoachEval: ノリ手（実手の四を止めた石が相手の�
       "I8 H7 H8 I9 J8 G8 K8 L8 F9 J6 K7 K9 J9 J10 I11 L7 M7 L6 L9 L4 L5 J4 K6 J7";
     const result = evaluate(record, "K5");
     expect(result.opponentWin?.nori?.block).toEqual(parseMove("K4"));
+    // 活三（I4・M4 で達四）と四四の点（J5）が同時にできる。活三として伝える。
     expect(result.opponentWin?.nori?.shape).toBe("three");
     expect(category(record, "K5")).toBe("allowedLoss");
   });
@@ -493,6 +494,27 @@ describe("executeCoachEval: ノリ手（実手の四を止めた石が相手の�
     // 黒 H8 I8 J8 に K8 で四。白 L8 で止めると L8 L9 L10 の活三になるが、
     // 黒は L11 か L7 で止めれば何も残らない。
     expect(evaluate("H8 G8 I8 L9 J8 L10 A1 A15", "K8").opponentWin).toBeNull();
+  });
+
+  test("着手前からあった相手の活三は、止めた石のせいではないのでノリ手と言わない", () => {
+    // 白に活三が 2 つ（H9 I9 J9 と E4 E5 E6）。黒 M12 の四を白 N12 で止めても、
+    // その石は何も作らない。
+    const record = "J12 I12 K12 H9 L12 I9 A1 J9 A15 E4 O1 E5 O15 E6";
+    expect(evaluate(record, "M12").opponentWin).toBeNull();
+  });
+
+  test("止めた石が相手の四になり、受ける点が禁手なら、禁手で受けられないと返す", () => {
+    // 黒 K10 の四（K10〜K13、K14 は白）を白 K9 で止めると、白 H9〜K9 の四になる。
+    // 五の点 L9 は、黒が打つと L6〜L11 の長連で禁手。
+    const record =
+      "G9 H9 L6 I9 L7 J9 L8 K14 L10 A1 L11 A15 K11 O1 K12 O15 K13 A8";
+    const result = evaluate(record, "K10");
+    expect(result.opponentWin?.nori).toEqual({
+      block: parseMove("K9"),
+      reply: parseMove("L9"),
+      shape: "forbidden",
+    });
+    expect(result.opponentWin?.sequence.map(formatMove)).toEqual(["K9"]);
   });
 
   test("止めた石が相手の四にならない四には介入しない", () => {

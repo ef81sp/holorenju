@@ -10,6 +10,8 @@ import { describe, expect, test } from "vitest";
 import {
   COACH_DEADLINE_MS,
   COACH_DEFENSE_BUDGET_MS,
+  COACH_NORI_BUDGET_MS,
+  COACH_OPPONENT_SEARCH_MS,
   COACH_OWN_WIN_LIMITS,
   defenseShareMs,
   COACH_PLAYED_WIN_LIMITS,
@@ -22,6 +24,10 @@ describe("指導対局の評価の時間上限", () => {
   test("評価 1 回の最悪の和が締切より短い", () => {
     expect(Number.isFinite(worstCaseMs())).toBe(true);
     expect(worstCaseMs()).toBeLessThan(COACH_DEADLINE_MS);
+  });
+
+  test("ノリ手の検査は、手順 4 の探索の代わりに走るので、それより長くしない", () => {
+    expect(COACH_NORI_BUDGET_MS).toBeLessThanOrEqual(COACH_OPPONENT_SEARCH_MS);
   });
 
   test("自分の詰みの検出は、3 工程すべてと追い詰めの合計に有限の上限を持つ", () => {

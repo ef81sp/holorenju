@@ -53,6 +53,13 @@ export const FLOW_VIEW_LABEL = "詰みの流れ";
 /**
  * テンプレートに差し込む文脈（座標・種別はすべて整形済み文字列）。
  */
+/** ノリ手のセリフに出す座標と形。 */
+export interface CoachNoriCoords {
+  blockCoord: string;
+  replyCoord: string;
+  shape: CoachNori["shape"];
+}
+
 export interface CoachDialogueContext {
   /** 提示手のユーザー向け座標（例: "H8"） */
   bestCoord: string;
@@ -86,10 +93,10 @@ export interface CoachDialogueContext {
   /** 見逃した詰みが、自分の活三を伸ばす達四 1 手か（missedWin） */
   ownOpenFour: boolean;
   /**
-   * 実手の四を止めた石が相手の四になる（ノリ手）ときの座標（allowedLoss）。
-   * `threatLabel` は、受けた後に残る詰みの呼び方。
+   * 実手の四を止めた石が相手の四・活三になる（ノリ手）ときの座標（allowedLoss）。
+   * このとき `CoachDialogueContext.threatLabel` は、受けた後に残る詰みの呼び方。
    */
-  nori?: { blockCoord: string; replyCoord: string; shape: CoachNori["shape"] };
+  nori?: CoachNoriCoords;
 }
 
 /**
@@ -171,7 +178,9 @@ const BUILDERS: Record<
         const why: Record<CoachNori["shape"], string> = {
           four: `止めた石が相手の四になって、${replyCoord}で受けても${ctx.threatLabel}が残るんだ。`,
           "open-four": "止めた石が相手の止められない四になるんだ。",
+          forbidden: `止めた石が相手の四になるけど、止める${replyCoord}は禁手で打てないんだ。`,
           three: `止めた石が相手の活三になって、どこで止めても${ctx.threatLabel}が残るんだ。`,
+          "double-four": `止めた石で相手に四四の狙いができて、どう受けても${ctx.threatLabel}が残るんだ。`,
         };
         return [
           {
@@ -307,14 +316,16 @@ export function buildThreatViewMessage(
   threatCoords: string[],
   opponentFive = false,
   opponentOpenFour = false,
-  nori?: { shape: CoachNori["shape"] },
+  nori?: CoachNoriCoords,
 ): CoachExplanationMessage {
   if (nori) {
     const text: Record<CoachNori["shape"], string> = {
       four: `1で四を止めた石が相手の四になるんだ。2で受けても、続けて${threatLabel}が決まるよ。`,
       "open-four":
         "1で四を止めた石が、相手の止められない四になるんだ。2で止めても3で五になるよ。",
+      forbidden: `1で四を止めた石が相手の四になるんだ。止める${nori.replyCoord}は禁手だから、五を防げないよ。`,
       three: `1で四を止めた石が相手の活三になるんだ。2で止めても、続けて${threatLabel}が決まるよ。`,
+      "double-four": `1で四を止めた石で、相手に四四の狙いができるんだ。2で受けても、続けて${threatLabel}が決まるよ。`,
     };
     return { text: text[nori.shape], emotion: EMOTION[character].think };
   }

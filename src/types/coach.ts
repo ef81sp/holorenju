@@ -62,15 +62,18 @@ export interface CoachIntervention {
 export interface CoachNori {
   /** 相手が自分の四を止める点（この石が相手の四・活三になる） */
   block: Position;
-  /** それを自分が受ける点（活三のときは、受けの候補の 1 つ） */
+  /** それを自分が受ける点（活三・四四の狙いのときは、受けの候補の 1 つ） */
   reply: Position;
   /**
    * 止めた石の形。
    * - four: 四。受ける点は 1 つで、受けた後に詰みが続く
    * - open-four: 止められない四（達四・四四）
-   * - three: 活三。どこで止めても詰みが続く
+   * - forbidden: 四。受ける点が自分（黒）の禁手で止められない（`reply` はその点。
+   *   手順は止める手だけ）
+   * - three: 活三（次に達四）。どこで止めても詰みが続く
+   * - double-four: 次に四四を打たれる形。どう受けても詰みが続く
    */
-  shape: "four" | "open-four" | "three";
+  shape: "four" | "open-four" | "forbidden" | "three" | "double-four";
 }
 
 /**

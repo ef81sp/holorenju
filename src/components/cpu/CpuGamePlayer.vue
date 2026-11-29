@@ -19,6 +19,7 @@ import SettingsControl from "@/components/common/SettingsControl.vue";
 import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
 import DialogText from "@/components/common/DialogText.vue";
 import CharacterSprite from "@/components/character/CharacterSprite.vue";
+import { CHARACTER_DISPLAY_NAMES } from "@/types/character";
 import CpuGameStatus from "./CpuGameStatus.vue";
 import CpuCharacterPanel from "./CpuCharacterPanel.vue";
 import CoachSidePanel from "./CoachSidePanel.vue";
@@ -64,12 +65,12 @@ const dialogSpeaker = computed(
 const dialogSpeakerStyle = computed(() =>
   dialogSpeaker.value === "fubuki"
     ? {
-        name: "フブキ",
+        name: CHARACTER_DISPLAY_NAMES.fubuki,
         bg: "var(--color-fubuki-bg)",
         primary: "var(--color-fubuki-primary)",
       }
     : {
-        name: "みこ",
+        name: CHARACTER_DISPLAY_NAMES.miko,
         bg: "var(--color-miko-bg)",
         primary: "var(--color-miko-primary)",
       },

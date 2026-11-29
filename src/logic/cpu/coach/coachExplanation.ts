@@ -94,6 +94,8 @@ const DEFAULT_VIEW_LABEL: Record<CoachIntervention["category"], string> = {
   missedDoubleMise: "両ミセ",
 };
 
+/** ノリ手の手順の先頭にある、止める手と自分の受けの手数（`coachNori` が作る並び）。 */
+const NORI_SEQUENCE_PREFIX = 2;
 /** ノリ手の既定ビューのボタン文言。 */
 const NORI_VIEW_LABEL = "代わりの手";
 
@@ -229,9 +231,14 @@ export function buildExplanation(
     intervention.category === "allowedLoss"
       ? intervention.opponentNori
       : undefined;
+  const noriCoords = nori && {
+    blockCoord: formatMove(nori.block),
+    replyCoord: formatMove(nori.reply),
+    shape: nori.shape,
+  };
   const threatLabel = threatLabelOf(
     intervention,
-    nori ? threatSequence.slice(2) : threatSequence,
+    nori ? threatSequence.slice(NORI_SEQUENCE_PREFIX) : threatSequence,
   );
   const opponentFive = intervention.opponentImmediateFive ?? false;
   const opponentOpenFour = intervention.opponentOpenFour ?? false;
@@ -252,11 +259,7 @@ export function buildExplanation(
     opponentFive,
     opponentOpenFour,
     ownOpenFour: intervention.ownOpenFour ?? false,
-    nori: nori && {
-      blockCoord: formatMove(nori.block),
-      replyCoord: formatMove(nori.reply),
-      shape: nori.shape,
-    },
+    nori: noriCoords,
   };
 
   const [lead, ...detailMessages] = buildDialogueMessages(
@@ -307,7 +310,7 @@ export function buildExplanation(
           ctx.threatCoords,
           opponentFive,
           opponentOpenFour,
-          nori,
+          noriCoords,
         ),
       ],
       marks: [playedMark],

@@ -12,9 +12,12 @@
  *
  * - 止めた石が四になる: 受ける点も 1 つに決まる。受けた後の相手の詰みを探す
  * - 止めた石が止められない四（達四・四四）になる: そのまま負け
- * - 止めた石が活三になる（次に達四）: 自分に四を作る手が無ければ、達四を消す手を
- *   打つしかない。その手をすべて調べ、どれを打っても相手の詰みが見つかるときだけ
- *   負けとする。四を作る手があるときは、四で先手を取る受けがありうるので扱わない
+ * - 止めた石が四になり、受ける点が自分（黒）の禁手: そのまま負け
+ * - 止めた石で、相手に次の止められない四の狙い（活三の達四、四四）ができる:
+ *   自分に四を作る手が無ければ、その狙いを消す手を打つしかない。その手をすべて
+ *   調べ、どれを打っても相手の詰みが見つかるときだけ負けとする。四を作る手がある
+ *   ときは、四で先手を取る受けがありうるので扱わない。止める前からあった狙いは
+ *   扱わない（四を打ったせいではない）
  *
  * 止めた石が三にも四にもならない形（ミセ手・追い詰めの種になるだけ）は、自分に
  * 自由な 1 手が残り、すべての手を調べないと詰みと言えないので扱わない。
@@ -29,8 +32,9 @@ import type { WasmSearchEngine } from "../wasm/searchEngine";
 
 import { isSamePosition } from "../core/boardUtils";
 import { findImmediateWin } from "../core/immediateWin";
-import { checkForcedLoss } from "../review/forcedLossCheck";
+import { checkForcedLoss, hasOwnFour } from "../review/forcedLossCheck";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
+import { detectOpponentThreats } from "../wasm/threatAdapter";
 import {
   type Color,
   emptyPoints,
@@ -38,6 +42,7 @@ import {
   fourBlock,
   opponentOf,
   withStone,
+  withoutStone,
 } from "./coachBoard";
 import {
   COACH_NORI_BUDGET_MS,
@@ -69,16 +74,6 @@ function makesUnstoppableFour(
   );
 }
 
-/** 2 点が同じ線（縦・横・斜め）の上で `distance` 路以内にあるか。 */
-function onSameLineWithin(a: Position, b: Position, distance: number): boolean {
-  const dRow = Math.abs(a.row - b.row);
-  const dCol = Math.abs(a.col - b.col);
-  return (
-    (dRow === 0 || dCol === 0 || dRow === dCol) &&
-    Math.max(dRow, dCol) <= distance
-  );
-}
-
 /**
  * 止めた石が相手の活三になった盤（自分の手番）で、自分がどう打っても負けるか。
  *
@@ -94,13 +89,29 @@ function threeNoriLoss(
   budgetMs: number,
 ): CoachOpponentWin | null {
   const opponent = opponentOf(color);
-  // 相手が次に打てば止められない四になる点。活三なら 1〜2 点ある。
-  const winning = playablePoints(board, opponent).filter((point) =>
-    makesUnstoppableFour(board, point, opponent),
-  );
+  // 相手が次に打てば止められない四になる点（活三の達四の点、四四の点）。
+  const winningPoints = (): Position[] =>
+    playablePoints(board, opponent).filter((point) =>
+      makesUnstoppableFour(board, point, opponent),
+    );
+  const winning = winningPoints();
   if (winning.length === 0) {
     return null;
   }
+  // 止めた石が作った狙いだけを扱う。止める前からあった活三は、四を打ったせいでは
+  // ない（受けなかったことは、次の手で通常の allowedLoss として指摘する）。
+  const before = withoutStone(board, block, winningPoints);
+  if (winning.every((point) => before.some((b) => isSamePosition(b, point)))) {
+    return null;
+  }
+  const openThreesAfter = detectOpponentThreats(board, opponent).openThrees;
+  const openThreesBefore = withoutStone(
+    board,
+    block,
+    () => detectOpponentThreats(board, opponent).openThrees,
+  );
+  const shape =
+    openThreesAfter.length > openThreesBefore.length ? "three" : "double-four";
   const own = playablePoints(board, color);
   // 四を作る手があると、四で先手を取ってから受ける手順がありうる。
   if (
@@ -110,17 +121,17 @@ function threeNoriLoss(
   ) {
     return null;
   }
-  // 達四をすべて消す手。消せるのは、達四の点と同じ線の上の近い点だけ。
-  const replies = own.filter(
-    (reply) =>
-      winning.some((point) => onSameLineWithin(reply, point, 5)) &&
-      withStone(board, reply, color, () =>
-        winning.every(
-          (point) =>
-            isSamePosition(point, reply) ||
-            !makesUnstoppableFour(board, point, opponent),
-        ),
+  // 狙いをすべて消す手。達四の点と同じ線の上とは限らない（自分が黒のとき、相手の
+  // 四を止める点が禁手で「止められない」形は、離れた石で禁手を解いて受けられる）ので、
+  // 打てる点をすべて調べる。
+  const replies = own.filter((reply) =>
+    withStone(board, reply, color, () =>
+      winning.every(
+        (point) =>
+          isSamePosition(point, reply) ||
+          !makesUnstoppableFour(board, point, opponent),
       ),
+    ),
   );
   if (replies.length > COACH_NORI_MAX_REPLIES) {
     return null;
@@ -141,7 +152,7 @@ function threeNoriLoss(
       sequence: [block, reply, ...loss.sequence],
       immediateFive: false,
       openFour: false,
-      nori: { block, reply, shape: "three" },
+      nori: { block, reply, shape },
     };
   }
   return shown;
@@ -168,6 +179,11 @@ export function findNoriLoss(
     if (checkWin(board, played, color) || findImmediateWin(board, opponent)) {
       return null;
     }
+    // 手順 4 の探索が走らない条件（`checkCandidateForcedLoss` の L1 ガード）と同じ
+    // 判定で入る。両方が重い探索をすることは無い（最悪の見積りの前提）。
+    if (!hasOwnFour(board, color)) {
+      return null;
+    }
     const own = fourBlock(board, color);
     if (own.kind !== "block") {
       return null; // 四でない、または相手が止められない
@@ -188,10 +204,10 @@ export function findNoriLoss(
       const found = (
         tail: Position[],
         type: CoachOpponentWin["type"],
-        shape: "four" | "open-four",
+        shape: "four" | "open-four" | "forbidden",
       ): CoachOpponentWin => ({
         type,
-        sequence: [block, reply, ...tail],
+        sequence: shape === "forbidden" ? [block] : [block, reply, ...tail],
         immediateFive: false,
         openFour: false,
         nori: { block, reply, shape },
@@ -200,8 +216,7 @@ export function findNoriLoss(
         return found([second], "vcf", "open-four"); // 片方を止めても五
       }
       if (fourBlock(board, opponent).kind !== "block") {
-        // 受ける点が自分（黒）の禁手。相手の勝ちだが、見せる受けの手が無いので扱わない。
-        return null;
+        return found([], "vcf", "forbidden"); // 受ける点が自分（黒）の禁手
       }
       return withStone(board, reply, color, () => {
         // 受けた石が自分の五・四になるなら、まだ自分の攻めが続く。

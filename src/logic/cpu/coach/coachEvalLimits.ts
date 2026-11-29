@@ -219,13 +219,16 @@ export const COACH_OPPONENT_WIN_MS = 150;
  */
 export const COACH_OPPONENT_VCT_MS = 1_000;
 
+/** 手順 4 の探索の合計（四追い系の最悪の回数ぶんと、追い詰め）。 */
+export const COACH_OPPONENT_SEARCH_MS =
+  COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES + COACH_OPPONENT_VCT_MS;
+
 /**
  * ノリ手で生じる相手の詰みの検査（`coachNori`）。実手が四のときだけ走る。そのとき
  * 手順 4 の探索は「相手は四を止めるしかない」として走らないので、同じ時間を使う。
  * 止めた石が活三になる形では、受けの候補（`COACH_NORI_MAX_REPLIES` 個まで）で等分する。
  */
-export const COACH_NORI_BUDGET_MS =
-  COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES + COACH_OPPONENT_VCT_MS;
+export const COACH_NORI_BUDGET_MS = COACH_OPPONENT_SEARCH_MS;
 export const COACH_NORI_MAX_REPLIES = 6;
 
 /** ノリ手の検査 1 回の上限。合計が `ms` になるよう、手順 4 と同じ比で割る。 */
@@ -270,7 +273,7 @@ export const COACH_NEARBY_DEFENSE_MIN_MS = 40;
  * 等分する。前の候補が早く終われば、使い残しが後ろの候補に回る（固定の等分だと、
  * 先頭が一瞬で落ちても後ろは 0.15 秒ずつしか読めず、読み切れない受けが続いた）。
  *
- * @param remainingMs その時点の残り予算（先頭の候補では使わない）
+ * @param remainingMs その時点の残り予算（先頭の候補と、候補が 1 つのときは使わない）
  */
 export function defenseShareMs(
   index: number,
@@ -303,8 +306,10 @@ export function worstCaseMs(): number {
     (COACH_PLAYED_WIN_LIMITS.vcf.timeLimit ?? Infinity) +
     (COACH_PLAYED_WIN_LIMITS.vct.timeLimit ?? Infinity) +
     (COACH_PLAYED_WIN_LIMITS.vctFirstMoveCheck.timeLimit ?? Infinity);
-  const step4 =
-    COACH_OPPONENT_WIN_MS * FORCED_LOSS_SEARCHES + COACH_OPPONENT_VCT_MS;
+  // ノリ手の検査は実手が四のときだけ走り、そのとき手順 4 の探索は走らない
+  // （どちらも `hasOwnFour` で分かれる）ので、大きい方だけを数える。探索の前の
+  // 盤の走査（数十 ms）は数えていない。
+  const step4 = Math.max(COACH_OPPONENT_SEARCH_MS, COACH_NORI_BUDGET_MS);
   const step5 = COACH_DEFENSE_BUDGET_MS;
   const tree = COACH_WIN_TREE_LIMITS.timeLimit ?? Infinity;
   // 反撃の四の検査は、最後の 1 探索が上限いっぱいまで走りうる。
