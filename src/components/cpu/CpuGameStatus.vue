@@ -22,14 +22,11 @@ function formatPosition(row: number, col: number): string {
 
 const cpuGameStore = useCpuGameStore();
 
-// Props
-interface Props {
+const { compact = false, hideHistory = false } = defineProps<{
   compact?: boolean;
-}
-
-withDefaults(defineProps<Props>(), {
-  compact: false,
-});
+  /** 棋譜の欄を出さない（盤面拡大の指導対局で、解説の間だけ場所を空ける） */
+  hideHistory?: boolean;
+}>();
 
 const difficultyLabel = computed(
   () => DIFFICULTY_LABELS[cpuGameStore.difficulty] ?? cpuGameStore.difficulty,
@@ -109,7 +106,10 @@ async function handleCopy(): Promise<void> {
   </div>
 
   <!-- 棋譜カード -->
-  <div class="move-history-card">
+  <div
+    v-if="!hideHistory"
+    class="move-history-card"
+  >
     <div class="section-header">
       <h4 class="section-title">棋譜</h4>
       <IconButton
