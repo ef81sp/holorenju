@@ -244,22 +244,26 @@ async function handleCopy(): Promise<void> {
   text-align: center;
 }
 
+/* 欄の幅いっぱいに、同じ幅の升目で詰めて並べる。 */
 .move-history-list {
   flex: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: var(--size-2) var(--size-6);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--size-28), 1fr));
+  align-content: start;
+  gap: var(--size-2);
   overflow-y: auto;
   margin: 0;
-  padding-left: var(--size-20);
+  padding: 0;
+  list-style: none;
   font-size: var(--size-10);
   min-height: 0;
 }
 
 .move-item {
-  padding: var(--size-1) var(--size-4);
+  padding: var(--size-1) 0;
   border-radius: var(--size-2);
+  text-align: center;
+  white-space: nowrap;
 }
 
 .move-item.black {
