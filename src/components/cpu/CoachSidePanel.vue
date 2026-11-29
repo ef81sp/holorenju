@@ -9,7 +9,12 @@
  * 受け持つので、選択肢の位置は内容の量で動かない。
  *
  * 幅が狭いので、ボタンの文言は折り返さない。2 つ並べると収まらない選択肢は縦に積む。
+ *
+ * 盤面拡大モード（`compact`）は右の列に対局状況とセリフも入るので、出すものが
+ * 無い欄（用語の案内、押せない選択肢）は場所を取らず、選択肢は横に並べる。
  */
+
+import { computed, useSlots } from "vue";
 
 import type { CoachFlowBranchPoint } from "@/logic/cpu/coach/coachFlowBranches";
 
@@ -26,6 +31,7 @@ const {
   branchPoints,
   glossaryEntries,
   choices = undefined,
+  compact = false,
 } = defineProps<{
   /** 解説の切り替え（2 つ以上のときだけ出す） */
   views: { id: string; label: string }[];
@@ -35,6 +41,13 @@ const {
   glossaryEntries: { term: string; text: string }[];
   /** 介入の選択肢。無いときは既定の文言を押せない状態で出す（配置を動かさない） */
   choices?: Choice[];
+  /** 盤面拡大モードの詰めた並び */
+  compact?: boolean;
+}>();
+
+defineSlots<{
+  /** 選択肢の代わりに下端へ置くもの（終局の結果）。渡すと選択肢は出さない */
+  footer?: () => unknown;
 }>();
 
 const emit = defineEmits<{
@@ -43,6 +56,26 @@ const emit = defineEmits<{
   choose: [choiceId: string];
 }>();
 
+const slots = useSlots();
+
+/** 出すものがあるか（盤面拡大モードでは、無い間は場所を取らない） */
+const hasContent = computed(
+  () =>
+    views.length > 1 ||
+    branchPoints.length > 0 ||
+    glossaryEntries.length > 0 ||
+    (choices?.length ?? 0) > 0 ||
+    slots.footer !== undefined,
+);
+
+/**
+ * 用語の欄を出すか。用語が無いときの案内は、通常の盤面で、相手の受けの欄が
+ * 無いときだけ出す（受けの欄があるときは、その欄に高さを回す）。
+ */
+const showGlossary = computed(
+  () => glossaryEntries.length > 0 || (!compact && branchPoints.length === 0),
+);
+
 const PLACEHOLDER_CHOICES: Choice[] = [
   { id: "redo", text: "打ち直す" },
   { id: "proceed", text: "このまま進む" },
@@ -50,7 +83,10 @@ const PLACEHOLDER_CHOICES: Choice[] = [
 </script>
 
 <template>
-  <div class="coach-panel">
+  <div
+    class="coach-panel"
+    :class="{ 'is-compact': compact, 'has-content': hasContent }"
+  >
     <!-- 解説の切り替え（要点 / 詰みの流れ / 相手の攻め） -->
     <div
       v-if="views.length > 1"
@@ -100,7 +136,10 @@ const PLACEHOLDER_CHOICES: Choice[] = [
     </div>
 
     <!-- 用語（解説に出てきた連珠用語の一言説明） -->
-    <div class="glossary">
+    <div
+      v-if="showGlossary"
+      class="glossary"
+    >
       <dl
         v-if="glossaryEntries.length > 0"
         class="glossary-list"
@@ -125,7 +164,14 @@ const PLACEHOLDER_CHOICES: Choice[] = [
     </div>
 
     <!-- 介入の選択肢（打ち直す / このまま進む） -->
-    <div class="choices">
+    <slot
+      v-if="$slots.footer"
+      name="footer"
+    />
+    <div
+      v-else-if="!compact || choices?.length"
+      class="choices"
+    >
       <button
         v-for="(choice, index) in choices ?? PLACEHOLDER_CHOICES"
         :key="choice.id"
@@ -145,8 +191,8 @@ const PLACEHOLDER_CHOICES: Choice[] = [
   display: flex;
   flex-direction: column;
   gap: var(--size-8);
-  /* 中身より小さくは縮めない（縮めると欄どうしが重なる。盤面拡大モードは右の列が
-     混むので、収まらない分は列ごとスクロールさせる）。 */
+  /* 通常の盤面では、親（CpuGamePlayer の .info-content.is-coach）が盤の段の高さに
+     固定する。盤面拡大モードの伸縮は下の .is-compact で決める。 */
   flex: 1 0 auto;
 }
 
@@ -195,12 +241,13 @@ button:disabled {
   font-weight: 500;
 }
 
+/* 中身の高さまで。収まらないときは縮めて、欄の中でスクロールする。 */
 .branch-box {
   display: flex;
   flex-direction: column;
   gap: var(--size-4);
-  flex: 0 0 auto;
-  max-height: var(--size-150);
+  flex: 0 1 auto;
+  min-height: var(--size-64);
   padding: var(--size-8);
   overflow-y: auto;
   background: var(--color-background-secondary);
@@ -295,11 +342,13 @@ button:disabled {
   opacity: 0.7;
 }
 
+/* 下端に置く（上の欄の出入りで動かさない）。 */
 .choices {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   gap: var(--size-6);
+  margin-top: auto;
 }
 
 .choice-button {
@@ -319,5 +368,32 @@ button:disabled {
 .choice-button.primary {
   background: var(--gradient-button-primary);
   border-color: transparent;
+}
+
+/* 盤面拡大モード: 右の列に対局状況とセリフも入る。出すものがある間だけ列の残りを
+   受け持ち、選択肢を下端に横並びで置く。収まらない欄は、欄の中でスクロールする。 */
+.coach-panel.is-compact {
+  flex: 0 0 auto;
+}
+
+.coach-panel.is-compact.has-content {
+  flex: 1 1 0;
+  min-height: 0;
+  /* 欄を縮めても収まらないときは、下の操作に重ねずパネルの中でスクロールする。 */
+  overflow-y: auto;
+}
+
+.is-compact .glossary {
+  flex: 0 1 auto;
+}
+
+.is-compact .choices {
+  flex-direction: row;
+}
+
+.is-compact .choice-button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: var(--size-8) var(--size-4);
 }
 </style>

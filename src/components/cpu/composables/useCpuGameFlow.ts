@@ -244,6 +244,11 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
 
     // 勝敗判定
     if (cpuGameStore.isGameOver) {
+      // 打ち直し待ちのガイド（マークと解説の切り替え）は、この手で役目を終える。
+      // 勝ちで終わると runCoachedMove を通らないので、ここで片付ける。
+      if (cpuGameStore.coachEnabled) {
+        coachFlow.cancel();
+      }
       handleGameEnd();
       return;
     }
