@@ -198,7 +198,7 @@ const handleBack = (): void => {
 
           <!-- 指導対局トグル -->
           <fieldset class="setup-section">
-            <legend class="section-title">指導対局（オプション）</legend>
+            <legend class="section-title">指導対局（オプション・β）</legend>
             <label class="coach-toggle">
               <input
                 v-model="coachEnabled"
@@ -208,9 +208,6 @@ const handleBack = (): void => {
               <span class="coach-toggle-text">
                 <span class="coach-toggle-label">
                   詰みの見逃しを教えてもらう
-                </span>
-                <span class="coach-toggle-description">
-                  詰みや受けを見逃したとき、打ち直せます
                 </span>
               </span>
             </label>
@@ -501,11 +498,6 @@ const handleBack = (): void => {
   font-size: var(--size-14);
   font-weight: 500;
   color: var(--color-text-primary);
-}
-
-.coach-toggle-description {
-  font-size: var(--size-10);
-  color: var(--color-text-secondary);
 }
 
 .action-buttons {
