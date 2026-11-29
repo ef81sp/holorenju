@@ -5,6 +5,7 @@
 import type { EvaluationOptions } from "@/logic/cpu/evaluation";
 import type { PatternScoreDetail } from "@/logic/cpu/evaluation/patternScores";
 
+import type { CoachEvent } from "./coach";
 import type { BoardState, Position, StoneColor } from "./game";
 
 // SSoT: patternScores.ts に定義された型を re-export
@@ -319,6 +320,10 @@ export interface CpuBattleRecord {
   moveHistory?: string;
   /** 使用した珠型名 */
   jushu?: string;
+  /** 指導対局だったか（戦績・進捗上の区別用。表示は Phase 4） */
+  coached?: boolean;
+  /** 指導イベントログ（打ち直しで棋譜から消える手を含む。02 §2.5） */
+  coachEvents?: CoachEvent[];
 }
 
 /**

@@ -7,6 +7,7 @@
  * import ReviewWorker from './review.worker?worker'
  */
 
+import type { CoachWorkerRequest } from "@/types/coach";
 import type {
   FullEvalResult,
   LightEvalResult,
@@ -19,6 +20,7 @@ import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 import type { WasmModuleContext } from "./wasm/types";
 
 import { isWithinBookRange } from "./bookGate";
+import { handleCoachRequest } from "./coach/coachWorkerHandler";
 import { countStones } from "./core/boardUtils";
 // 注釈専用API（isBookMove）のみを import する。着手API（getBookMove）は
 // import しない（opening-book-2026-07-16.md §3: 振り返りの着手選択には
@@ -47,7 +49,20 @@ async function getWasmModule(): Promise<WasmModuleContext> {
   return cachedWasm;
 }
 
-self.onmessage = async (event: MessageEvent<ReviewEvalRequest>) => {
+self.onmessage = async (
+  event: MessageEvent<ReviewEvalRequest | CoachWorkerRequest>,
+) => {
+  // 指導対局の要求（詰み探索だけの評価。docs/coach-mode/08 §3）は専用の処理へ渡す。
+  if ("coachMode" in event.data) {
+    self.postMessage(
+      await handleCoachRequest(
+        event.data,
+        async () => new WasmSearchEngine(await getWasmModule()),
+      ),
+    );
+    return;
+  }
+
   const {
     moveHistory,
     moveIndex,

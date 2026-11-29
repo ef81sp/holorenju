@@ -332,6 +332,19 @@ defineExpose({
                 class="checkbox"
               />
             </label>
+            <label class="setting-row">
+              <span class="setting-text">
+                <span class="setting-label">指導対局で詰みを知らせる</span>
+                <span class="setting-description">
+                  詰みがある場面で「詰みがあるよ」と教えます
+                </span>
+              </span>
+              <input
+                v-model="preferencesStore.coachWinHint"
+                type="checkbox"
+                class="checkbox"
+              />
+            </label>
           </div>
         </section>
 

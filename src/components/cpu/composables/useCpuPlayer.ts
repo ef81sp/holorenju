@@ -23,6 +23,15 @@ export interface UseCpuPlayerReturn {
   isThinking: Ref<boolean>;
   /** 最後のレスポンス */
   lastResponse: Ref<CpuResponse | null>;
+  /**
+   * 最新の requestMove 呼び出しに割り振られた世代トークン。
+   *
+   * requestMove は Promise executor 内で同期的にこの値を更新するため、
+   * 呼び出し直後に `generation.value` を読めばその呼び出しの世代が得られる。
+   * 呼び出し側は解決時に世代を照合することで、undo 等で無効化された
+   * 古い盤面への応手（stale 応答）を破棄できる。
+   */
+  generation: Ref<number>;
   /** 着手をリクエスト */
   requestMove: (
     board: BoardState,
@@ -42,9 +51,27 @@ export interface UseCpuPlayerReturn {
 export function useCpuPlayer(): UseCpuPlayerReturn {
   const isThinking = ref(false);
   const lastResponse = ref<CpuResponse | null>(null);
+  const generation = ref(0);
 
   let worker: Worker | null = null;
-  let pendingResolve: ((response: CpuResponse) => void) | null = null;
+
+  // 未解決リクエストの FIFO キュー。Worker はメッセージを投入順に処理するため、
+  // 到着したレスポンスは最古の resolver に対応する。単一の pendingResolve を
+  // 上書きする旧構造では、requestMove 連投時に古い盤面への応手が新しい呼び出しの
+  // Promise を解決してしまう（応手が「化ける」）レースがあった。世代付きキューで
+  // 各 Promise を必ず自身のリクエスト結果で解決する。
+  const pending: {
+    generation: number;
+    resolve: (response: CpuResponse) => void;
+  }[] = [];
+
+  /** キュー先頭のリクエストを与えられたレスポンスで解決する */
+  function resolveNext(response: CpuResponse): void {
+    lastResponse.value = response;
+    const entry = pending.shift();
+    isThinking.value = pending.length > 0;
+    entry?.resolve(response);
+  }
 
   /**
    * Workerを初期化
@@ -56,19 +83,11 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
 
     worker = new CpuWorker();
     worker.onmessage = (event: MessageEvent<CpuResponse>) => {
-      const response = event.data;
-      lastResponse.value = response;
-      isThinking.value = false;
-
-      if (pendingResolve) {
-        pendingResolve(response);
-        pendingResolve = null;
-      }
+      resolveNext(event.data);
     };
 
     worker.onerror = (error) => {
       console.error("CPU Worker error:", error);
-      isThinking.value = false;
 
       // エラー時はデフォルト位置を返す
       const defaultResponse: CpuResponse = {
@@ -77,12 +96,7 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
         thinkingTime: 0,
         depth: 0,
       };
-      lastResponse.value = defaultResponse;
-
-      if (pendingResolve) {
-        pendingResolve(defaultResponse);
-        pendingResolve = null;
-      }
+      resolveNext(defaultResponse);
     };
 
     return worker;
@@ -101,7 +115,10 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
     const workerPromise = new Promise<CpuResponse>((resolve) => {
       const w = initWorker();
       isThinking.value = true;
-      pendingResolve = resolve;
+
+      // この呼び出しに世代トークンを割り振る（呼び出し側が解決時に照合できる）
+      generation.value += 1;
+      pending.push({ generation: generation.value, resolve });
 
       const request: CpuRequest = {
         board,
@@ -135,7 +152,7 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
       worker.terminate();
       worker = null;
     }
-    pendingResolve = null;
+    pending.length = 0;
     isThinking.value = false;
   }
 
@@ -147,6 +164,7 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
   return {
     isThinking,
     lastResponse,
+    generation,
     requestMove,
     terminate,
   };

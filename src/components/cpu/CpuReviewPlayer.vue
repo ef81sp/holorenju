@@ -474,6 +474,9 @@ function handleLayoutClick(event: MouseEvent): void {
 .character-dialog {
   display: grid;
   grid-template-columns: 4fr 8fr;
+  /* 行を親の高さに固定する（既定の auto だと長いセリフで吹き出しが 960x540 の
+     下端をはみ出す）。溢れた分は .dialog-bubble 側でスクロールさせる。 */
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--size-12);
   align-items: stretch;
   width: 100%;
@@ -499,6 +502,8 @@ function handleLayoutClick(event: MouseEvent): void {
 .dialog-bubble {
   grid-column: 2;
   height: 100%;
+  /* 収まらないセリフは吹き出し内でスクロールさせる（画面外に描画させない）。 */
+  overflow-y: auto;
   padding: var(--size-8);
   background: white;
   border-radius: var(--size-12);

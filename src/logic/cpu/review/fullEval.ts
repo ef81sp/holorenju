@@ -51,6 +51,7 @@ import {
 import {
   checkForcedLoss,
   FORCED_LOSS_VCT_OPTIONS,
+  hasOwnFour,
   REVIEW_MISE_VCF_OPTIONS,
   REVIEW_VCF_OPTIONS,
 } from "./forcedLossCheck";
@@ -424,10 +425,7 @@ export function executeFullEval(
     const stoneCountAfter = countStones(boardAfter);
 
     // 着手後の局面で、自分の四があるか（相手はVCF/VCTどころではない）
-    const selfThreatsAfter = detectOpponentThreats(boardAfter, color);
-    const selfHasFourAfter =
-      selfThreatsAfter.fours.length > 0 ||
-      selfThreatsAfter.openFours.length > 0;
+    const selfHasFourAfter = hasOwnFour(boardAfter, color);
 
     if (!selfHasFourAfter) {
       const loss = checkForcedLoss(
