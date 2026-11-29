@@ -813,11 +813,11 @@ const gameEndMessage = computed(() => {
 
 /* 収まらないセリフはこの中でスクロールさせる（画面外に描画させない）。 */
 .dialog-scroll {
-  display: flex;
-  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* 中のセリフが、この枠の高さ（cqh）から上の余白を決める。 */
+  container-type: size;
 }
 
 /* 名前は枠の上辺に載せ、枠の中を 3 行ぶん空ける（指導の解説は 3 行になる。
@@ -836,13 +836,15 @@ const gameEndMessage = computed(() => {
   border-radius: var(--size-8);
 }
 
-/* セリフは枠の上下の中央に置く（あふれるときは上から。auto の余白は負にならない）。 */
+/* セリフは上寄せ。上の余白は「3 行のときに上下が均等になる」量にする
+   （枠の高さ − 3 行ぶんの半分。1〜2 行のときも同じ位置から始まる）。 */
 .dialog-text-wrapper {
-  margin-block: auto;
+  line-height: 1.4;
+  padding-top: max(0px, calc((100cqh - 3lh) / 2));
 }
 
 .dialog-text-wrapper :deep(.rich-text) {
-  line-height: 1.4;
+  line-height: inherit;
 }
 
 .dialog-bubble.is-clickable {
