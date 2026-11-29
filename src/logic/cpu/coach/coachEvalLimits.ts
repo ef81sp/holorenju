@@ -237,15 +237,28 @@ export const COACH_NEARBY_DEFENSE_MIN_MS = 40;
 /**
  * 受けの候補 `index`（0 始まり）に配る時間（ms）。
  *
- * 先頭に予算の半分、残りを残りの候補で等分する（先頭は相手の詰みの初手の点で、
- * 受けとして通る見込みが一番高い。短い持ち時間で打ち切られるのを避ける）。
+ * 先頭に予算の半分（先頭は相手の詰みの初手の点で、受けとして通る見込みが一番高い。
+ * 短い持ち時間で打ち切られるのを避ける）。2 つ目以降は、その時点の残りを残りの候補で
+ * 等分する。前の候補が早く終われば、使い残しが後ろの候補に回る（固定の等分だと、
+ * 先頭が一瞬で落ちても後ろは 0.15 秒ずつしか読めず、読み切れない受けが続いた）。
+ *
+ * @param remainingMs その時点の残り予算。省略時は、前の候補が配分を使い切った場合の値
  */
-export function defenseShareMs(index: number, candidateCount: number): number {
+export function defenseShareMs(
+  index: number,
+  candidateCount: number,
+  remainingMs?: number,
+): number {
   if (candidateCount <= 1) {
     return COACH_DEFENSE_BUDGET_MS;
   }
   const half = COACH_DEFENSE_BUDGET_MS / 2;
-  return index === 0 ? half : half / (candidateCount - 1);
+  if (index === 0) {
+    return half;
+  }
+  const remaining =
+    remainingMs ?? half - ((index - 1) * half) / (candidateCount - 1);
+  return Math.max(0, remaining) / (candidateCount - index);
 }
 
 /**

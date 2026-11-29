@@ -60,7 +60,7 @@ function withStone<T>(
 }
 
 /** `color` が打てば五になる空点（黒は禁手の点を除く。五は禁手に優先するので長連だけ外れる）。 */
-function fivePoints(board: BoardState, color: Color): Position[] {
+export function fivePoints(board: BoardState, color: Color): Position[] {
   return emptyPoints(board).filter((point) =>
     withStone(board, point, color, () => checkWin(board, point, color)),
   );

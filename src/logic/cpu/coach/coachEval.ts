@@ -34,7 +34,8 @@ import { buildDoubleMiseTree } from "../review/doubleMiseBranches";
 import { findPlayedForcedWin } from "../review/evaluatePlayedMove";
 import {
   checkCandidateForcedLoss,
-  hasOwnFour,
+  checkForcedLoss,
+  type ForcedLossCheckOptions,
 } from "../review/forcedLossCheck";
 import { detectForcedWin } from "../review/forcedWinDetection";
 import {
@@ -45,7 +46,7 @@ import { validateVCTSequence } from "../search/vctValidation";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { linearTreeFromSequence } from "../wasm/forcedWinTreeWire";
 import { detectOpponentThreats, findMiseTargets } from "../wasm/threatAdapter";
-import { isBrokenByCounterFour } from "./coachCounterFour";
+import { fivePoints, isBrokenByCounterFour } from "./coachCounterFour";
 import {
   COACH_DEFENSE_BUDGET_MS,
   COACH_DEFENSE_MAX_CANDIDATES,
@@ -271,9 +272,8 @@ export function precomputeCoachEval(
  * - 相手の攻めの点（偶数番目）を手順の順に、続けて自分の受けの点（奇数番目）
  * - 黒番では禁手になる点を除く
  * - 実手の点を除く（相手の脅威の受け点として挙がることがある）
- * - 打つと自分の四ができる点を除く: `checkCandidateForcedLoss` は自分の四ができると
- *   「相手は四を止めるしかない」として検査を打ち切り、安全と返す。相手が四を止めた
- *   後に詰みが残っていても通ってしまうので、受けの候補としては使えない
+ * - 打つと自分の四ができる点も候補にする（四で止める受けは自然な受け）。検査は
+ *   `fourDefenseHolds` で、相手が四を止めた後の盤まで見る
  *
  * @param board 着手前の盤面（実手を置いていない盤。打ち直す盤）
  */
@@ -310,7 +310,7 @@ export function defenseCandidates(
   return candidates;
 }
 
-/** 受けの候補として検査に回せる点か（空点・実手でない・禁手でない・自分の四でない）。 */
+/** 受けの候補として検査に回せる点か（空点・実手でない・禁手でない）。 */
 function isUsableDefense(
   board: BoardState,
   color: Color,
@@ -330,7 +330,96 @@ function isUsableDefense(
   ) {
     return false;
   }
-  return !withStone(board, position, color, () => hasOwnFour(board, color));
+  return true;
+}
+
+/** 四で止める受けの検査で、四を止めさせた後にもう一度受けを探す深さと候補の数。 */
+const FOUR_DEFENSE_MAX_DEPTH = 1;
+const FOUR_DEFENSE_FOLLOW_UPS = 3;
+
+/**
+ * 受けの候補が安全か（打った後、相手に詰みが無いか）。
+ *
+ * 自分の四ができる受けは、`checkCandidateForcedLoss` が「相手は四を止めるしかない」
+ * として検査を打ち切り、安全と返す。相手が四を止めた後に詰みが残っていても通って
+ * しまうので、四を止めさせた後の盤まで見る:
+ *
+ * - 相手が止めた後、自分が何も打たなくても相手に詰みが無ければ安全
+ * - 詰みが残るなら、その詰みへの受けを `FOUR_DEFENSE_FOLLOW_UPS` 個まで同じ検査に
+ *   かけ、通るものがあれば安全（四で要点を取り、もう 1 手で受け切る形）
+ * - 相手の止めた石が四になる場合は、読まずに通さない
+ */
+function defenseHolds(
+  board: BoardState,
+  candidate: Position,
+  color: Color,
+  stoneCount: number,
+  engine: WasmSearchEngine,
+  options: ForcedLossCheckOptions,
+  depth = 0,
+): boolean {
+  const opponentColor = opponentOf(color);
+  if (
+    checkCandidateForcedLoss(
+      board,
+      candidate,
+      color,
+      opponentColor,
+      stoneCount,
+      engine,
+      options,
+    )
+  ) {
+    return false;
+  }
+  return withStone(board, candidate, color, () => {
+    if (checkWin(board, candidate, color)) {
+      return true;
+    }
+    const fives = fivePoints(board, color);
+    const [block] = fives;
+    if (!block) {
+      return true; // 四ではない（上の検査で足りている）
+    }
+    if (
+      fives.length > 1 ||
+      (opponentColor === "black" &&
+        isForbiddenForBlack(board, block.row, block.col))
+    ) {
+      return true; // 相手は止められない
+    }
+    return withStone(board, block, opponentColor, () => {
+      if (fivePoints(board, opponentColor).length > 0) {
+        return false;
+      }
+      const loss = checkForcedLoss(
+        board,
+        opponentColor,
+        stoneCount + 2,
+        engine,
+        options,
+      );
+      if (!loss) {
+        return true;
+      }
+      if (depth >= FOUR_DEFENSE_MAX_DEPTH) {
+        return false;
+      }
+      return defenseCandidates(board, color, loss.sequence)
+        .slice(0, FOUR_DEFENSE_FOLLOW_UPS)
+        .some((next) =>
+          defenseHolds(
+            board,
+            next,
+            color,
+            stoneCount + 2,
+            engine,
+            options,
+            depth + 1,
+          ),
+        );
+    });
+  });
 }
 
 /** 石の近く（縦横斜め 2 路以内）とみなす距離。 */
@@ -391,7 +480,6 @@ function findSafeDefense(
   engine: WasmSearchEngine,
 ): Position | null {
   const stoneCount = countStones(board);
-  const opponentColor = opponentOf(color);
   const startedAt = performance.now();
   const remainingMs = (): number =>
     COACH_DEFENSE_BUDGET_MS - (performance.now() - startedAt);
@@ -399,17 +487,15 @@ function findSafeDefense(
   /** 候補 1 つを検査する。読み切れずに終わった疑いがある受けは通さない（08 §6.2）。 */
   const isSafe = (candidate: Position, shareMs: number): boolean => {
     const checkStartedAt = performance.now();
-    const loss = checkCandidateForcedLoss(
-      board,
-      candidate,
-      color,
-      opponentColor,
-      stoneCount,
-      engine,
-      defenseCheckOptionsFor(shareMs),
-    );
     return (
-      !loss &&
+      defenseHolds(
+        board,
+        candidate,
+        color,
+        stoneCount,
+        engine,
+        defenseCheckOptionsFor(shareMs),
+      ) &&
       !isInconclusive(performance.now() - checkStartedAt, defenseVctMs(shareMs))
     );
   };
@@ -417,7 +503,7 @@ function findSafeDefense(
   const candidates = defenseCandidates(board, color, sequence, played);
   for (const [index, candidate] of candidates.entries()) {
     const shareMs = Math.min(
-      defenseShareMs(index, candidates.length),
+      defenseShareMs(index, candidates.length, remainingMs()),
       remainingMs(),
     );
     if (shareMs <= 0) {

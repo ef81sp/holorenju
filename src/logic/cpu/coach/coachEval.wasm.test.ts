@@ -231,6 +231,24 @@ describe("executeCoachEval: 相手の追い詰めを許す手", () => {
   });
 });
 
+describe("executeCoachEval: 四で止める受け", () => {
+  test("相手の決め手の点に、自分の四で先着する受けを示す", () => {
+    // 実対局（2026-11-29）: 黒番。白 G5 が決め手。黒 G5 は四になり、白に止めさせた
+    // 後にもう 1 手受ければ白の詰みは消える（Rapfi の受けも G5）。
+    const record =
+      "J9 I9 H8 G8 G7 J6 I7 H7 H6 J5 I6 I5 K7 J7 J8 K9 M5 I4 K6 H5";
+    const result = evaluate(record, "A1");
+    expect(formatMove(result.opponentWin!.sequence[0]!)).toBe("G5");
+    expect(formatMove(result.safeDefense!)).toBe("G5");
+  });
+
+  test("相手の手順に無い点でも、四で要点を埋める受けを示す", () => {
+    // 白 D6 のミセ手に、黒 D7 の四が白の四三の点を埋める。
+    const result = evaluate(`${BROKEN_BY_COUNTER_FOUR} D6`, "A1");
+    expect(formatMove(result.safeDefense!)).toBe("D7");
+  });
+});
+
 describe("nearbyDefenseCandidates", () => {
   test("石の近くの空点を、基準の点に近い順に並べる（試した点と実手は除く）", () => {
     const { board } = createBoardFromRecord("H8 I9");
@@ -406,14 +424,14 @@ describe("defenseCandidates", () => {
     expect(got).not.toContain("K9");
   });
 
-  test("打つと自分の四ができる点を除く", () => {
+  test("打つと自分の四ができる点も候補に残す（四で止める受け）", () => {
     // 黒の三（H8 I8 J8）の端 G8 は、打つと黒の四になる。
     const { board } = createBoardFromRecord(BLACK_OPEN_THREE);
     const sequence = ["G8", "C3"].map((m) => parseMove(m));
     const got = defenseCandidates(board, "black", sequence).map((p) =>
       formatMove(p),
     );
-    expect(got).toEqual(["C3"]);
+    expect(got).toEqual(["G8", "C3"]);
   });
 
   test("黒番では禁手の点を除く", () => {
