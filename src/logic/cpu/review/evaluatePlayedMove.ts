@@ -6,7 +6,11 @@
 
 import type { BoardState, Position } from "@/types/game";
 
-import type { MoveScoreEntry } from "../search/types";
+import type {
+  MoveScoreEntry,
+  VCFSearchOptions,
+  VCTSearchOptions,
+} from "../search/types";
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
 import { PATTERN_SCORES } from "../evaluation";
@@ -96,6 +100,79 @@ export function resolvePlayedScore(
   return probed ?? fallback;
 }
 
+/** 実手を初手とする詰み探索の上限（振り返りと指導対局で値が違う）。 */
+export interface PlayedForcedWinLimits {
+  vcf: VCFSearchOptions;
+  /** 手順つきの追い詰め探索 */
+  vct: VCTSearchOptions;
+  /** 手順は取れないが追い詰めの初手と分かる場合の救済判定 */
+  vctFirstMoveCheck: VCTSearchOptions;
+}
+
+/** 振り返りの上限（従来値）。 */
+export const REVIEW_PLAYED_FORCED_WIN_LIMITS: PlayedForcedWinLimits = {
+  vcf: REVIEW_VCF_OPTIONS,
+  vct: REVIEW_VCT_OPTIONS_WITH_BRANCHES,
+  vctFirstMoveCheck: REVIEW_VCT_OPTIONS_WITH_BRANCHES,
+};
+
+/**
+ * 実手が詰みの初手か（両ミセの手 / 四追い / 追い詰め）を判定する。
+ *
+ * 振り返り（`evaluatePlayedForcedWin`）と指導対局（`coach/coachEval`）の共通判定。
+ * minimax の結果には依らない。`sequence` は手順が取れたときだけ入る。
+ */
+export function findPlayedForcedWin(
+  board: BoardState,
+  color: "black" | "white",
+  playedPos: Position,
+  wasmSearchEngine: WasmSearchEngine,
+  limits: PlayedForcedWinLimits,
+  doubleMiseMoves?: Position[],
+): { wins: boolean; sequence?: Position[] } {
+  // 両ミセ手チェック（VCFより前に）
+  if (
+    doubleMiseMoves?.some(
+      (m) => m.row === playedPos.row && m.col === playedPos.col,
+    )
+  ) {
+    return { wins: true };
+  }
+
+  // VCF シーケンス取得を試行
+  const vcfFromPlayed = wasmFindVCFSequenceFromFirstMove(
+    wasmSearchEngine,
+    board,
+    playedPos,
+    color,
+    limits.vcf,
+  );
+  if (vcfFromPlayed) {
+    return { wins: true, sequence: vcfFromPlayed.sequence };
+  }
+
+  // VCT シーケンス取得を試行
+  const vctFromPlayed = wasmFindVCTSequenceFromFirstMove(
+    wasmSearchEngine,
+    board,
+    playedPos,
+    color,
+    limits.vct,
+  );
+  if (vctFromPlayed) {
+    return { wins: true, sequence: vctFromPlayed.sequence };
+  }
+  // VCT開始手だがシーケンス取得失敗（カウンター脅威の実装差）
+  const isFirstMove = wasmIsVCTFirstMove(
+    wasmSearchEngine,
+    board,
+    playedPos,
+    color,
+    limits.vctFirstMoveCheck,
+  );
+  return { wins: isFirstMove };
+}
+
 /**
  * 実際に打った手が追い詰め開始手かチェックし、スコアとシーケンスを返す
  */
@@ -117,62 +194,19 @@ export function evaluatePlayedForcedWin(
     return { playedScore: bestScore, playedForcedWinSequence: undefined };
   }
 
-  const playedPos = { row: playedRow, col: playedCol };
-
-  // 両ミセ手チェック（VCFより前に）
-  if (
-    doubleMiseMoves?.some((m) => m.row === playedRow && m.col === playedCol)
-  ) {
-    return {
-      playedScore: PATTERN_SCORES.FIVE,
-      playedForcedWinSequence: undefined,
-    };
-  }
-
-  // VCF シーケンス取得を試行
-  const vcfFromPlayed = wasmFindVCFSequenceFromFirstMove(
-    wasmSearchEngine,
+  const played = findPlayedForcedWin(
     board,
-    playedPos,
     color,
-    REVIEW_VCF_OPTIONS,
+    { row: playedRow, col: playedCol },
+    wasmSearchEngine,
+    REVIEW_PLAYED_FORCED_WIN_LIMITS,
+    doubleMiseMoves,
   );
-  if (vcfFromPlayed) {
+  if (played.wins) {
     return {
       playedScore: PATTERN_SCORES.FIVE,
-      playedForcedWinSequence: vcfFromPlayed.sequence,
+      playedForcedWinSequence: played.sequence,
     };
-  }
-
-  // VCT シーケンス取得を試行
-  {
-    const vctFromPlayed = wasmFindVCTSequenceFromFirstMove(
-      wasmSearchEngine,
-      board,
-      playedPos,
-      color,
-      REVIEW_VCT_OPTIONS_WITH_BRANCHES,
-    );
-    if (vctFromPlayed) {
-      return {
-        playedScore: PATTERN_SCORES.FIVE,
-        playedForcedWinSequence: vctFromPlayed.sequence,
-      };
-    }
-    // VCT開始手だがシーケンス取得失敗（カウンター脅威の実装差）
-    const isFirstMove = wasmIsVCTFirstMove(
-      wasmSearchEngine,
-      board,
-      playedPos,
-      color,
-      REVIEW_VCT_OPTIONS_WITH_BRANCHES,
-    );
-    if (isFirstMove) {
-      return {
-        playedScore: PATTERN_SCORES.FIVE,
-        playedForcedWinSequence: undefined,
-      };
-    }
   }
 
   // minimax候補から探す（真値のみ採用。境界値は probe との min）

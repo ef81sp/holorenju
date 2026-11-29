@@ -7,6 +7,8 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 
+import type { CoachEvent } from "@/types/coach";
+
 import {
   CPU_DIFFICULTIES,
   type BattleResult,
@@ -97,6 +99,7 @@ export const useCpuRecordStore = defineStore("cpuRecord", () => {
     moves: number,
     moveHistory?: string,
     jushu?: string,
+    coach?: { coached: boolean; events: CoachEvent[] },
   ): void {
     const record: CpuBattleRecord = {
       id: generateId(),
@@ -107,6 +110,8 @@ export const useCpuRecordStore = defineStore("cpuRecord", () => {
       moves,
       moveHistory,
       jushu,
+      coached: coach?.coached ? true : undefined,
+      coachEvents: coach?.events.length ? coach.events : undefined,
     };
 
     // 先頭に追加

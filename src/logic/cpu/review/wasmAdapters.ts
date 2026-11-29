@@ -17,12 +17,19 @@ import type {
 } from "../search/types";
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
-/** Infinity や undefined を WASM の 0 (=無制限) に変換 */
-function toWasmLimit(value: number | undefined): number {
-  if (value === undefined || !Number.isFinite(value)) {
+/**
+ * 探索の上限（時間 ms・ノード数）を WASM の引数（u32）に変換する。
+ *
+ * - Infinity / undefined / 0 → 0（= 無制限）
+ * - 負の値や 1 未満の端数 → 1（「残り時間なし」。u32 に渡すと負は巨大な値に、
+ *   端数は 0 = 無制限に化けるので、最小の有限値に丸める）
+ * - それ以外は小数点以下を切り捨てる
+ */
+export function toWasmLimit(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value) || value === 0) {
     return 0;
   }
-  return value;
+  return Math.max(1, Math.floor(value));
 }
 
 export function wasmFindVCFSequence(

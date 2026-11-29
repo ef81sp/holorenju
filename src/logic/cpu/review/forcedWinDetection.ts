@@ -17,12 +17,11 @@ import {
   findDoubleMiseMoves,
   findThreatMoves,
 } from "../wasm/threatAdapter";
+import { filterByCounterThreats } from "./forcedLossCheck";
 import {
-  filterByCounterThreats,
-  REVIEW_MISE_VCF_OPTIONS,
-  REVIEW_VCF_OPTIONS,
-} from "./forcedLossCheck";
-import { REVIEW_VCT_OPTIONS_WITH_BRANCHES } from "./reviewConstants";
+  REVIEW_FORCED_WIN_LIMITS,
+  type ForcedWinSearchLimits,
+} from "./reviewConstants";
 import {
   wasmFindVCFSequence,
   wasmFindMiseVCFSequence,
@@ -36,6 +35,12 @@ export interface ForcedWinInfo {
   isForbiddenTrap: boolean;
   /** 詰み木（#22。VCT/Mise-VCF は Zig 由来。VCF/両ミセ/単一初手は fullEval で合成） */
   tree?: ForcedWinNode;
+  /**
+   * 追い詰めの探索で見つかった場合、その経路。`direct` は全体の探索、`first-move` は
+   * 初手総当たりの予備経路。木を別に取り直す呼び出し側（coach）が、同じ経路の探索を
+   * 先に試すために使う（2 つの探索は判定が食い違うことがある）。
+   */
+  vctSource?: "direct" | "first-move";
 }
 
 export interface ForcedWinDetectionResult {
@@ -59,6 +64,9 @@ const VCT_FALLBACK_MAX_FIRST_MOVES = 40;
  */
 const VCT_FALLBACK_MAX_NODES = 2_000_000;
 
+/** フォールバックの初手 1 手あたりの VCT 探索の時間上限（ms） */
+const VCT_FALLBACK_PER_MOVE_MS = 5_000;
+
 /**
  * 脅威手を1手ずつ findVCTSequenceFromFirstMove で検証する
  *
@@ -81,20 +89,28 @@ function findVCTByFirstMoveIteration(
   color: "black" | "white",
   options: VCTSearchOptions,
   wasmSearchEngine: WasmSearchEngine,
+  budgetMs = Infinity,
 ): VCTSequenceResult | null {
   const threats = findThreatMoves(board, color);
-  const perMoveOptions: VCTSearchOptions = {
+  // budgetMs は「初手を試すループ全体の予算」。振り返りは無制限（既定）で、
+  // 1 手あたりの上限とノード上限だけで抑えて全初手を試す。coach は有限で、
+  // 使い切ったら途中で打ち切る。
+  const startedAt = performance.now();
+  const remainingMs = (): number => budgetMs - (performance.now() - startedAt);
+  // 元は Infinity。密局面で maxNodes が消化されず単発タスクが 60-120s に伸びる
+  // 問題の対策 (#104)。fallback iteration 全体では複数手ぶん時間が積み上がるので、
+  // 1 手あたりは短めに切る。ループ全体の予算が有限（coach）なら、探索を始める
+  // たびに残り時間を見て、それを超えない上限を渡す（ループに入った時点の予算で
+  // 固定すると、予算切れの直前に始めた探索が満額走って超過する）。
+  const perMoveOptionsFor = (): VCTSearchOptions => ({
     ...options,
-    // 元は Infinity。密局面で maxNodes が消化されず単発タスクが 60-120s に伸びる
-    // 問題の対策 (#104)。fallback iteration 全体では複数手ぶん時間が積み上がるので、
-    // 1 手あたりは短めに切る。
-    timeLimit: 5_000,
+    timeLimit: Math.min(VCT_FALLBACK_PER_MOVE_MS, remainingMs()),
     maxNodes: VCT_FALLBACK_MAX_NODES,
     vcfOptions: {
       ...options.vcfOptions,
     },
     collectBranches: false,
-  };
+  });
   const searchFrom = (
     firstMove: Position,
     searchOptions: VCTSearchOptions,
@@ -111,13 +127,29 @@ function findVCTByFirstMoveIteration(
   // 40 手の総当たりには乗らない。総当たり用の切り詰めた予算（5s）だと
   // 収集モードのぶん（実測 約1.8倍）を賄えず木が付かないので、
   // 主経路と同じ予算（REVIEW_VCT_OPTIONS_WITH_BRANCHES）を与える。
-  const treeOptions: VCTSearchOptions = { ...options, collectBranches: true };
+  // ループ全体の予算が有限（coach）なら、引き直しも残り予算を超えない。
+  const treeOptionsFor = (): VCTSearchOptions => ({
+    ...options,
+    timeLimit: Math.min(options.timeLimit ?? Infinity, remainingMs()),
+    // 初手は総当たりのノード上限で詰みと確定している。それより小さい上限で
+    // 引き直すと、同じ初手を読み切れず木が付かない（上限なしはそのまま）。
+    maxNodes:
+      options.maxNodes === undefined
+        ? undefined
+        : Math.max(options.maxNodes, VCT_FALLBACK_MAX_NODES),
+    collectBranches: true,
+  });
 
   for (let i = 0; i < threats.length && i < VCT_FALLBACK_MAX_FIRST_MOVES; i++) {
+    if (remainingMs() <= 0) {
+      break;
+    }
     const threat = threats[i]!;
-    const result = searchFrom(threat, perMoveOptions);
+    const result = searchFrom(threat, perMoveOptionsFor());
     if (result && validateVCTSequence(board, color, result.sequence)) {
-      const withTree = searchFrom(threat, treeOptions);
+      // 残り時間が無ければ引き直さない（上限 0 は「無制限」の意味になる）。
+      const withTree =
+        remainingMs() > 0 ? searchFrom(threat, treeOptionsFor()) : null;
       // 収集モードは ct=none の子探索も全受け展開になるため、手順が
       // 同値な別解に変わりうる。木が付いていて、かつ検証を通ったときだけ
       // 差し替える（木が無いなら手順だけ別解に変える意味がない）。
@@ -134,6 +166,40 @@ function findVCTByFirstMoveIteration(
 }
 
 /**
+ * VCT 本体 + 初手イテレーションのフォールバック。
+ *
+ * `totalBudgetMs` が有限なら、両方を合わせてその時間に収める（coach）。
+ * フォールバックは初手ごとに探索を回すため、本体と同じ上限を素で渡すと工程全体
+ * では上限の何倍にもなる（coach で実測 8.6 秒。2026-07-25）。本体が使った分を
+ * 差し引いて渡す。
+ *
+ * 無制限（振り返りの既定）なら、フォールバックは 1 手あたりの上限だけで全初手を
+ * 試す。本体が時間を使い切ってもフォールバックは走る（検出漏れを減らす）。
+ */
+function findVCTWithinBudget(
+  board: BoardState,
+  color: "black" | "white",
+  options: VCTSearchOptions,
+  wasmSearchEngine: WasmSearchEngine,
+  totalBudgetMs = Infinity,
+): (VCTSequenceResult & Pick<ForcedWinInfo, "vctSource">) | null {
+  const startedAt = performance.now();
+  const direct = wasmFindVCTSequence(wasmSearchEngine, board, color, options);
+  if (direct) {
+    return { ...direct, vctSource: "direct" };
+  }
+  const remaining = totalBudgetMs - (performance.now() - startedAt);
+  const fallback = findVCTByFirstMoveIteration(
+    board,
+    color,
+    options,
+    wasmSearchEngine,
+    Math.max(0, remaining),
+  );
+  return fallback && { ...fallback, vctSource: "first-move" };
+}
+
+/**
  * 局面から強制勝ちを検出する
  *
  * 優先順: 1手四三 > 両ミセ ≥ 長VCF > Mise-VCF > VCT
@@ -144,6 +210,7 @@ export function detectForcedWin(
   opponentHasFour: boolean,
   isLightEval: boolean,
   wasmSearchEngine: WasmSearchEngine,
+  limits: ForcedWinSearchLimits = REVIEW_FORCED_WIN_LIMITS,
 ): ForcedWinDetectionResult {
   // 両ミセ検出（VCF探索より前に1回だけ呼ぶ、~5ms）
   // 相手に活三やミセ手がある場合、両ミセ手で脅威も潰していなければ不成立
@@ -160,11 +227,11 @@ export function detectForcedWin(
   // 両ミセがある場合: maxDepth 2 で1手四三を検出（四三はVCF的に3手=depth 2）
   // 両ミセがない場合: 通常のVCF全探索
   // lightEval時: timeLimit を制限（Mise-VCFスキップのため VCF のみで判定）
-  let vcfOptions = REVIEW_VCF_OPTIONS;
+  let vcfOptions = limits.vcf;
   if (isLightEval) {
-    vcfOptions = { ...REVIEW_VCF_OPTIONS, timeLimit: 2000, maxNodes: 50_000 };
+    vcfOptions = { ...limits.vcf, timeLimit: 2000, maxNodes: 50_000 };
   } else if (doubleMiseBestMove) {
-    vcfOptions = { ...REVIEW_VCF_OPTIONS, maxDepth: 2 };
+    vcfOptions = { ...limits.vcf, maxDepth: 2 };
   }
   let vcfResult = null;
   if (!opponentHasFour) {
@@ -192,7 +259,7 @@ export function detectForcedWin(
       board,
       color,
       // 振り返り表示で三の代替防御を分岐タブに出すため分岐収集を有効化（issue #18）
-      { ...REVIEW_MISE_VCF_OPTIONS, collectBranches: true },
+      { ...limits.miseVcf, collectBranches: true },
     );
   }
 
@@ -212,18 +279,13 @@ export function detectForcedWin(
       miseVcfResult ??
       // VCT探索はlightEvalではスキップ（重いため、fullEvalで検出する）
       (!isLightEval && !opponentHasFour
-        ? (wasmFindVCTSequence(
-            wasmSearchEngine,
+        ? findVCTWithinBudget(
             board,
             color,
-            REVIEW_VCT_OPTIONS_WITH_BRANCHES,
-          ) ??
-          findVCTByFirstMoveIteration(
-            board,
-            color,
-            REVIEW_VCT_OPTIONS_WITH_BRANCHES,
+            limits.vct,
             wasmSearchEngine,
-          ))
+            limits.vctTotalBudgetMs,
+          )
         : null);
   }
 

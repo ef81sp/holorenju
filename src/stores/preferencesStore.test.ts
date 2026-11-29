@@ -175,6 +175,15 @@ describe("preferencesStore", () => {
       expect(store.textSize).toBe("large");
     });
 
+    it("coachWinHintは既定でオン、変更できる", () => {
+      const store = usePreferencesStore();
+      expect(store.coachWinHint).toBe(true);
+
+      store.coachWinHint = false;
+
+      expect(store.coachWinHint).toBe(false);
+    });
+
     it("fastCpuMoveを変更できる", () => {
       const store = usePreferencesStore();
 
@@ -544,6 +553,8 @@ describe("preferencesStore", () => {
           lastJushu: null,
           lastFixedDirection: true,
           preciseAnalysis: false,
+          coachEnabled: false,
+          coachWinHint: true,
         },
         debug: {
           showCpuInfo: false,

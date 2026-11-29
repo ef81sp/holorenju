@@ -11,6 +11,8 @@ export const BOARD_COLORS = {
   stoneWhiteStroke: "#000000",
   markAccent: "#37abdf",
   markFill: "rgba(95, 222, 236, 0.3)",
+  /** マークラベルの縁取り（盤の線や星と重なっても読めるように） */
+  markLabelOutline: "#ffffff",
   previewStroke: "#FFD700",
   cursorCorner: "#37abdf",
   starPoint: "#000000",

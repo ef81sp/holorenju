@@ -41,6 +41,9 @@ const selectedFirst = ref<boolean | null>(
 const selectedJushu = ref<string | null>(preferencesStore.lastCpuJushu);
 const selectedFixedDirection = ref(preferencesStore.lastCpuFixedDirection);
 
+// 指導対局トグル（前回値を記憶）
+const coachEnabled = ref(preferencesStore.coachEnabled);
+
 const jushuDisplayLabel = computed(() =>
   selectedJushu.value ? selectedJushu.value : "ランダム",
 );
@@ -94,6 +97,7 @@ const handleStartGame = (): void => {
   preferencesStore.lastCpuPlayerFirst = selectedFirst.value;
   preferencesStore.lastCpuJushu = selectedJushu.value;
   preferencesStore.lastCpuFixedDirection = selectedFixedDirection.value;
+  preferencesStore.coachEnabled = coachEnabled.value;
   appStore.startCpuGame(
     selectedDifficulty.value,
     selectedFirst.value,
@@ -177,18 +181,38 @@ const handleBack = (): void => {
           </div>
         </fieldset>
 
-        <!-- 珠型選択 -->
-        <fieldset class="setup-section">
-          <legend class="section-title">珠型（オプション）</legend>
-          <button
-            type="button"
-            class="jushu-select-button"
-            @click="jushuDialogRef?.showModal()"
-          >
-            <span class="jushu-label">{{ jushuDisplayLabel }}</span>
-            <span class="jushu-arrow">▼</span>
-          </button>
-        </fieldset>
+        <!-- 任意設定（珠型・指導対局）は横に並べて縦を詰める -->
+        <div class="option-row">
+          <!-- 珠型選択 -->
+          <fieldset class="setup-section">
+            <legend class="section-title">珠型（オプション）</legend>
+            <button
+              type="button"
+              class="jushu-select-button"
+              @click="jushuDialogRef?.showModal()"
+            >
+              <span class="jushu-label">{{ jushuDisplayLabel }}</span>
+              <span class="jushu-arrow">▼</span>
+            </button>
+          </fieldset>
+
+          <!-- 指導対局トグル -->
+          <fieldset class="setup-section">
+            <legend class="section-title">指導対局（オプション・β）</legend>
+            <label class="coach-toggle">
+              <input
+                v-model="coachEnabled"
+                type="checkbox"
+                class="coach-toggle-input"
+              />
+              <span class="coach-toggle-text">
+                <span class="coach-toggle-label">
+                  詰みの見逃しを教えてもらう
+                </span>
+              </span>
+            </label>
+          </fieldset>
+        </div>
 
         <!-- ボタン群 -->
         <div class="action-buttons">
@@ -268,6 +292,19 @@ const handleBack = (): void => {
   border: none;
   padding: 0;
   margin: 0;
+}
+
+/* 任意設定を2列に並べる（縦に積むと 960x540 でスクロールが必要になる）。 */
+.option-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--size-16);
+  align-items: stretch;
+}
+
+/* 珠型のドロップダウンを指導対局のトグルと同じ高さまで広げる。 */
+.option-row .jushu-select-button {
+  flex: 1;
 }
 
 .section-title {
@@ -416,6 +453,51 @@ const handleBack = (): void => {
 .jushu-arrow {
   font-size: var(--size-10);
   color: var(--color-text-secondary);
+}
+
+.coach-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--size-10);
+  padding: var(--size-10) var(--size-16);
+  background: var(--color-background-secondary);
+  border: var(--size-2) solid transparent;
+  border-radius: var(--size-10);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.coach-toggle:hover {
+  border-color: var(--color-primary);
+}
+
+.coach-toggle:has(input:checked) {
+  border-color: var(--color-primary);
+  background: var(--color-primary-light);
+}
+
+.coach-toggle:has(input:focus-visible) {
+  animation: focus-pulse 1.5s ease-in-out infinite;
+}
+
+.coach-toggle-input {
+  width: var(--size-20);
+  height: var(--size-20);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.coach-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+  text-align: left;
+}
+
+.coach-toggle-label {
+  font-size: var(--size-14);
+  font-weight: 500;
+  color: var(--color-text-primary);
 }
 
 .action-buttons {

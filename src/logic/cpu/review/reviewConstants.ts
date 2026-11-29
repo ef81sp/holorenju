@@ -6,7 +6,13 @@
 
 import { DIFFICULTY_PARAMS } from "@/types/cpu";
 
-import type { VCTSearchOptions } from "../search/types";
+import type {
+  MiseVCFSearchOptions,
+  VCFSearchOptions,
+  VCTSearchOptions,
+} from "../search/types";
+
+import { REVIEW_MISE_VCF_OPTIONS, REVIEW_VCF_OPTIONS } from "./forcedLossCheck";
 
 /** 振り返り専用の探索パラメータ（hardから分離し深度を引き上げ） */
 export const REVIEW_SEARCH_PARAMS = {
@@ -73,4 +79,28 @@ export const REVIEW_VCT_OPTIONS_WITH_BRANCHES: VCTSearchOptions = {
     maxDepth: 16,
   },
   collectBranches: true,
+};
+
+/**
+ * 強制勝ち検出（VCF / ミセ四追い / VCT）の探索上限。
+ *
+ * 振り返り（オフライン解析）は検出漏れの少なさを優先した既定を使う。着手ごとに
+ * 走る指導対局は、同じ検出を短い上限で呼ぶ（`coach/coachEvalLimits`）。
+ */
+export interface ForcedWinSearchLimits {
+  vcf: VCFSearchOptions;
+  miseVcf: MiseVCFSearchOptions;
+  vct: VCTSearchOptions;
+  /**
+   * VCT 本体 + 初手総当たりのフォールバックを合わせた時間上限（ms）。
+   * 省略時は無制限（フォールバックは 1 手あたりの上限だけで全初手を試す）。
+   */
+  vctTotalBudgetMs?: number;
+}
+
+/** 振り返り（オフライン解析）の既定。時間より検出漏れの少なさを優先する。 */
+export const REVIEW_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
+  vcf: REVIEW_VCF_OPTIONS,
+  miseVcf: REVIEW_MISE_VCF_OPTIONS,
+  vct: REVIEW_VCT_OPTIONS_WITH_BRANCHES,
 };

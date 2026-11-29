@@ -186,6 +186,10 @@ const messageCharacterInfo = computed(() => {
 .character-dialog {
   display: grid;
   grid-template-columns: 4fr 8fr 4fr;
+  /* 行を親の高さに固定する。既定の auto だと長いセリフで行が押し広げられ、
+     吹き出しが 960x540 の下端をはみ出して文字が切れる（溢れた分は
+     .dialog-bubble 側でスクロールさせる）。 */
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--size-12);
   align-items: stretch;
   width: 100%;
@@ -250,6 +254,9 @@ const messageCharacterInfo = computed(() => {
 
 .dialog-bubble {
   height: 100%;
+  /* 長いセリフが吹き出しを突き抜けて画面外に描画されるのを防ぐ（960x540 固定
+     ビューポートでは下に逃がす余白が無い）。溢れた分は吹き出し内でスクロールする。 */
+  overflow-y: auto;
   padding: var(--size-8);
   background: white;
   border-radius: var(--size-12);

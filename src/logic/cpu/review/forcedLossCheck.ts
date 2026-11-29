@@ -8,9 +8,11 @@ import type { BoardState, Position } from "@/types/game";
 import type { ForcedLossResult } from "@/types/review";
 
 import { BOARD_SIZE } from "@/constants/board";
+import { checkWin } from "@/logic/renjuRules";
 
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
+import { findImmediateWin } from "../core/immediateWin";
 import { detectWhiteWinningPattern } from "../evaluation/winningPatterns";
 import {
   VCT_STONE_THRESHOLD,
@@ -136,6 +138,21 @@ function findWhiteWinningMoves(board: BoardState): WhiteWinningMoves {
     }
   }
   return result;
+}
+
+/**
+ * `color` に四（止め四/活四）があるか。
+ *
+ * あれば相手は四を止めるしかなく、相手の詰み（四追い・追い詰め・両ミセ等）は
+ * その手番では実行できない（L1 ガード）。fullEval・候補の検査・指導対局の評価で
+ * 同じ判定を使う。
+ */
+export function hasOwnFour(
+  board: BoardState,
+  color: "black" | "white",
+): boolean {
+  const threats = detectOpponentThreats(board, color);
+  return threats.fours.length > 0 || threats.openFours.length > 0;
 }
 
 /**
@@ -307,10 +324,7 @@ export function checkForcedLossVCTOnly(
   wasmSearchEngine: WasmSearchEngine,
   options?: { vctOptions?: VCTSearchOptions; skipStoneThreshold?: boolean },
 ): ForcedLossResult | undefined {
-  const selfThreats = detectOpponentThreats(boardAfter, color);
-  const selfHasFour =
-    selfThreats.fours.length > 0 || selfThreats.openFours.length > 0;
-  if (selfHasFour) {
+  if (hasOwnFour(boardAfter, color)) {
     return undefined;
   }
   if (!options?.skipStoneThreshold && stoneCountAfter < VCT_STONE_THRESHOLD) {
@@ -388,11 +402,22 @@ export function checkCandidateForcedLoss(
 
   row[pos.col] = color;
   try {
+    // 候補手自体が五なら勝ち（相手の手番は来ない）。
+    if (checkWin(board, pos, color)) {
+      return undefined;
+    }
+    // 五は四に優先する: 相手が次の1手で五を作れるなら、自分の四は間に合わない
+    // （四は「次に五」の脅威でしかない）。L1ガードより先に判定しないと、
+    // 「即五を許す候補手」が自分の四を理由に安全扱いされる（2026-08-02 の
+    // 実プレイ: 相手の五点J13が残る局面でカウンター四のE10を受けとして提示）。
+    const oppFive = findImmediateWin(board, opponentColor);
+    if (oppFive) {
+      return { type: "vcf", sequence: [oppFive] };
+    }
     // L1ガード: 自分に四/活四があれば相手の全脅威をスキップ
     // （四を止めなければ即負けのため、相手はVCF/VCT/両ミセ等を実行できない）
     // L2（個別脅威の活三/ミセ手チェック）は各探索関数・filterByCounterThreats で処理
-    const selfThreats = detectOpponentThreats(board, color);
-    if (selfThreats.fours.length > 0 || selfThreats.openFours.length > 0) {
+    if (hasOwnFour(board, color)) {
       return undefined;
     }
     return checkForcedLoss(

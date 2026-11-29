@@ -10,49 +10,74 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 
 import BackButton from "@/components/common/BackButton.vue";
 import FeatureConfirmDialog from "@/components/common/FeatureConfirmDialog.vue";
-import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
+import RenjuBoard, {
+  type StoneLabel,
+} from "@/components/game/RenjuBoard/RenjuBoard.vue";
 import CutinOverlay from "@/components/common/CutinOverlay.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
 import SettingsControl from "@/components/common/SettingsControl.vue";
 import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
 import DialogText from "@/components/common/DialogText.vue";
 import CharacterSprite from "@/components/character/CharacterSprite.vue";
+import { CHARACTER_DISPLAY_NAMES } from "@/types/character";
 import CpuGameStatus from "./CpuGameStatus.vue";
 import CpuCharacterPanel from "./CpuCharacterPanel.vue";
+import CoachSidePanel from "./CoachSidePanel.vue";
 import CompactCharacterDialog from "@/components/character/CompactCharacterDialog.vue";
 import CpuDebugInfo from "./CpuDebugInfo.vue";
 import { useCpuPlayer } from "./composables/useCpuPlayer";
 import { useCpuDialogue } from "./composables/useCpuDialogue";
 import { useForbiddenMark } from "./composables/useForbiddenMark";
+import { useCpuGameFlow } from "./composables/useCpuGameFlow";
 import { useBoardAnnouncer } from "@/composables/useBoardAnnouncer";
 import { useCutinDisplay } from "@/composables/useCutinDisplay";
 import { useKeyboardNavigation } from "@/composables/useKeyboardNavigation";
 import { useAppStore } from "@/stores/appStore";
 import { useCpuGameStore } from "@/stores/cpuGameStore";
-import { useCpuRecordStore } from "@/stores/cpuRecordStore";
 import { useBoardStore, type Mark } from "@/stores/boardStore";
 import { useDialogStore } from "@/stores/dialogStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
-import { useAudioStore } from "@/stores/audioStore";
-import { isForbiddenForBlack } from "@/logic/cpu/wasm/forbiddenAdapter";
-import { formatMove } from "@/logic/gameRecordParser";
-import type { BattleResult } from "@/types/cpu";
-import type { Position } from "@/types/game";
 
 const appStore = useAppStore();
 const cpuGameStore = useCpuGameStore();
-const cpuRecordStore = useCpuRecordStore();
 const boardStore = useBoardStore();
 const dialogStore = useDialogStore();
 const preferencesStore = usePreferencesStore();
-const audioStore = useAudioStore();
 
 // CPU Player (Web Worker経由)
-const { isThinking, lastResponse, requestMove } = useCpuPlayer();
+const { isThinking, lastResponse, generation, requestMove } = useCpuPlayer();
 
 // セリフ・表情管理
-const { cpuCharacter, currentEmotion, showDialogue, initCharacter } =
-  useCpuDialogue();
+const {
+  cpuCharacter,
+  currentEmotion,
+  showDialogue,
+  showCoachMessage,
+  clearDialogue,
+  initCharacter,
+} = useCpuDialogue();
+
+// 吹き出しの顔と名前は、出ているセリフの話し手に合わせる
+// （指導のセリフは、対局相手がみこでもフブキが話す）
+const dialogSpeaker = computed(
+  () => dialogStore.currentMessage?.character ?? cpuCharacter.value,
+);
+const dialogSpeakerStyle = computed(() =>
+  dialogSpeaker.value === "fubuki"
+    ? {
+        name: CHARACTER_DISPLAY_NAMES.fubuki,
+        bg: "var(--color-fubuki-bg)",
+        primary: "var(--color-fubuki-primary)",
+      }
+    : {
+        name: CHARACTER_DISPLAY_NAMES.miko,
+        bg: "var(--color-miko-bg)",
+        primary: "var(--color-miko-primary)",
+      },
+);
+const dialogEmotion = computed(
+  () => dialogStore.currentMessage?.emotion ?? currentEmotion.value,
+);
 
 // 禁手マーク表示
 const { showForbiddenMark, clearForbiddenMark } = useForbiddenMark();
@@ -76,12 +101,50 @@ const displayMarks = computed<Mark[]>(() => {
   return marks;
 });
 
+// 指導対局の「攻めの流れ」仮石（振り返りツールと同じ石+番号表示）。
+// 空点にのみ合成する（実石を上書きしない）。
+// 「詰みの流れ」の間は実手の石を外す（着手前の局面からの手順を見せる）。
+const displayBoardState = computed(() => {
+  const stones = flowStones.value;
+  const hidden = hiddenStone.value;
+  if (stones.length === 0 && !hidden) {
+    return boardStore.board;
+  }
+  const board = boardStore.board.map((row) => [...row]);
+  if (hidden) {
+    const row = board[hidden.row];
+    if (row) {
+      row[hidden.col] = null;
+    }
+  }
+  for (const stone of stones) {
+    if (!board[stone.position.row]?.[stone.position.col]) {
+      const row = board[stone.position.row];
+      if (row) {
+        row[stone.position.col] = stone.color;
+      }
+    }
+  }
+  return board;
+});
+
+// 仮石の通し番号ラベル。
+const stoneLabels = computed<Map<string, StoneLabel>>(() => {
+  const labels = new Map<string, StoneLabel>();
+  for (const stone of flowStones.value) {
+    labels.set(`${stone.position.row},${stone.position.col}`, {
+      text: stone.label,
+      color: stone.color === "black" ? "#ffffff" : "#000000",
+    });
+  }
+  return labels;
+});
+
 // レイアウトコンポーネントの参照
 const layoutRef = ref<InstanceType<typeof GamePlayerLayout> | null>(null);
 
 // カットイン
 const cutinRef = ref<InstanceType<typeof CutinOverlay> | null>(null);
-const cutinType = ref<"win" | "draw" | "lose">("win");
 const { isCutinVisible, showCutin, hideCutin } = useCutinDisplay(cutinRef);
 
 // 戻る確認ダイアログ
@@ -90,19 +153,51 @@ const confirmDialogRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 // プレイヤーの石色
 const playerColor = computed(() => cpuGameStore.playerColor);
 
-// 盤面無効化
-const isBoardDisabled = computed(
-  () =>
-    cpuGameStore.isGameOver ||
-    !cpuGameStore.isPlayerTurn ||
-    isThinking.value ||
-    isCutinVisible.value,
-);
-
-// キーボード操作（WASD + Space/Enter で石配置）
-
+// 盤面読み上げ（初期化順の都合で keyboardNav の後に生成する。
+// 対局フロー composable へは getter 経由で遅延注入する）
 let boardAnnouncer: ReturnType<typeof useBoardAnnouncer> | undefined =
   undefined;
+
+// 対局進行ロジック（着手・CPU応手・終局・待った・リマッチ・指導対局）
+const {
+  isBoardDisabled,
+  cutinType,
+  isCoachActive,
+  isCoachAwaitingContinue,
+  advanceCoachMessage,
+  explanationViews,
+  activeViewId,
+  selectExplanationView,
+  flowStones,
+  glossaryEntries,
+  flowBranchPoints,
+  hiddenStone,
+  selectFlowBranch,
+  startGame,
+  handlePlaceStone,
+  handleUndo,
+  handleRematch,
+  handleOpenReview,
+  selectCoachChoice,
+  cancelCoach,
+} = useCpuGameFlow({
+  requestMove,
+  isThinking,
+  cpuGeneration: generation,
+  showDialogue,
+  showCoachMessage,
+  clearDialogue,
+  cpuCharacter,
+  initCharacter,
+  showForbiddenMark,
+  clearForbiddenMark,
+  showCutin,
+  hideCutin,
+  isCutinVisible,
+  getBoardAnnouncer: () => boardAnnouncer,
+});
+
+// キーボード操作（WASD + Space/Enter で石配置）
 const keyboardNav = useKeyboardNavigation(
   () => handlePlaceStone({ ...keyboardNav.cursorPosition.value }),
   undefined,
@@ -128,37 +223,24 @@ function handleEscapeKey(event: KeyboardEvent): void {
   }
 }
 
-// 珠型オプションの構築
-function buildOpeningOption():
-  | { jushu: string; fixedDirection: boolean }
-  | undefined {
-  return appStore.cpuJushu
-    ? {
-        jushu: appStore.cpuJushu,
-        fixedDirection: appStore.cpuFixedDirection ?? true,
-      }
-    : undefined;
+/**
+ * 指導の解説は1メッセージずつ見せる（吹き出しに 2〜3 行しか入らないため）。
+ * 続きがあるときは Space / Enter でも送れるようにする（盤は介入中 disabled
+ * なので着手キーとは競合しない）。
+ */
+function handleCoachAdvanceKey(event: KeyboardEvent): void {
+  if (!isCoachAwaitingContinue.value || isCutinVisible.value) {
+    return;
+  }
+  if (event.key === " " || event.key === "Enter") {
+    event.preventDefault();
+    advanceCoachMessage();
+  }
 }
 
 // ゲーム開始
 onMounted(async () => {
-  if (appStore.cpuDifficulty && appStore.cpuPlayerFirst !== null) {
-    const opening = buildOpeningOption();
-    cpuGameStore.startGame(
-      appStore.cpuDifficulty,
-      appStore.cpuPlayerFirst,
-      opening,
-    );
-
-    // キャラクター初期化とゲーム開始セリフ
-    initCharacter(appStore.cpuDifficulty);
-    showDialogue("gameStart");
-
-    // CPUのターンなら打つ（珠型固定で3手目以降も含む）
-    if (!cpuGameStore.isPlayerTurn) {
-      cpuMove();
-    }
-  }
+  startGame();
 
   await nextTick();
   const boardElement = layoutRef.value?.boardFrameRef;
@@ -167,6 +249,7 @@ onMounted(async () => {
     boardElement.focus({ focusVisible: false } as FocusOptions);
   }
   window.addEventListener("keydown", handleEscapeKey);
+  window.addEventListener("keydown", handleCoachAdvanceKey);
 
   // 盤面拡大確認ダイアログ
   if (
@@ -180,165 +263,10 @@ onMounted(async () => {
 onUnmounted(() => {
   keyboardNav.detachKeyListener();
   window.removeEventListener("keydown", handleEscapeKey);
+  window.removeEventListener("keydown", handleCoachAdvanceKey);
   // セリフをクリア
   dialogStore.reset();
 });
-
-// プレイヤーの着手処理
-function handlePlaceStone(position: Position): void {
-  if (isBoardDisabled.value) {
-    return;
-  }
-
-  // 黒番の場合は禁手チェック（Zig 単一ソースの thin wasm 経由。#37 P1）
-  if (cpuGameStore.currentTurn === "black") {
-    if (isForbiddenForBlack(boardStore.board, position.row, position.col)) {
-      // 禁手位置にcrossマークを表示
-      showForbiddenMark(position);
-      return;
-    }
-  }
-
-  // 禁手マークをクリア
-  clearForbiddenMark();
-
-  // 石を配置
-  cpuGameStore.addMove(position, cpuGameStore.currentTurn);
-  audioStore.playSfx("stone-place");
-  boardAnnouncer?.announcePlayerMove(position);
-
-  // 勝敗判定
-  if (cpuGameStore.isGameOver) {
-    handleGameEnd();
-    return;
-  }
-
-  // CPUの手番
-  cpuMove();
-}
-
-// CPUの着手処理（Web Worker経由）
-async function cpuMove(): Promise<void> {
-  if (cpuGameStore.isGameOver) {
-    return;
-  }
-
-  // 思考中セリフを表示
-  showDialogue("cpuThinking");
-
-  // 少し待ってからUI更新（思考開始を見せる）
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 100);
-  });
-
-  // Worker経由でAIに着手をリクエスト
-  const response = await requestMove(
-    boardStore.board,
-    cpuGameStore.currentTurn,
-    cpuGameStore.difficulty,
-    preferencesStore.fastCpuMove,
-  );
-
-  // 石を配置
-  cpuGameStore.addMove(response.position, cpuGameStore.currentTurn);
-  audioStore.playSfx("stone-place");
-  boardAnnouncer?.announceCpuMove(response.position);
-
-  // 勝敗判定
-  if (cpuGameStore.isGameOver) {
-    handleGameEnd();
-  } else {
-    // CPUが着手した後、プレイヤーの番
-    showDialogue("cpuAdvantage");
-  }
-}
-
-// ゲーム終了処理
-function handleGameEnd(): void {
-  const { winner } = cpuGameStore;
-  let result: BattleResult = "draw";
-
-  if (winner === null) {
-    result = "draw";
-    cutinType.value = "draw";
-  } else if (winner === cpuGameStore.playerColor) {
-    result = "win";
-    cutinType.value = "win";
-    showDialogue("playerWin");
-    audioStore.playSfx("clear");
-  } else {
-    result = "lose";
-    cutinType.value = "lose";
-    showDialogue("cpuWin");
-    audioStore.playSfx("incorrect");
-  }
-
-  // 棋譜を文字列化
-  const moveHistoryStr = cpuGameStore.moveHistory
-    .map((pos) => formatMove(pos))
-    .join(" ");
-
-  // 記録を保存
-  cpuRecordStore.addRecord(
-    cpuGameStore.difficulty,
-    cpuGameStore.playerFirst,
-    result,
-    cpuGameStore.moveCount,
-    moveHistoryStr,
-    appStore.cpuJushu ?? undefined,
-  );
-
-  // 勝敗結果を読み上げ
-  boardAnnouncer?.announceGameResult(result);
-
-  // カットイン表示（自動消滅タイマー付き）
-  showCutin(cutinType.value);
-}
-
-// 待った機能（2手戻す）
-function handleUndo(): void {
-  if (!cpuGameStore.canUndo || isThinking.value) {
-    return;
-  }
-  hideCutin();
-  cpuGameStore.undoMoves(2);
-  clearForbiddenMark();
-
-  if (!cpuGameStore.isPlayerTurn) {
-    cpuMove();
-  }
-}
-
-// もう一度
-function handleRematch(): void {
-  if (appStore.cpuDifficulty && appStore.cpuPlayerFirst !== null) {
-    const opening = buildOpeningOption();
-    cpuGameStore.startGame(
-      appStore.cpuDifficulty,
-      appStore.cpuPlayerFirst,
-      opening,
-    );
-    clearForbiddenMark();
-    hideCutin();
-
-    // キャラクター初期化とゲーム開始セリフ
-    initCharacter(appStore.cpuDifficulty);
-    showDialogue("gameStart");
-
-    // CPUのターンなら打つ
-    if (!cpuGameStore.isPlayerTurn) {
-      cpuMove();
-    }
-  }
-}
-
-// 振り返りを開く
-function handleOpenReview(): void {
-  const [latestRecord] = cpuRecordStore.records;
-  if (latestRecord?.moveHistory) {
-    appStore.openCpuReview(latestRecord.id);
-  }
-}
 
 // 戻る確認ダイアログを表示
 function showBackConfirmDialog(): void {
@@ -352,8 +280,15 @@ function showBackConfirmDialog(): void {
 
 // 戻る確認
 function handleConfirmBack(): void {
+  // 進行中の指導評価があれば打ち切る（保留応手の破棄と worker 後始末）。
+  cancelCoach();
   cpuGameStore.resetGame();
   appStore.goToCpuSetup();
+}
+
+// 指導介入の選択（打ち直す / このまま進む）
+function handleCoachChoice(choiceId: string): void {
+  selectCoachChoice(choiceId);
 }
 
 // 盤面拡大確認ダイアログ
@@ -394,6 +329,7 @@ const gameEndMessage = computed(() => {
     <GamePlayerLayout
       ref="layoutRef"
       :large-board="isLargeBoard"
+      :tall-info="cpuGameStore.coachEnabled"
     >
       <template #back-button>
         <BackButton @back="showBackConfirmDialog" />
@@ -412,7 +348,9 @@ const gameEndMessage = computed(() => {
           :disabled="isBoardDisabled"
           :stage-size="boardSize"
           :player-color="playerColor"
-          :board-state="boardStore.board"
+          :board-state="displayBoardState"
+          :stone-labels="stoneLabels"
+          :hidden-stone="hiddenStone ?? undefined"
           :marks="displayMarks"
           :cursor-position="
             keyboardNav.isCursorActivated.value
@@ -431,16 +369,20 @@ const gameEndMessage = computed(() => {
       <template #info>
         <div
           class="info-content"
-          :class="{ 'large-board-info': isLargeBoard }"
+          :class="{
+            'large-board-info': isLargeBoard,
+            'is-coach': cpuGameStore.coachEnabled && !isLargeBoard,
+          }"
         >
           <!-- 拡大モード時: CpuGameStatus を右パネル上部に移動 -->
           <CpuGameStatus
             v-if="isLargeBoard"
             compact
           />
-          <!-- キャラクター表示（通常モードのみ） -->
+          <!-- キャラクター表示（通常モードのみ）。指導対局では出さない
+               （下の吹き出しの左に同じ顔が出るので二重になる） -->
           <CpuCharacterPanel
-            v-if="!isLargeBoard"
+            v-if="!isLargeBoard && !cpuGameStore.coachEnabled"
             :character="cpuCharacter"
             :emotion-id="currentEmotion"
           />
@@ -450,45 +392,62 @@ const gameEndMessage = computed(() => {
             :message="dialogStore.currentMessage"
           />
 
-          <div class="game-controls">
-            <button
-              class="control-button"
-              :disabled="!cpuGameStore.canUndo || isThinking"
-              @click="handleUndo"
-            >
-              待った
-            </button>
-            <div class="endgame-controls">
-              <button
-                v-if="cpuGameStore.isGameOver"
-                class="control-button primary"
-                @click="handleRematch"
-              >
-                もう一度
-              </button>
-              <button
-                v-if="cpuGameStore.isGameOver"
-                class="control-button"
-                @click="handleOpenReview"
-              >
-                振り返り
-              </button>
-            </div>
-          </div>
-
-          <!-- CPUデバッグ情報 -->
-          <CpuDebugInfo
-            v-if="preferencesStore.showCpuInfo"
-            :response="lastResponse"
+          <!-- 指導対局の右パネル（解説の切り替え・相手の受け・用語・選択肢）。
+               指導オフの対局では出さない。 -->
+          <CoachSidePanel
+            v-if="cpuGameStore.coachEnabled"
+            :views="explanationViews"
+            :active-view-id="activeViewId"
+            :branch-points="flowBranchPoints"
+            :glossary-entries="glossaryEntries"
+            :choices="dialogStore.currentMessage?.choices"
+            @select-view="selectExplanationView"
+            @select-branch="selectFlowBranch"
+            @choose="handleCoachChoice"
           />
 
-          <!-- ゲーム終了時のメッセージ（通常モードのみ） -->
-          <div
-            v-if="cpuGameStore.isGameOver && !isLargeBoard"
-            class="game-result"
-          >
-            <p class="result-message">{{ gameEndMessage }}</p>
-            <p class="result-moves">{{ cpuGameStore.moveCount }}手</p>
+          <!-- 盤より下の段に置くもの（指導対局では、上の段を盤の高さに揃える） -->
+          <div class="info-lower">
+            <div class="game-controls">
+              <button
+                class="control-button"
+                :disabled="!cpuGameStore.canUndo || isThinking || isCoachActive"
+                @click="handleUndo"
+              >
+                待った
+              </button>
+              <div class="endgame-controls">
+                <button
+                  v-if="cpuGameStore.isGameOver"
+                  class="control-button primary"
+                  @click="handleRematch"
+                >
+                  もう一度
+                </button>
+                <button
+                  v-if="cpuGameStore.isGameOver"
+                  class="control-button"
+                  @click="handleOpenReview"
+                >
+                  振り返り
+                </button>
+              </div>
+            </div>
+
+            <!-- CPUデバッグ情報 -->
+            <CpuDebugInfo
+              v-if="preferencesStore.showCpuInfo"
+              :response="lastResponse"
+            />
+
+            <!-- ゲーム終了時のメッセージ（通常モードのみ） -->
+            <div
+              v-if="cpuGameStore.isGameOver && !isLargeBoard"
+              class="game-result"
+            >
+              <p class="result-message">{{ gameEndMessage }}</p>
+              <p class="result-moves">{{ cpuGameStore.moveCount }}手</p>
+            </div>
           </div>
         </div>
       </template>
@@ -497,44 +456,39 @@ const gameEndMessage = computed(() => {
         <div
           v-if="!isLargeBoard && dialogStore.currentMessage"
           class="character-dialog"
+          :class="{ 'is-two-column': cpuGameStore.coachEnabled }"
         >
           <div
             class="dialog-avatar"
-            :style="{
-              backgroundColor:
-                cpuCharacter === 'fubuki'
-                  ? 'var(--color-fubuki-bg)'
-                  : 'var(--color-miko-bg)',
-            }"
+            :style="{ backgroundColor: dialogSpeakerStyle.bg }"
           >
             <CharacterSprite
-              :character="cpuCharacter"
-              :emotion-id="currentEmotion"
+              :character="dialogSpeaker"
+              :emotion-id="dialogEmotion"
               :is-active="true"
             />
           </div>
           <div
             class="dialog-bubble"
-            :style="{
-              borderColor:
-                cpuCharacter === 'fubuki'
-                  ? 'var(--color-fubuki-primary)'
-                  : 'var(--color-miko-primary)',
-            }"
+            :class="{ 'is-clickable': isCoachAwaitingContinue }"
+            :style="{ borderColor: dialogSpeakerStyle.primary }"
+            @click="advanceCoachMessage"
           >
             <div
               class="dialog-character-name"
-              :style="{
-                color:
-                  cpuCharacter === 'fubuki'
-                    ? 'var(--color-fubuki-primary)'
-                    : 'var(--color-miko-primary)',
-              }"
+              :style="{ color: dialogSpeakerStyle.primary }"
             >
-              {{ cpuCharacter === "fubuki" ? "フブキ" : "みこ" }}
+              {{ dialogSpeakerStyle.name }}
             </div>
             <div class="dialog-text-wrapper">
               <DialogText :nodes="dialogStore.currentMessage.text" />
+            </div>
+            <!-- 指導の解説に続きがあるときの送りインジケータ -->
+            <div
+              v-if="isCoachAwaitingContinue"
+              class="dialog-continue"
+            >
+              ▼
             </div>
           </div>
         </div>
@@ -602,10 +556,41 @@ const gameEndMessage = computed(() => {
   gap: var(--size-16);
   padding: var(--size-12);
   height: 100%;
+  box-sizing: border-box;
 }
 
 .info-content.large-board-info {
   gap: var(--size-8);
+  overflow-y: auto;
+}
+
+/* 通常は包みを無いものとして扱い、中身を .info-content の並びにそのまま入れる。 */
+.info-lower {
+  display: contents;
+}
+
+/* 指導対局: 右の列は盤の段とセリフの段をまたぐ（GamePlayerLayout の tallInfo）。
+   列の中を外側と同じ段の比・同じ間隔（GamePlayerLayout の変数）で区切り、上の段（解説・選択肢）の上端と下端を
+   盤に揃える。待ったなどは下の段に置く。 */
+.info-content.is-coach {
+  display: grid;
+  grid-template-rows:
+    minmax(0, var(--game-layout-board-row))
+    minmax(0, var(--game-layout-dialog-row));
+  gap: var(--game-layout-gap);
+  padding: 0 var(--size-12);
+}
+
+.info-content.is-coach > .coach-panel {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.info-content.is-coach > .info-lower {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -695,11 +680,20 @@ const gameEndMessage = computed(() => {
 .character-dialog {
   display: grid;
   grid-template-columns: 4fr 8fr 4fr;
+  /* 行を親の高さに固定する。既定の auto だと長いセリフで行が押し広げられ、
+     吹き出しが 960x540 の下端をはみ出して文字が切れる（溢れた分は
+     .dialog-bubble 側でスクロールさせる）。 */
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--size-12);
   align-items: stretch;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
+}
+
+/* 右パネルが下端まで伸びるとき（指導対局）は、右の空き列を持たない。 */
+.character-dialog.is-two-column {
+  grid-template-columns: 4fr 8fr;
 }
 
 .dialog-avatar {
@@ -720,6 +714,8 @@ const gameEndMessage = computed(() => {
 .dialog-bubble {
   grid-column: 2;
   height: 100%;
+  /* 収まらないセリフは吹き出し内でスクロールさせる（画面外に描画させない）。 */
+  overflow-y: auto;
   padding: var(--size-8);
   background: white;
   border-radius: var(--size-12);
@@ -731,6 +727,30 @@ const gameEndMessage = computed(() => {
 .dialog-character-name {
   font-weight: 500;
   font-size: var(--size-14);
+}
+
+.dialog-bubble.is-clickable {
+  cursor: pointer;
+}
+
+/* 続きがあることを示す三角。押し下げずに右下へ重ねる。 */
+.dialog-continue {
+  position: absolute;
+  right: var(--size-8);
+  bottom: var(--size-4);
+  font-size: var(--size-12);
+  color: var(--color-text-secondary);
+  animation: coach-continue-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes coach-continue-blink {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .dialog-text-wrapper {
