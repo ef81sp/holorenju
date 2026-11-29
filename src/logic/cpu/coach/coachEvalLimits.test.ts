@@ -10,9 +10,11 @@ import { describe, expect, test } from "vitest";
 import {
   COACH_DEADLINE_MS,
   COACH_DEFENSE_BUDGET_MS,
+  COACH_MIN_LOSS_CHECK_MS,
   COACH_NORI_BUDGET_MS,
   COACH_OPPONENT_SEARCH_MS,
   COACH_OWN_WIN_LIMITS,
+  defenseCheckOptionsFor,
   defenseShareMs,
   COACH_PLAYED_WIN_LIMITS,
   COACH_WIN_TREE_LIMITS,
@@ -24,6 +26,14 @@ describe("指導対局の評価の時間上限", () => {
   test("評価 1 回の最悪の和が締切より短い", () => {
     expect(Number.isFinite(worstCaseMs())).toBe(true);
     expect(worstCaseMs()).toBeLessThan(COACH_DEADLINE_MS);
+  });
+
+  test("受けの検査の最小の時間では、探索 1 回の持ち時間が 1ms 以上になる", () => {
+    const { vcfOptions, vctOptions } = defenseCheckOptionsFor(
+      COACH_MIN_LOSS_CHECK_MS,
+    );
+    expect(vcfOptions?.timeLimit).toBeGreaterThanOrEqual(1);
+    expect(vctOptions?.timeLimit).toBeGreaterThanOrEqual(1);
   });
 
   test("ノリ手の検査は、手順 4 の探索の代わりに走るので、それより長くしない", () => {

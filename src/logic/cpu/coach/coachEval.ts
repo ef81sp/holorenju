@@ -57,6 +57,7 @@ import {
   COACH_DEFENSE_BUDGET_MS,
   COACH_DEFENSE_MAX_CANDIDATES,
   COACH_FIRST_MOVE_CHECK_MS,
+  COACH_MIN_LOSS_CHECK_MS,
   COACH_NEARBY_DEFENSE_MIN_MS,
   COACH_NEARBY_DEFENSE_SHARE_MS,
   COACH_OPPONENT_VCT_MS,
@@ -330,7 +331,8 @@ function timedLossCheck(
   engine: WasmSearchEngine,
   ms: number,
 ): LossCheck {
-  if (ms <= 0) {
+  // 探索 1 回の持ち時間が 1ms を切ると、WASM 側で 0（無制限）に丸められる。
+  if (ms < COACH_MIN_LOSS_CHECK_MS) {
     return "unknown";
   }
   const startedAt = performance.now();

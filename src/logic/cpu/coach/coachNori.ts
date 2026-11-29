@@ -104,14 +104,32 @@ function threeNoriLoss(
   if (winning.every((point) => before.some((b) => isSamePosition(b, point)))) {
     return null;
   }
+  // 形は確かめられたものだけを言う。活三が増えていれば活三。そうでなければ、
+  // 新しい狙いの点に五の点が 2 つできる（四四）ことを確かめる。どちらでもない形
+  // （止める点が禁手になる四など）は、説明を言い切れないので扱わない。
   const openThreesAfter = detectOpponentThreats(board, opponent).openThrees;
   const openThreesBefore = withoutStone(
     board,
     block,
     () => detectOpponentThreats(board, opponent).openThrees,
   );
-  const shape =
-    openThreesAfter.length > openThreesBefore.length ? "three" : "double-four";
+  const isNew = (point: Position): boolean =>
+    !before.some((b) => isSamePosition(b, point));
+  const makesTwoFives = (point: Position): boolean =>
+    withStone(
+      board,
+      point,
+      opponent,
+      () => fivePoints(board, opponent).length > 1,
+    );
+  const madeOpenThree = openThreesAfter.length > openThreesBefore.length;
+  const madeDoubleFour =
+    opponent === "white" &&
+    winning.some((point) => isNew(point) && makesTwoFives(point));
+  if (!madeOpenThree && !madeDoubleFour) {
+    return null;
+  }
+  const shape = madeOpenThree ? "three" : "double-four";
   const own = playablePoints(board, color);
   // 四を作る手があると、四で先手を取ってから受ける手順がありうる。
   if (
@@ -164,7 +182,8 @@ function threeNoriLoss(
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
  * @param stoneCount 着手前の石数
  * @param budgetMs 相手の詰みの探索に使う時間（合計）
- * @returns 手順は [止める手, 自分の受け, 相手の攻め, …]。該当しなければ null
+ * @returns 手順は [止める手, 自分の受け, 相手の攻め, …]（受ける点が禁手の形は、
+ *   止める手だけ）。該当しなければ null
  */
 export function findNoriLoss(
   board: BoardState,

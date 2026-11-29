@@ -51,7 +51,8 @@ export interface CoachIntervention {
   ownOpenFour?: boolean;
   /**
    * 実手の四を止めた石が相手の四・活三になる（ノリ手）ことで詰みが生じたか（allowedLoss 用）。
-   * このとき `opponentThreatSequence` は [止める手, 自分の受け, 相手の攻め, …]。
+   * このとき `opponentThreatSequence` は [止める手, 自分の受け, 相手の攻め, …]
+   * （形が forbidden のときは、止める手だけ）。
    */
   opponentNori?: CoachNori;
 }

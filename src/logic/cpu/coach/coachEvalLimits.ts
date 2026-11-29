@@ -255,6 +255,13 @@ export function isInconclusive(elapsedMs: number, vctMs: number): boolean {
   return elapsedMs >= vctMs * 0.9;
 }
 
+/**
+ * 受けの検査 1 回に配れる最小の時間。`defenseCheckOptionsFor` は半分を四追い系の
+ * `FORCED_LOSS_SEARCHES` 回に割るので、これを切ると 1 回が 1ms 未満になり、WASM の
+ * 時間上限（整数 ms、0 は無制限）が無制限に化ける。
+ */
+export const COACH_MIN_LOSS_CHECK_MS = 2 * FORCED_LOSS_SEARCHES;
+
 /** 手順 5: 受けの検査。候補の合計の予算と、検査する候補の数。 */
 export const COACH_DEFENSE_BUDGET_MS = 1_500;
 export const COACH_DEFENSE_MAX_CANDIDATES = 6;
