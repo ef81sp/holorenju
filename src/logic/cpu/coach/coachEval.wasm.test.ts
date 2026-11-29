@@ -522,3 +522,25 @@ describe("executeCoachEval: ノリ手（実手の四を止めた石が相手の�
     expect(evaluate("H8 G8 I8 A15 J8 O1", "K8").opponentWin).toBeNull();
   });
 });
+
+// 実対局（2026-11-29）: 白番。白 I5 のあと、黒に追い詰めがある（G6 から）。
+// 白の受けは F6・H6・K6 の 3 通りで、H6 がいちばん長く粘る。
+const BLACK_VCT_WITH_DEFENSES = "H8 I9 H7 J8 I7 L8 K7 J7 I6 K5 J6";
+
+describe("executeCoachEval: 相手の追い詰めの詰み木", () => {
+  test("自分の受けの分岐を持ち、長く粘る受けを先頭にする", () => {
+    const { opponentWin } = evaluate(BLACK_VCT_WITH_DEFENSES, "I5");
+    expect(opponentWin?.type).toBe("vct");
+    const tree = opponentWin!.tree!;
+    expect(formatMove(tree.attackerMove)).toBe("G6");
+    const defenses = tree.defenses.map((d) => formatMove(d.defenderMove));
+    expect(defenses[0]).toBe("H6");
+    expect(new Set(defenses)).toEqual(new Set(["F6", "H6", "K6"]));
+  });
+
+  test("介入に詰み木を渡す", () => {
+    const result = evaluate(BLACK_VCT_WITH_DEFENSES, "I5");
+    const intervention = decideIntervention(result, parseMove("I5")!);
+    expect(intervention?.opponentThreatTree).toBe(result.opponentWin!.tree);
+  });
+});

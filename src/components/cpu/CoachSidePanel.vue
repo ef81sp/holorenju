@@ -30,6 +30,7 @@ const {
   activeViewId,
   branchPoints,
   glossaryEntries,
+  branchTitle = "相手の受けを選ぶ",
   choices = undefined,
   compact = false,
 } = defineProps<{
@@ -38,6 +39,8 @@ const {
   activeViewId: string;
   /** 「詰みの流れ」で相手の受けが複数ある局面 */
   branchPoints: CoachFlowBranchPoint[];
+  /** 受けの欄の見出し（「相手の攻め」では自分の受けを選ぶ） */
+  branchTitle?: string;
   glossaryEntries: { term: string; text: string }[];
   /** 介入の選択肢。無いときは既定の文言を押せない状態で出す（配置を動かさない） */
   choices?: Choice[];
@@ -111,7 +114,7 @@ const PLACEHOLDER_CHOICES: Choice[] = [
       v-if="branchPoints.length > 0"
       class="branch-box"
     >
-      <p class="box-title">相手の受けを選ぶ</p>
+      <p class="box-title">{{ branchTitle }}</p>
       <div
         v-for="point in branchPoints"
         :key="point.key"
