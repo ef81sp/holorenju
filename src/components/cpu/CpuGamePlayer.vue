@@ -346,7 +346,10 @@ const gameEndMessage = computed(() => {
       <template #info>
         <div
           class="info-content"
-          :class="{ 'large-board-info': isLargeBoard }"
+          :class="{
+            'large-board-info': isLargeBoard,
+            'is-coach': cpuGameStore.coachEnabled && !isLargeBoard,
+          }"
         >
           <!-- 拡大モード時: CpuGameStatus を右パネル上部に移動 -->
           <CpuGameStatus
@@ -380,45 +383,48 @@ const gameEndMessage = computed(() => {
             @choose="handleCoachChoice"
           />
 
-          <div class="game-controls">
-            <button
-              class="control-button"
-              :disabled="!cpuGameStore.canUndo || isThinking || isCoachActive"
-              @click="handleUndo"
-            >
-              待った
-            </button>
-            <div class="endgame-controls">
+          <!-- 盤より下の段に置くもの（指導対局では、上の段を盤の高さに揃える） -->
+          <div class="info-lower">
+            <div class="game-controls">
               <button
-                v-if="cpuGameStore.isGameOver"
-                class="control-button primary"
-                @click="handleRematch"
-              >
-                もう一度
-              </button>
-              <button
-                v-if="cpuGameStore.isGameOver"
                 class="control-button"
-                @click="handleOpenReview"
+                :disabled="!cpuGameStore.canUndo || isThinking || isCoachActive"
+                @click="handleUndo"
               >
-                振り返り
+                待った
               </button>
+              <div class="endgame-controls">
+                <button
+                  v-if="cpuGameStore.isGameOver"
+                  class="control-button primary"
+                  @click="handleRematch"
+                >
+                  もう一度
+                </button>
+                <button
+                  v-if="cpuGameStore.isGameOver"
+                  class="control-button"
+                  @click="handleOpenReview"
+                >
+                  振り返り
+                </button>
+              </div>
             </div>
-          </div>
 
-          <!-- CPUデバッグ情報 -->
-          <CpuDebugInfo
-            v-if="preferencesStore.showCpuInfo"
-            :response="lastResponse"
-          />
+            <!-- CPUデバッグ情報 -->
+            <CpuDebugInfo
+              v-if="preferencesStore.showCpuInfo"
+              :response="lastResponse"
+            />
 
-          <!-- ゲーム終了時のメッセージ（通常モードのみ） -->
-          <div
-            v-if="cpuGameStore.isGameOver && !isLargeBoard"
-            class="game-result"
-          >
-            <p class="result-message">{{ gameEndMessage }}</p>
-            <p class="result-moves">{{ cpuGameStore.moveCount }}手</p>
+            <!-- ゲーム終了時のメッセージ（通常モードのみ） -->
+            <div
+              v-if="cpuGameStore.isGameOver && !isLargeBoard"
+              class="game-result"
+            >
+              <p class="result-message">{{ gameEndMessage }}</p>
+              <p class="result-moves">{{ cpuGameStore.moveCount }}手</p>
+            </div>
           </div>
         </div>
       </template>
@@ -547,6 +553,34 @@ const gameEndMessage = computed(() => {
 
 .info-content.large-board-info {
   gap: var(--size-8);
+  overflow-y: auto;
+}
+
+/* 通常は包みを無いものとして扱い、中身を .info-content の並びにそのまま入れる。 */
+.info-lower {
+  display: contents;
+}
+
+/* 指導対局: 右の列は盤の段とセリフの段をまたぐ（GamePlayerLayout の tallInfo）。
+   列の中を外側と同じ段の比・同じ間隔で区切り、上の段（解説・選択肢）の上端と下端を
+   盤に揃える。待ったなどは下の段に置く。 */
+.info-content.is-coach {
+  display: grid;
+  grid-template-rows: minmax(0, 7fr) minmax(0, 2fr);
+  gap: var(--size-14);
+  padding: 0 var(--size-12);
+}
+
+.info-content.is-coach > .coach-panel {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.info-content.is-coach > .info-lower {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  min-height: 0;
   overflow-y: auto;
 }
 
