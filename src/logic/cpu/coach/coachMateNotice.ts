@@ -74,6 +74,29 @@ export function decideMateNotice(
   return null;
 }
 
+/**
+ * 相手の応手を盤に置いた直後に決まること。
+ *
+ * - `notice`: すぐ出す知らせ（検出した詰みの初手を打たれた）
+ * - `replyCheckKey`: 探し直す局面の棋譜（検出していたのに別の手で来た）。この局面の
+ *   先読みで、打たれた手から始まる詰みを調べる
+ *
+ * @param historyAfter 応手を置いた後の棋譜
+ * @param isGameOver 応手で終局したか
+ */
+export function afterOpponentReply(
+  opponentWin: CoachOpponentWin | null,
+  reply: Position,
+  historyAfter: string,
+  isGameOver: boolean,
+): { notice: CoachMateNotice | null; replyCheckKey: string | null } {
+  if (!opponentWin || isGameOver) {
+    return { notice: null, replyCheckKey: null };
+  }
+  const notice = decideMateNotice(opponentWin, reply);
+  return { notice, replyCheckKey: notice ? null : historyAfter };
+}
+
 /** 既定のビュー（盤に何も重ねない）と、手順のビューの id・ボタン文言。 */
 const BOARD_VIEW = { id: "board", label: "今の局面" };
 const THREAT_VIEW = { id: THREAT_VIEW_ID, label: THREAT_VIEW_LABEL };

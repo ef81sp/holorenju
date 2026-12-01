@@ -695,12 +695,11 @@ function opponentVctTree(
       COACH_OPPONENT_TREE_OPTIONS,
     ),
   );
-  // 木の探索は検出と読む順が違うので、禁手を突く筋を返すことがある。検出は
-  // 「追い詰め」と呼んでいるので、呼び方と合わない木は使わない。
-  if (!result?.tree || result.isForbiddenTrap) {
-    return undefined;
-  }
-  return orderByResistance(result.tree);
+  // 木の探索は、同じ手順でも「禁手を突く筋」の印を付けて返すことがある（分岐の
+  // どこかが相手の禁手で決まる）。印が違っても、木は相手が打てば勝つ手順の集まり
+  // なので、そのまま見せる。呼び方は検出の種類（追い詰め）のまま
+  // （2026-12-01: 印で木を捨てていて、実対局で受けの分岐が出なかった）。
+  return result?.tree ? orderByResistance(result.tree) : undefined;
 }
 
 /**

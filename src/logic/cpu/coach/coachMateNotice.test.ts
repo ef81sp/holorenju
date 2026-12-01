@@ -10,6 +10,7 @@ import type { ForcedWinNode } from "@/types/review";
 import { parseMove } from "@/logic/gameRecordParser";
 
 import {
+  afterOpponentReply,
   buildMateNoticeExplanation,
   decideMateNotice,
 } from "./coachMateNotice";
@@ -77,6 +78,40 @@ describe("decideMateNotice", () => {
     expect(notice?.tree).toBe(TREE);
     // 見せる手順は木の本線（打たれた手から始まる）。
     expect(notice?.sequence[0]).toEqual(p("G8"));
+  });
+});
+
+describe("afterOpponentReply", () => {
+  const HISTORY = "H8 H7 J10 G7 I7 G9 J8 G8";
+
+  test("詰みの初手を打たれたら、すぐ知らせる（探し直しは要らない）", () => {
+    const next = afterOpponentReply(win(), p("G8"), HISTORY, false);
+    expect(next.notice?.sequence[0]).toEqual(p("G8"));
+    expect(next.replyCheckKey).toBeNull();
+  });
+
+  test("別の手で来たら、その局面を探し直しの対象にする", () => {
+    const next = afterOpponentReply(win(), p("A1"), HISTORY, false);
+    expect(next.notice).toBeNull();
+    expect(next.replyCheckKey).toBe(HISTORY);
+  });
+
+  test("相手の詰みを検出していなければ、何もしない", () => {
+    expect(afterOpponentReply(null, p("G8"), HISTORY, false)).toEqual({
+      notice: null,
+      replyCheckKey: null,
+    });
+  });
+
+  test("応手で終局したら、知らせも探し直しもしない", () => {
+    expect(afterOpponentReply(win(), p("G8"), HISTORY, true)).toEqual({
+      notice: null,
+      replyCheckKey: null,
+    });
+    expect(afterOpponentReply(win(), p("A1"), HISTORY, true)).toEqual({
+      notice: null,
+      replyCheckKey: null,
+    });
   });
 });
 

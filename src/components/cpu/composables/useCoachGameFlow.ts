@@ -58,6 +58,7 @@ import {
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
 import {
+  afterOpponentReply,
   buildMateNoticeExplanation,
   decideMateNotice,
   type CoachMateNotice,
@@ -217,16 +218,14 @@ export function useCoachGameFlow(
       case "release":
         clearDeadline();
         applyCpuMove(effect.response.position);
-        // 応手で終局したら知らせるものは無い。
-        pendingNotice = cpuGameStore.isGameOver
-          ? null
-          : decideMateNotice(currentOpponentWin, effect.response.position);
+        // 検出した詰みの初手ならすぐ知らせ、別の手なら先読みで探し直す。
+        ({ notice: pendingNotice, replyCheckKey } = afterOpponentReply(
+          currentOpponentWin,
+          effect.response.position,
+          historyString(),
+          cpuGameStore.isGameOver,
+        ));
         inMateLine = pendingNotice !== null;
-        // 検出した手順とは別の手で来た。その手から始まる詰みを先読みで調べる。
-        replyCheckKey =
-          !pendingNotice && currentOpponentWin && !cpuGameStore.isGameOver
-            ? historyString()
-            : null;
         break;
       case "intervene":
         showIntervention(effect.intervention);
@@ -308,6 +307,8 @@ export function useCoachGameFlow(
     if (
       !preferencesStore.coachWinHint ||
       !result.ownWin ||
+      // 相手の詰みの知らせを出している間は、そのセリフを上書きしない。
+      inMateLine ||
       isActive.value ||
       pendingRedo ||
       cpuGameStore.isGameOver ||
