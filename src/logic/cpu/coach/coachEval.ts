@@ -509,7 +509,7 @@ export function nearbyDefenseCandidates(
  * 手順 5: 候補を順に検査し、最初に通った受けを返す。
  *
  * 1 段目は相手の手順と脅威の受け点（`defenseCandidates`）。全滅したら、残りの時間で
- * 石の近くの点（`nearbyDefenseCandidates`）を調べる。合計は `COACH_DEFENSE_BUDGET_MS`。
+ * 石の近くの点（`nearbyDefenseCandidates`）を調べる。合計は `budgetMs`。
  */
 function findSafeDefense(
   board: BoardState,
@@ -517,18 +517,23 @@ function findSafeDefense(
   sequence: Position[],
   played: Position,
   engine: WasmSearchEngine,
+  budgetMs: number,
 ): Position | null {
   const stoneCount = countStones(board);
   const startedAt = performance.now();
-  const remainingMs = (): number =>
-    COACH_DEFENSE_BUDGET_MS - (performance.now() - startedAt);
+  const remainingMs = (): number => budgetMs - (performance.now() - startedAt);
 
   const isSafe = (candidate: Position, shareMs: number): boolean =>
     defenseHolds(board, candidate, color, stoneCount, engine, shareMs);
 
   const candidates = defenseCandidates(board, color, sequence, played);
   for (const [index, candidate] of candidates.entries()) {
-    const shareMs = defenseShareMs(index, candidates.length, remainingMs());
+    const shareMs = defenseShareMs(
+      index,
+      candidates.length,
+      remainingMs(),
+      budgetMs,
+    );
     if (shareMs <= 0) {
       return null;
     }
@@ -593,6 +598,8 @@ function opponentVctTree(
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
  * @param played 実手（`board` 上では空点）
  * @param precomputed 先読みの結果。無ければ手順 1 から走る（結果は同じ）
+ * @param defenseBudgetMs 受けの検査（手順 5）の予算。テストで、負荷による時間切れを
+ *   避けるために変えられる
  */
 export function executeCoachEval(
   board: BoardState,
@@ -600,6 +607,7 @@ export function executeCoachEval(
   played: Position,
   engine: WasmSearchEngine,
   precomputed?: CoachPrecomputeResult,
+  defenseBudgetMs = COACH_DEFENSE_BUDGET_MS,
 ): CoachEvalResult {
   const { ownWin } = precomputed ?? precomputeCoachEval(board, color, engine);
 
@@ -642,7 +650,15 @@ export function executeCoachEval(
       playedWins: false,
       opponentWin: nori,
       safeDefense:
-        nori && findSafeDefense(board, color, nori.sequence, played, engine),
+        nori &&
+        findSafeDefense(
+          board,
+          color,
+          nori.sequence,
+          played,
+          engine,
+          defenseBudgetMs,
+        ),
     };
   }
   // 相手の詰みが「次の 1 手で五」か。種類は四追い（vcf）で返ってくるが、
@@ -681,6 +697,7 @@ export function executeCoachEval(
     loss.sequence,
     played,
     engine,
+    defenseBudgetMs,
   );
   return { ownWin: null, playedWins: false, opponentWin, safeDefense };
 }

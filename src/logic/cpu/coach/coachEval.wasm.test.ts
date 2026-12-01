@@ -5,7 +5,7 @@
  * 形の作りやすさを優先している（隅の石は手数合わせ）。
  */
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import type { CoachEvalResult } from "@/types/coach";
 
@@ -27,11 +27,20 @@ import {
   precomputeCoachEval,
   nearbyDefenseCandidates,
 } from "./coachEval";
-import { COACH_OWN_WIN_LIMITS } from "./coachEvalLimits";
+import {
+  COACH_DEFENSE_BUDGET_MS,
+  COACH_OWN_WIN_LIMITS,
+} from "./coachEvalLimits";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
 await preloadForbiddenWasm();
+
+// 探索の持ち時間は壁時計で切る。コミット時のフックは Zig のテストと並列に走り、
+// 探索が数倍遅くなるので、テストの時間切れと受けの検査の予算に余裕を持たせる
+// （受けの検査は、持ち時間の 9 割に届くと「読み切れない」として受けを示さない）。
+vi.setConfig({ testTimeout: 60_000 });
+const TEST_DEFENSE_BUDGET_MS = 4 * COACH_DEFENSE_BUDGET_MS;
 
 function evaluate(record: string, played: string): CoachEvalResult {
   const { board, nextColor } = createBoardFromRecord(record);
@@ -40,6 +49,8 @@ function evaluate(record: string, played: string): CoachEvalResult {
     nextColor as "black" | "white",
     parseMove(played),
     engine,
+    undefined,
+    TEST_DEFENSE_BUDGET_MS,
   );
 }
 
