@@ -70,6 +70,7 @@ import {
   COACH_WIN_TREE_LIMITS,
   defenseCheckOptionsFor,
   defenseShareMs,
+  defenseVctOptionsFor,
   defenseVctMs,
   forcedLossOptionsFor,
   isInconclusive,
@@ -338,7 +339,6 @@ function timedLossCheck(
   if (ms < COACH_MIN_LOSS_CHECK_MS) {
     return "unknown";
   }
-  const startedAt = performance.now();
   const loss = checkForcedLoss(
     board,
     opponentColor,
@@ -348,6 +348,18 @@ function timedLossCheck(
   );
   if (loss) {
     return loss;
+  }
+  // 追い詰めは、検出（手順 4）より深く、反撃の四で崩れるかもしれない手順も
+  // 捨てずに探す（`defenseVctOptionsFor`）。見つかれば受けにならないとみなす。
+  const startedAt = performance.now();
+  const vct = wasmFindVCTSequence(
+    engine,
+    board,
+    opponentColor,
+    defenseVctOptionsFor(ms),
+  );
+  if (vct) {
+    return { type: "vct", sequence: vct.sequence };
   }
   return isInconclusive(performance.now() - startedAt, defenseVctMs(ms))
     ? "unknown"
