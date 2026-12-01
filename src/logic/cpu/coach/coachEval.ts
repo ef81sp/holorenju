@@ -178,6 +178,8 @@ function vctTreeFrom(
  *
  * 追い詰めは、自分の反撃の四で崩れないことまで確かめる（初手を指定した探索は、
  * 反撃の四で崩れる手順も返す）。確かめ切れなければ null（知らせない側に倒す）。
+ * 確かめるのは反撃の四 1 回ぶんで、手順 4 の検出（どの深さの反撃の四でも手順を
+ * 捨てる厳しい側の探索）よりは弱い。初手を指定した厳しい側の探索が無いため。
  *
  * @param board `reply` を打つ前の盤面（探索中に一時的に石を置くが、戻して返す）
  */
@@ -246,11 +248,15 @@ export function findOpponentLineFrom(
 /**
  * 先読み（手順 1・2）: 着手前の盤で自分の詰みを探し、初手を検査する。
  *
+ * `reply`（直前の相手の手）を渡すと、先に、その手が相手の詰みの初手かを調べる
+ * （`findOpponentLineFrom`）。見つかったら自分の詰みは探さない: 相手の四追いの
+ * 途中に自分の詰みは無く（五は探索前の即時判定が見る）、追い詰めの探索は、
+ * 自分に四追いがある局面では成立させない。先に調べるのは、知らせを相手の着手の
+ * すぐ後に出すため（自分の詰みの探索は数秒かかることがある）。
+ *
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
- * @param reply 直前の相手の手。渡すと、自分の詰みが無いとき、その手が相手の詰みの
- *   初手かも調べる（`findOpponentLineFrom`）
- * @param replyLimits その確認の上限（テストで、負荷による時間切れを避けるために
- *   変えられる）
+ * @param replyLimits 相手の手の確認の上限（テストで、負荷による時間切れを避ける
+ *   ために変えられる）
  */
 export function precomputeCoachEval(
   board: BoardState,
@@ -259,17 +265,16 @@ export function precomputeCoachEval(
   reply?: Position,
   replyLimits?: ReplyLineLimits,
 ): CoachPrecomputeResult {
-  const result = precomputeOwnWin(board, color, engine);
-  if (!reply || result.ownWin) {
-    return result;
+  if (!reply) {
+    return precomputeOwnWin(board, color, engine);
   }
-  const opponentColor = opponentOf(color);
-  return {
-    ...result,
-    opponentLine: withoutStone(board, reply, () =>
-      findOpponentLineFrom(board, reply, opponentColor, engine, replyLimits),
-    ),
-  };
+  const opponentLine = withoutStone(board, reply, () =>
+    findOpponentLineFrom(board, reply, opponentOf(color), engine, replyLimits),
+  );
+  if (opponentLine) {
+    return { ownWin: null, opponentLine };
+  }
+  return { ...precomputeOwnWin(board, color, engine), opponentLine: null };
 }
 
 /**

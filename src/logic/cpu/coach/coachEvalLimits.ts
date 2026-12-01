@@ -20,7 +20,7 @@ import {
 } from "../review/forcedLossCheck";
 
 /** フロー側の締切（ms）。評価の最悪の和はこれより短くする。 */
-export const COACH_DEADLINE_MS = 12_000;
+export const COACH_DEADLINE_MS = 13_000;
 
 const NODE_CAP = 200_000;
 
@@ -242,6 +242,7 @@ const REPLY_VCT: VCTSearchOptions = {
   maxDepth: VCT_DEPTH,
   timeLimit: 300,
   maxNodes: OWN_VCT_NODE_CAP,
+  vcfOptions: { maxDepth: 16 },
   collectBranches: false,
 };
 export const COACH_REPLY_LINE_LIMITS: ReplyLineLimits = {
@@ -419,14 +420,19 @@ export function worstCaseMs(): number {
     (cfPlayed.vcf.timeLimit ?? Infinity) +
     (cfPlayed.vct.timeLimit ?? Infinity) +
     (cfPlayed.vctFirstMoveCheck.timeLimit ?? Infinity);
-  // 相手が打った手の確認（先読みの中で、自分の詰みが無いときだけ走る）。
-  const replyLine =
-    (COACH_REPLY_LINE_LIMITS.vcf.timeLimit ?? Infinity) +
-    (COACH_REPLY_LINE_LIMITS.vct.timeLimit ?? Infinity) +
-    (COACH_REPLY_LINE_LIMITS.tree.timeLimit ?? Infinity) +
-    COACH_REPLY_LINE_LIMITS.counterFourMs;
+  // 相手が打った手の確認（先読みの最初に走る）。反撃の四の検査は、ここでも最後の
+  // 1 探索が上限いっぱいまで走りうる（予算だけ `counterFourMs` に替わる）。
+  const reply = COACH_REPLY_LINE_LIMITS;
+  const replySearch =
+    (reply.vcf.timeLimit ?? Infinity) +
+    (reply.vct.timeLimit ?? Infinity) +
+    (counterFour - COACH_COUNTER_FOUR_BUDGET_MS + reply.counterFourMs);
+  // 確認で詰みが見つからなければ（追い詰めが反撃の四で崩れた場合を含む）、続けて
+  // 手順 1 以降が走る。見つかれば詰み木を取り、自分の詰みは探さない。
+  const replyHit = replySearch + (reply.tree.timeLimit ?? Infinity);
   return Math.max(
-    step1 + step2 + counterFour + tree + step3,
-    step1 + replyLine + step4 + step5,
+    replySearch + step1 + step2 + counterFour + tree + step3,
+    replySearch + step1 + step2 + counterFour + step4 + step5,
+    replyHit + step4 + step5,
   );
 }

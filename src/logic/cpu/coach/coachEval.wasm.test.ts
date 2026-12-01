@@ -334,8 +334,30 @@ describe("findOpponentLineFrom: 相手が打った手が、詰みの初手か", 
 
   test("盤は元に戻す", () => {
     const before = JSON.stringify(board);
-    findOpponentLineFrom(board, parseMove("G8"), "white", engine);
+    const line = findOpponentLineFrom(
+      board,
+      parseMove("G8"),
+      "white",
+      engine,
+      TEST_REPLY_LIMITS,
+    );
+    expect(line).not.toBeNull();
     expect(JSON.stringify(board)).toBe(before);
+  });
+
+  test("四追いの初手（達四）なら、種類は四追いで、達四と分かる形で返す", () => {
+    // 黒の活三（H8 I8 J8）を白が止めていない盤（黒番）。黒 K8 は達四。
+    const open = createBoardFromRecord(BLACK_OPEN_THREE).board;
+    const line = findOpponentLineFrom(
+      open,
+      parseMove("K8"),
+      "black",
+      engine,
+      TEST_REPLY_LIMITS,
+    );
+    expect(line?.type).toBe("vcf");
+    expect(line?.sequence.map(formatMove)).toEqual(["K8"]);
+    expect(line?.openFour).toBe(true);
   });
 });
 
@@ -353,6 +375,20 @@ describe("precomputeCoachEval: 相手が打った手の確認", () => {
     );
     expect(result.ownWin).toBeNull();
     expect(formatMove(result.opponentLine!.sequence[0]!)).toBe("G8");
+  });
+
+  test("相手の手が詰みの初手でなければ、続けて自分の詰みを探す", () => {
+    // 黒の活三がある盤で、白が離れた点（O1）に打った。黒番で、黒に詰みがある。
+    const { board, nextColor } = createBoardFromRecord(BLACK_OPEN_THREE);
+    const result = precomputeCoachEval(
+      board,
+      nextColor as "black" | "white",
+      engine,
+      parseMove("O1"),
+      TEST_REPLY_LIMITS,
+    );
+    expect(result.opponentLine).toBeNull();
+    expect(result.ownWin?.type).toBe("vcf");
   });
 
   test("指定が無ければ調べない", () => {

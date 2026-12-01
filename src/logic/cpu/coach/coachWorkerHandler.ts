@@ -19,15 +19,15 @@ function splitMoves(history: string): string[] {
   return history.trim().split(/\s+/).filter(Boolean);
 }
 
-/**
- * @param getEngine WASM を読み込んで探索エンジンを返す（worker 側でキャッシュする）
- */
 /** 棋譜の最後の手（無ければ undefined）。 */
 function lastMoveOf(moves: string[]): Position | undefined {
   const last = moves[moves.length - 1];
   return last ? parseMove(last) : undefined;
 }
 
+/**
+ * @param getEngine WASM を読み込んで探索エンジンを返す（worker 側でキャッシュする）
+ */
 export async function handleCoachRequest(
   request: CoachWorkerRequest,
   getEngine: () => Promise<WasmSearchEngine>,

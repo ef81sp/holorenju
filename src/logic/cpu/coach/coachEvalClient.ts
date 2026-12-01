@@ -38,7 +38,9 @@ export interface CoachEvalClient {
    * 局面（プレイヤーの着手前の棋譜）の先読みを始める。同じ局面の結果を持っているか、
    * 既に走っていれば何もしない。
    *
-   * @param options.checkReply 最後の手（相手の手）が相手の詰みの初手かも調べる
+   * @param options.checkReply 最後の手（相手の手）が相手の詰みの初手かも調べる。
+   *   同じ局面の先読みは 1 回だけなので、その局面の最初の呼び出しで指定すること
+   *   （指定なしで先に呼ぶと、後からの指定は無視される）
    */
   precompute: (
     positionHistory: string,
