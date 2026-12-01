@@ -53,10 +53,13 @@ export interface UseCoachExplanationViewReturn {
   hiddenStone: Ref<Position | null>;
   /** 相手の受けを選び直す（盤の手順を差し替える） */
   selectFlowBranch: (key: string, optionId: string) => void;
-  /** 解説を出す。導入 → 既定ビューの本文の順に 1 つずつ見せ、最後に選択肢を添える */
+  /**
+   * 解説を出す。導入 → 既定ビューの本文の順に 1 つずつ見せ、最後に選択肢を添える。
+   * `choices` が null なら選択肢を出さない（対局を止めない知らせ）。
+   */
   showExplanation: (
     explanation: CoachExplanation,
-    choices: CoachChoiceOption[],
+    choices: CoachChoiceOption[] | null,
   ) => void;
   /** ビューを切り替える（セリフと盤面マークを同時に差し替える） */
   selectExplanationView: (viewId: string) => void;
@@ -182,7 +185,7 @@ export function useCoachExplanationView(
    */
   function showExplanation(
     explanation: CoachExplanation,
-    choices: CoachChoiceOption[],
+    choices: CoachChoiceOption[] | null,
   ): void {
     const [defaultView] = explanation.views;
     pendingChoices = choices;

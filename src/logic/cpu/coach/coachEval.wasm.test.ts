@@ -5,7 +5,7 @@
  * 形の作りやすさを優先している（隅の石は手数合わせ）。
  */
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import type { CoachEvalResult } from "@/types/coach";
 
@@ -26,12 +26,32 @@ import {
   executeCoachEval,
   precomputeCoachEval,
   nearbyDefenseCandidates,
+  findOpponentLineFrom,
 } from "./coachEval";
-import { COACH_OWN_WIN_LIMITS } from "./coachEvalLimits";
+import {
+  COACH_DEFENSE_BUDGET_MS,
+  COACH_OWN_WIN_LIMITS,
+  COACH_REPLY_LINE_LIMITS,
+  type ReplyLineLimits,
+} from "./coachEvalLimits";
+import { decideMateNotice } from "./coachMateNotice";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
 await preloadForbiddenWasm();
+
+// 探索の持ち時間は壁時計で切る。コミット時のフックは Zig のテストと並列に走り、
+// 探索が数倍遅くなるので、テストの時間切れと受けの検査の予算に余裕を持たせる
+// （受けの検査は、持ち時間の 9 割に届くと「読み切れない」として受けを示さない）。
+vi.setConfig({ testTimeout: 60_000 });
+const TEST_DEFENSE_BUDGET_MS = 4 * COACH_DEFENSE_BUDGET_MS;
+/** 相手が打った手の確認の上限（本番の値に、負荷のぶんの余裕を足す）。 */
+const TEST_REPLY_LIMITS: ReplyLineLimits = {
+  vcf: { ...COACH_REPLY_LINE_LIMITS.vcf, timeLimit: 2_000 },
+  vct: { ...COACH_REPLY_LINE_LIMITS.vct, timeLimit: 5_000 },
+  tree: { ...COACH_REPLY_LINE_LIMITS.tree, timeLimit: 5_000 },
+  counterFourMs: 5_000,
+};
 
 function evaluate(record: string, played: string): CoachEvalResult {
   const { board, nextColor } = createBoardFromRecord(record);
@@ -40,6 +60,8 @@ function evaluate(record: string, played: string): CoachEvalResult {
     nextColor as "black" | "white",
     parseMove(played),
     engine,
+    undefined,
+    TEST_DEFENSE_BUDGET_MS,
   );
 }
 
@@ -207,19 +229,25 @@ describe("executeCoachEval: 提示手と違う追い詰めを打った場合", (
   });
 });
 
-// 実対局（2026-11-29）: 白番。白 G12 のあと、黒に追い詰めがある（四追いは無い）。
-// 受けは相手の手順上には無く、石の近くの点（H11 など）にある。
-const ALLOWS_BLACK_VCT = "H8 I8 F7 H9 G10 I9 G9 I7 I10 I6 I5 H10 G11 G8 F9";
+// 黒番。黒が離れた点に打つと、白に追い詰めがある（四追いは無い）。受けの E6 は
+// 白の手順上に無い（Rapfi でも E6 の後に白の詰みは出ない。2026-12-01）。
+const ALLOWS_WHITE_VCT =
+  "H9 G8 H8 I7 J8 H6 G6 I6 H7 I8 I9 H10 G9 J9 H5 I4 I5 J5 L7 J4 F6 G7 F7 F5 E8 D9 E9 F9";
+
+// 実対局（2026-11-29）: 白番。白 G12 のあと、黒に追い詰めがある。打つ前から白の
+// 負けで、受けは無い（Rapfi で照合。以前に受けとして示していた H11・J9 にも、
+// 黒の 15 手・13 手の詰みが残る）。
+const ALREADY_LOST = "H8 I8 F7 H9 G10 I9 G9 I7 I10 I6 I5 H10 G11 G8 F9";
 
 describe("executeCoachEval: 相手の追い詰めを許す手", () => {
   test("相手の追い詰めを許せば allowedLoss（種類は追い詰め）", () => {
-    const result = evaluate(ALLOWS_BLACK_VCT, "G12");
+    const result = evaluate(ALLOWS_WHITE_VCT, "A15");
     expect(result.opponentWin?.type).toBe("vct");
-    expect(category(ALLOWS_BLACK_VCT, "G12")).toBe("allowedLoss");
+    expect(category(ALLOWS_WHITE_VCT, "A15")).toBe("allowedLoss");
   });
 
-  test("受けは相手の手順上に無くても、石の近くの点から探す", () => {
-    const result = evaluate(ALLOWS_BLACK_VCT, "G12");
+  test("受けは相手の手順上に無くても探す", () => {
+    const result = evaluate(ALLOWS_WHITE_VCT, "A15");
     const defense = result.safeDefense!;
     expect(defense).not.toBeNull();
     const onSequence = result.opponentWin!.sequence.some(
@@ -227,7 +255,152 @@ describe("executeCoachEval: 相手の追い詰めを許す手", () => {
     );
     expect(onSequence).toBe(false);
     // 提示した受けを打てば、相手の追い詰めは消える。
-    expect(category(ALLOWS_BLACK_VCT, formatMove(defense))).toBeNull();
+    expect(category(ALLOWS_WHITE_VCT, formatMove(defense))).toBeNull();
+  });
+
+  test("受けが無い局面では、受けにならない手を示さず黙る", () => {
+    const result = evaluate(ALREADY_LOST, "G12");
+    expect(result.opponentWin?.type).toBe("vct");
+    expect(result.safeDefense).toBeNull();
+    expect(category(ALREADY_LOST, "G12")).toBeNull();
+  });
+});
+
+describe("executeCoachEval: 受けの検査は、深い追い詰めと反撃の四を挟む追い詰めまで見る", () => {
+  // どの局面も、提示していた手を打った後に相手の詰みが残る（Rapfi で照合済み。
+  // 2026-12-01）。受けにならない手を「ここなら消せた」と示さない。
+  test("深さ 4 では見えない追い詰めが残る手を、受けとして示さない", () => {
+    // 実対局: 黒 G6 に G10 を示していたが、G10 の後も白 F9 から 13 手の詰み。
+    const result = evaluate("H8 H7 J10 G7 I7 G9 J8 G8", "G6");
+    expect(result.opponentWin).not.toBeNull();
+    // 打つ前から黒の負けで、受けは無い。
+    expect(result.safeDefense).toBeNull();
+  });
+
+  test("自分に反撃の四があっても、相手の追い詰めが残る手を受けとして示さない", () => {
+    // I7 の後、白 G4 から 7 手の詰み（黒には K9 の四があるが、詰みは消えない）。
+    const result = evaluate("H8 H7 J8 G5 H6 H5 I5 G7 G6 J7", "A15");
+    expect(result.opponentWin).not.toBeNull();
+    // 打つ前から黒の負けで、受けは無い。
+    expect(result.safeDefense).toBeNull();
+  });
+});
+
+describe("executeCoachEval: 相手の追い詰めは深さ 6 まで見る", () => {
+  test("負けを決めた手で介入する（深さ 4 では見えない追い詰め）", () => {
+    // 実対局（2026-12-01）: 黒 J8 の後、白 G8 から追い詰め（Rapfi で 15 手の詰み）。
+    // J8 の前は詰み無し。次の黒 G6 まで介入が出ず、そこではもう受けが無かった。
+    // 示す受け（G8）は白の追い詰めを消すが、Rapfi では白の 25 手の勝ちが残る
+    // （静かな手を挟む長い勝ちは読めない。既知の限界。08 §6.8）。
+    const record = "H8 H7 J10 G7 I7 G9";
+    const result = evaluate(record, "J8");
+    expect(result.opponentWin?.type).toBe("vct");
+    expect(formatMove(result.opponentWin!.sequence[0]!)).toBe("G8");
+    expect(category(record, "J8")).toBe("allowedLoss");
+  });
+});
+
+describe("findOpponentLineFrom: 相手が打った手が、詰みの初手か", () => {
+  // 黒 J8 の後の盤（白番）。白 G8 から追い詰めがある。
+  const { board } = createBoardFromRecord("H8 H7 J10 G7 I7 G9 J8");
+
+  test("詰みの初手なら、その手から始まる手順と詰み木を返す", () => {
+    const line = findOpponentLineFrom(
+      board,
+      parseMove("G8"),
+      "white",
+      engine,
+      TEST_REPLY_LIMITS,
+    );
+    // 最後が黒の禁手になる手順なので、探索によっては禁手を突く筋と分類される。
+    expect(["vct", "forbidden-trap"]).toContain(line?.type);
+    expect(formatMove(line!.sequence[0]!)).toBe("G8");
+    expect(formatMove(line!.tree!.attackerMove)).toBe("G8");
+    // 知らせの判定にそのまま渡せる。
+    expect(decideMateNotice(line, parseMove("G8"))).not.toBeNull();
+  });
+
+  test("詰みの初手でなければ null", () => {
+    expect(
+      findOpponentLineFrom(
+        board,
+        parseMove("A1"),
+        "white",
+        engine,
+        TEST_REPLY_LIMITS,
+      ),
+    ).toBeNull();
+  });
+
+  test("盤は元に戻す", () => {
+    const before = JSON.stringify(board);
+    const line = findOpponentLineFrom(
+      board,
+      parseMove("G8"),
+      "white",
+      engine,
+      TEST_REPLY_LIMITS,
+    );
+    expect(line).not.toBeNull();
+    expect(JSON.stringify(board)).toBe(before);
+  });
+
+  test("四追いの初手（達四）なら、種類は四追いで、達四と分かる形で返す", () => {
+    // 黒の活三（H8 I8 J8）を白が止めていない盤（黒番）。黒 K8 は達四。
+    const open = createBoardFromRecord(BLACK_OPEN_THREE).board;
+    const line = findOpponentLineFrom(
+      open,
+      parseMove("K8"),
+      "black",
+      engine,
+      TEST_REPLY_LIMITS,
+    );
+    expect(line?.type).toBe("vcf");
+    expect(line?.sequence.map(formatMove)).toEqual(["K8"]);
+    expect(line?.openFour).toBe(true);
+  });
+});
+
+describe("precomputeCoachEval: 相手が打った手の確認", () => {
+  test("指定されたら、直前の相手の手が詰みの初手かを調べる", () => {
+    const { board, nextColor } = createBoardFromRecord(
+      "H8 H7 J10 G7 I7 G9 J8 G8",
+    );
+    const result = precomputeCoachEval(
+      board,
+      nextColor as "black" | "white",
+      engine,
+      parseMove("G8"),
+      TEST_REPLY_LIMITS,
+    );
+    expect(result.ownWin).toBeNull();
+    expect(formatMove(result.opponentLine!.sequence[0]!)).toBe("G8");
+  });
+
+  test("相手の手が詰みの初手でなければ、続けて自分の詰みを探す", () => {
+    // 黒の活三がある盤で、白が離れた点（O1）に打った。黒番で、黒に詰みがある。
+    const { board, nextColor } = createBoardFromRecord(BLACK_OPEN_THREE);
+    const result = precomputeCoachEval(
+      board,
+      nextColor as "black" | "white",
+      engine,
+      parseMove("O1"),
+      TEST_REPLY_LIMITS,
+    );
+    expect(result.opponentLine).toBeNull();
+    expect(result.ownWin?.type).toBe("vcf");
+  });
+
+  test("指定が無ければ調べない", () => {
+    const { board, nextColor } = createBoardFromRecord(
+      "H8 H7 J10 G7 I7 G9 J8 G8",
+    );
+    const result = precomputeCoachEval(
+      board,
+      nextColor as "black" | "white",
+      engine,
+    );
+    expect(result.opponentLine).toBeUndefined();
   });
 });
 

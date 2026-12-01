@@ -94,6 +94,13 @@ const DEFAULT_VIEW_LABEL: Record<CoachIntervention["category"], string> = {
   missedDoubleMise: "両ミセ",
 };
 
+/**
+ * 「相手の攻め」ビューの id とボタン文言。介入の解説と、詰みの手順に入ったときの
+ * 知らせで共通（右パネルは、この id のとき見出しを「自分の受けを選ぶ」にする）。
+ */
+export const THREAT_VIEW_ID = "threat";
+export const THREAT_VIEW_LABEL = "相手の攻め";
+
 /** ノリ手の手順の先頭にある、止める手と自分の受けの手数（`coachNori` が作る並び）。 */
 const NORI_SEQUENCE_PREFIX = 2;
 /** ノリ手の既定ビューのボタン文言。 */
@@ -174,17 +181,22 @@ function winTypeLabelOf(
   return WIN_TYPE_LABEL[type];
 }
 
-/** 相手の詰みの呼び方（allowedLoss）。`sequence` は [攻め, 受け, …] の交互列。 */
-function threatLabelOf(
-  intervention: CoachIntervention,
-  sequence: Position[],
+/**
+ * 相手の詰みの呼び方。介入の解説と、詰みの手順に入ったときの知らせで共通。
+ *
+ * @param sequence [攻め, 受け, …] の交互列（ノリ手は `nori` を渡せば先頭の 2 手を除く）
+ */
+export function threatLabelFor(
+  type: ForcedLossType | undefined,
+  sequence: readonly Position[],
+  opts: { openFour?: boolean; nori?: boolean } = {},
 ): string {
-  const type = intervention.opponentThreat;
   if (!type) {
     return "詰み";
   }
-  if (type === "vcf" && sequence.length === 1) {
-    return intervention.opponentOpenFour ? OPEN_FOUR_LABEL : SINGLE_FOUR_LABEL;
+  const attack = opts.nori ? sequence.slice(NORI_SEQUENCE_PREFIX) : sequence;
+  if (type === "vcf" && attack.length === 1) {
+    return opts.openFour ? OPEN_FOUR_LABEL : SINGLE_FOUR_LABEL;
   }
   return THREAT_LABEL[type];
 }
@@ -247,9 +259,10 @@ export function buildExplanation(
     replyCoord: formatMove(nori.reply),
     shape: nori.shape,
   };
-  const threatLabel = threatLabelOf(
-    intervention,
-    nori ? threatSequence.slice(NORI_SEQUENCE_PREFIX) : threatSequence,
+  const threatLabel = threatLabelFor(
+    intervention.opponentThreat,
+    threatSequence,
+    { openFour: intervention.opponentOpenFour, nori: nori !== undefined },
   );
   const opponentFive = intervention.opponentImmediateFive ?? false;
   const opponentOpenFour = intervention.opponentOpenFour ?? false;
@@ -312,8 +325,8 @@ export function buildExplanation(
   // 「相手の攻め」ビュー: 相手がどう攻めてくるかを番号つきの仮石で見せる。
   if (threatPositions.length > 0) {
     views.push({
-      id: "threat",
-      label: "相手の攻め",
+      id: THREAT_VIEW_ID,
+      label: THREAT_VIEW_LABEL,
       messages: [
         buildThreatViewMessage(
           charKey,

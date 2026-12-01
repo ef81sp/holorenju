@@ -353,6 +353,11 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       return;
     }
     hideCutin();
+    // 盤に残っている指導の表示（打ち直しのガイド、相手の詰みの知らせ）は、
+    // 戻した局面には合わない。
+    if (cpuGameStore.coachEnabled) {
+      coachFlow.cancel();
+    }
     cpuGameStore.undoMoves(2);
     clearForbiddenMark();
 

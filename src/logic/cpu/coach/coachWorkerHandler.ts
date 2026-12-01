@@ -7,6 +7,7 @@
  */
 
 import type { CoachWorkerRequest, CoachWorkerResponse } from "@/types/coach";
+import type { Position } from "@/types/game";
 
 import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 
@@ -16,6 +17,12 @@ import { executeCoachEval, precomputeCoachEval } from "./coachEval";
 
 function splitMoves(history: string): string[] {
   return history.trim().split(/\s+/).filter(Boolean);
+}
+
+/** 棋譜の最後の手（無ければ undefined）。 */
+function lastMoveOf(moves: string[]): Position | undefined {
+  const last = moves[moves.length - 1];
+  return last ? parseMove(last) : undefined;
 }
 
 /**
@@ -47,6 +54,7 @@ export async function handleCoachRequest(
           board,
           nextColor as "black" | "white",
           engine,
+          request.checkReply ? lastMoveOf(moves) : undefined,
         ),
       };
     }
@@ -66,6 +74,8 @@ export async function handleCoachRequest(
         parseMove(played),
         engine,
         request.precomputed,
+        // 予算 0 なら、受けの候補を 1 つも検査せずに「受け無し」で返る。
+        request.skipDefense ? 0 : undefined,
       ),
     };
   } catch (error) {
