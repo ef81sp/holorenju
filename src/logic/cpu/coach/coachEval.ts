@@ -349,7 +349,7 @@ function timedLossCheck(
   if (loss) {
     return loss;
   }
-  // 追い詰めは、検出（手順 4）より深く、反撃の四で崩れるかもしれない手順も
+  // 追い詰めは、検出（手順 4）と同じ深さで、反撃の四で崩れるかもしれない手順も
   // 捨てずに探す（`defenseVctOptionsFor`）。見つかれば受けにならないとみなす。
   const startedAt = performance.now();
   const vct = wasmFindVCTSequence(
@@ -359,7 +359,10 @@ function timedLossCheck(
     defenseVctOptionsFor(ms),
   );
   if (vct) {
-    return { type: "vct", sequence: vct.sequence };
+    return {
+      type: vct.isForbiddenTrap ? "forbidden-trap" : "vct",
+      sequence: vct.sequence,
+    };
   }
   return isInconclusive(performance.now() - startedAt, defenseVctMs(ms))
     ? "unknown"
@@ -435,8 +438,10 @@ function defenseHolds(
       if (loss === "unknown" || !canFollowUp) {
         return false;
       }
-      // 続きの候補には、その時点の残りを残りの候補で等分する（止めた後の検査は
-      // 詰みが見つかれば早く終わるので、使い残しを回す）。
+      // 続きの候補には、その時点の残りを配る（止めた後の検査は詰みが見つかれば
+      // 早く終わるので、使い残しを回す）。配り方は 1 段目と同じで、先頭に半分。
+      // 等分だと先頭でも追い詰めの持ち時間が 0.12 秒しかなく、0.07 秒かかる
+      // 探索が、負荷のかかった環境で「読み切れない」に倒れた（2026-12-01）。
       const followUps = defenseCandidates(board, color, loss.sequence).slice(
         0,
         FOUR_DEFENSE_FOLLOW_UPS,
@@ -448,7 +453,7 @@ function defenseHolds(
           color,
           stoneCount + 2,
           engine,
-          remainingMs() / (followUps.length - index),
+          defenseShareMs(index, followUps.length, remainingMs(), remainingMs()),
           depth + 1,
         ),
       );

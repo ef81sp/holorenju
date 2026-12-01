@@ -251,16 +251,16 @@ describe("executeCoachEval: 受けの検査は、深い追い詰めと反撃の�
     // 実対局: 黒 G6 に G10 を示していたが、G10 の後も白 F9 から 13 手の詰み。
     const result = evaluate("H8 H7 J10 G7 I7 G9 J8 G8", "G6");
     expect(result.opponentWin).not.toBeNull();
-    expect(result.safeDefense && formatMove(result.safeDefense)).not.toBe(
-      "G10",
-    );
+    // 打つ前から黒の負けで、受けは無い。
+    expect(result.safeDefense).toBeNull();
   });
 
   test("自分に反撃の四があっても、相手の追い詰めが残る手を受けとして示さない", () => {
     // I7 の後、白 G4 から 7 手の詰み（黒には K9 の四があるが、詰みは消えない）。
     const result = evaluate("H8 H7 J8 G5 H6 H5 I5 G7 G6 J7", "A15");
     expect(result.opponentWin).not.toBeNull();
-    expect(result.safeDefense && formatMove(result.safeDefense)).not.toBe("I7");
+    // 打つ前から黒の負けで、受けは無い。
+    expect(result.safeDefense).toBeNull();
   });
 });
 
@@ -268,6 +268,8 @@ describe("executeCoachEval: 相手の追い詰めは深さ 6 まで見る", () =
   test("負けを決めた手で介入する（深さ 4 では見えない追い詰め）", () => {
     // 実対局（2026-12-01）: 黒 J8 の後、白 G8 から追い詰め（Rapfi で 15 手の詰み）。
     // J8 の前は詰み無し。次の黒 G6 まで介入が出ず、そこではもう受けが無かった。
+    // 示す受け（G8）は白の追い詰めを消すが、Rapfi では白の 25 手の勝ちが残る
+    // （静かな手を挟む長い勝ちは読めない。既知の限界。08 §6.8）。
     const record = "H8 H7 J10 G7 I7 G9";
     const result = evaluate(record, "J8");
     expect(result.opponentWin?.type).toBe("vct");

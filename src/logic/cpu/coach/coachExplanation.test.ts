@@ -242,7 +242,7 @@ describe("buildExplanation: 相手の攻め（要求時）", () => {
       allowedLoss({ opponentThreatSequence: [p("G9")] }),
       "fubuki",
     ).views[0]!.messages[0]!;
-    expect(text).toBe("G9に受けておけば消せたんだ。");
+    expect(text).toBe("G9に受けておけば、この止められない四は防げたんだ。");
   });
 });
 
@@ -260,7 +260,7 @@ describe("buildExplanation: ノリ手", () => {
     expect(lead.text).toContain("G9で止められるとノリ手");
     expect(views[0]!.label).toBe("代わりの手");
     expect(views[0]!.messages[0]!.text).toBe(
-      "止めた石が相手の四になって、F9で受けても四追いが残るんだ。H10なら大丈夫だったよ。",
+      "止めた石が相手の四になって、F9で受けても四追いが残るんだ。H10なら、このノリ手は避けられたよ。",
     );
   });
 

@@ -60,7 +60,7 @@ describe("buildDialogueMessages", () => {
     expect(lead!.text).toContain("C3");
     expect(lead!.text).toContain("四追い");
     expect(detail!.text).toBe(
-      "このままだとG9→K9と攻められて受けが無いんだ。G9に受けておけば消せたんだ。",
+      "このままだとG9→K9と攻められて受けが無いんだ。G9に受けておけば、この四追いは防げたんだ。",
     );
   });
 
@@ -174,7 +174,7 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
   test("本文は、受けても詰みが残ることと、代わりの手を言う", () => {
     const [, body] = buildDialogueMessages("allowedLoss", "fubuki", nori);
     expect(body?.text).toBe(
-      "止めた石が相手の四になって、E4で受けても四追いが残るんだ。H10なら大丈夫だったよ。",
+      "止めた石が相手の四になって、E4で受けても四追いが残るんだ。H10なら、このノリ手は避けられたよ。",
     );
   });
 
@@ -188,7 +188,7 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
       }),
     );
     expect(body?.text).toBe(
-      "止めた石が相手の止められない四になるんだ。H10なら大丈夫だったよ。",
+      "止めた石が相手の止められない四になるんだ。H10なら、このノリ手は避けられたよ。",
     );
   });
 
@@ -203,7 +203,7 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
       }),
     );
     expect(body?.text).toBe(
-      "止めた石が相手の活三になって、どこで止めても四追いが残るんだ。H10なら大丈夫だったよ。",
+      "止めた石が相手の活三になって、どこで止めても四追いが残るんだ。H10なら、このノリ手は避けられたよ。",
     );
     expect(
       buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
@@ -227,7 +227,7 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
       }),
     );
     expect(body?.text).toBe(
-      "止めた石で相手に四四の狙いができて、どう受けても四追いが残るんだ。H10なら大丈夫だったよ。",
+      "止めた石で相手に四四の狙いができて、どう受けても四追いが残るんだ。H10なら、このノリ手は避けられたよ。",
     );
     expect(
       buildThreatViewMessage("fubuki", "四追い", ["E8", "G5"], false, false, {
@@ -252,7 +252,7 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
       ctx({ bestCoord: "H10", nori }),
     );
     expect(body?.text).toBe(
-      "止めた石が相手の四になるけど、止めるL9は禁手で打てないんだ。H10なら大丈夫だったよ。",
+      "止めた石が相手の四になるけど、止めるL9は禁手で打てないんだ。H10なら、このノリ手は避けられたよ。",
     );
     expect(
       buildThreatViewMessage("fubuki", "四追い", ["K9"], false, false, nori)

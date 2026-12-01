@@ -174,7 +174,8 @@ const BUILDERS: Record<
       if (ctx.nori) {
         const { blockCoord, replyCoord, shape } = ctx.nori;
         // 受けておく脅威が着手前にあったとは限らない（四を打たなければ済んだ）ので、
-        // 「受けておけば」ではなく「〜なら大丈夫だった」と言う。
+        // 「受けておけば」ではなく「〜なら避けられた」と言う。言い切るのは、検査で
+        // 確かめた範囲（このノリ手が消えること）まで。
         const why: Record<CoachNori["shape"], string> = {
           four: `止めた石が相手の四になって、${replyCoord}で受けても${ctx.threatLabel}が残るんだ。`,
           "open-four": "止めた石が相手の止められない四になるんだ。",
@@ -188,7 +189,7 @@ const BUILDERS: Record<
             emotion: e.think,
           },
           {
-            text: `${why[shape]}${ctx.bestCoord}なら大丈夫だったよ。`,
+            text: `${why[shape]}${ctx.bestCoord}なら、このノリ手は避けられたよ。`,
             emotion: e.present,
           },
         ];
@@ -230,7 +231,9 @@ const BUILDERS: Record<
           // 脅威（このままだとどう負けるか）→ 受け（どこで消せたか）の順で語る。
           // 逆順だと「J9に受けておけば消せた。F9を打たれると受けが無い」のように
           // 受けた後でも負けると読めてしまう（2026-08-02 の実プレイ）。
-          text: `${threatLine(ctx.threatCoords, ctx.bestCoord)}${ctx.bestCoord}に受けておけば消せたんだ。`,
+          // 言い切るのは、検査で確かめた範囲（この詰みが消えること）まで。その先の
+          // 長い勝ちまでは読めないので、「消せた」「大丈夫」とは言わない（08 §6.8）。
+          text: `${threatLine(ctx.threatCoords, ctx.bestCoord)}${ctx.bestCoord}に受けておけば、この${ctx.threatLabel}は防げたんだ。`,
           emotion: e.present,
         },
       ];
