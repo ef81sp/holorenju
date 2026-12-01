@@ -37,8 +37,13 @@ export interface CoachEvalClient {
   /**
    * 局面（プレイヤーの着手前の棋譜）の先読みを始める。同じ局面の結果を持っているか、
    * 既に走っていれば何もしない。
+   *
+   * @param options.checkReply 最後の手（相手の手）が相手の詰みの初手かも調べる
    */
-  precompute: (positionHistory: string) => void;
+  precompute: (
+    positionHistory: string,
+    options?: { checkReply?: boolean },
+  ) => void;
   /**
    * 最終手（直前のプレイヤーの着手）を評価する。打ち切られたら null。
    *
@@ -193,7 +198,10 @@ export function createCoachEvalClient(
     }
   }
 
-  function precompute(positionHistory: string): void {
+  function precompute(
+    positionHistory: string,
+    options?: { checkReply?: boolean },
+  ): void {
     const key = splitMoves(positionHistory).join(" ");
     if (pre?.key === key) {
       return;
@@ -203,7 +211,12 @@ export function createCoachEvalClient(
     dropPendingEval();
     stopIfBusy(wasBusy);
     pre = { key, id: ++nextId, result: undefined, waiters: [] };
-    post({ coachMode: "precompute", requestId: pre.id, moveHistory: key });
+    post({
+      coachMode: "precompute",
+      requestId: pre.id,
+      moveHistory: key,
+      ...(options?.checkReply ? { checkReply: true } : {}),
+    });
   }
 
   function evaluateMove(

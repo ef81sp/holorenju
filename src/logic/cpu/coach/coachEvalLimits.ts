@@ -219,6 +219,38 @@ export const COACH_COUNTER_FOUR_PLAYED_LIMITS: PlayedForcedWinLimits = {
   vctFirstMoveCheck: { ...OWN_WIN_VCT, timeLimit: 200 },
 };
 
+/**
+ * 先読みの追加: 相手が打った手が、相手の詰みの初手かの確認（`findOpponentLineFrom`）。
+ *
+ * 相手の詰みを検出していたのに、相手が別の手を打ったときだけ走る。見つからなければ
+ * 知らせないだけなので、短く切る。
+ *
+ * 追い詰めは 2 段で探す。先に手順だけ（実測 0.1 秒前後）、見つかったら詰み木
+ * （自分の受けの分岐。実測 0.3 秒前後）を取りにいく。木が時間内に取れなければ、
+ * 手順 1 本だけを見せる。
+ */
+export interface ReplyLineLimits {
+  vcf: VCFSearchOptions;
+  /** 追い詰めの手順（詰みかどうかを決める） */
+  vct: VCTSearchOptions;
+  /** 追い詰めの詰み木（取れなくても詰みの判定は変わらない） */
+  tree: VCTSearchOptions;
+  /** 見つけた追い詰めが、自分の反撃の四で崩れないかの検査の予算 */
+  counterFourMs: number;
+}
+const REPLY_VCT: VCTSearchOptions = {
+  maxDepth: VCT_DEPTH,
+  timeLimit: 300,
+  maxNodes: OWN_VCT_NODE_CAP,
+  collectBranches: false,
+};
+export const COACH_REPLY_LINE_LIMITS: ReplyLineLimits = {
+  vcf: { maxDepth: 16, timeLimit: 100, maxNodes: NODE_CAP },
+  vct: REPLY_VCT,
+  tree: { ...REPLY_VCT, timeLimit: 400, collectBranches: true },
+  counterFourMs: 200,
+};
+
 /** 手順 2: 詰みの初手の検査（1 探索あたり）。 */
 export const COACH_FIRST_MOVE_CHECK_MS = 80;
 
@@ -387,8 +419,14 @@ export function worstCaseMs(): number {
     (cfPlayed.vcf.timeLimit ?? Infinity) +
     (cfPlayed.vct.timeLimit ?? Infinity) +
     (cfPlayed.vctFirstMoveCheck.timeLimit ?? Infinity);
+  // 相手が打った手の確認（先読みの中で、自分の詰みが無いときだけ走る）。
+  const replyLine =
+    (COACH_REPLY_LINE_LIMITS.vcf.timeLimit ?? Infinity) +
+    (COACH_REPLY_LINE_LIMITS.vct.timeLimit ?? Infinity) +
+    (COACH_REPLY_LINE_LIMITS.tree.timeLimit ?? Infinity) +
+    COACH_REPLY_LINE_LIMITS.counterFourMs;
   return Math.max(
     step1 + step2 + counterFour + tree + step3,
-    step1 + step2 + counterFour + step4 + step5,
+    step1 + replyLine + step4 + step5,
   );
 }

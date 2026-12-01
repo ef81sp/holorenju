@@ -39,6 +39,7 @@ import {
 import { detectForcedWin } from "../review/forcedWinDetection";
 import {
   wasmFindVCTSequence,
+  wasmFindVCFSequenceFromFirstMove,
   wasmFindVCTSequenceFromFirstMove,
   wasmFindVCTSequenceStrict,
 } from "../review/wasmAdapters";
@@ -52,6 +53,7 @@ import {
   fivePoints,
   opponentOf,
   withStone,
+  withoutStone,
 } from "./coachBoard";
 import { isBrokenByCounterFour } from "./coachCounterFour";
 import {
@@ -66,6 +68,8 @@ import {
   COACH_OPPONENT_WIN_MS,
   COACH_OWN_WIN_LIMITS,
   COACH_PLAYED_WIN_LIMITS,
+  COACH_REPLY_LINE_LIMITS,
+  type ReplyLineLimits,
   COACH_WIN_TREE_FIRST_MS,
   COACH_WIN_TREE_LIMITS,
   defenseCheckOptionsFor,
@@ -165,11 +169,113 @@ function vctTreeFrom(
 }
 
 /**
- * 手順 1・2: 着手前の盤で自分の詰みを探し、初手を検査する。
+ * 相手が打った手 `reply` が、相手の詰み（四追い・追い詰め）の初手か。
+ *
+ * 相手の詰みを検出していたのに、相手が別の手を打ったときに使う。その手から始まる
+ * 詰みが見つかれば、相手の詰みの手順に入ったと知らせられる（`coachMateNotice`）。
+ * ミセ四追い・両ミセ・三三・四四から始まる勝ちは、初手を指定した探索が無いので
+ * 拾えない（知らせないだけ）。
+ *
+ * 追い詰めは、自分の反撃の四で崩れないことまで確かめる（初手を指定した探索は、
+ * 反撃の四で崩れる手順も返す）。確かめ切れなければ null（知らせない側に倒す）。
+ *
+ * @param board `reply` を打つ前の盤面（探索中に一時的に石を置くが、戻して返す）
+ */
+export function findOpponentLineFrom(
+  board: BoardState,
+  reply: Position,
+  opponentColor: Color,
+  engine: WasmSearchEngine,
+  limits: ReplyLineLimits = COACH_REPLY_LINE_LIMITS,
+): CoachOpponentWin | null {
+  const vcf = wasmFindVCFSequenceFromFirstMove(
+    engine,
+    board,
+    reply,
+    opponentColor,
+    limits.vcf,
+  );
+  if (vcf) {
+    return {
+      type: vcf.isForbiddenTrap ? "forbidden-trap" : "vcf",
+      sequence: vcf.sequence,
+      immediateFive: false,
+      openFour:
+        vcf.sequence.length === 1 &&
+        isOpenFourFromOpenThree(board, reply, opponentColor),
+    };
+  }
+  const vct = wasmFindVCTSequenceFromFirstMove(
+    engine,
+    board,
+    reply,
+    opponentColor,
+    limits.vct,
+  );
+  if (
+    !vct ||
+    isBrokenByCounterFour(
+      board,
+      reply,
+      opponentColor,
+      engine,
+      limits.counterFourMs,
+    )
+  ) {
+    return null;
+  }
+  // 詰み木は別に取る（分岐を集める探索は 3 倍ほど遅い）。取れたら、手順も木の
+  // 探索のものに揃える（禁手を突く筋でも、打たれた手から始まる木なので見せられる）。
+  const withTree = wasmFindVCTSequenceFromFirstMove(
+    engine,
+    board,
+    reply,
+    opponentColor,
+    limits.tree,
+  );
+  const line = withTree?.tree ? withTree : vct;
+  return {
+    type: line.isForbiddenTrap ? "forbidden-trap" : "vct",
+    sequence: line.sequence,
+    tree: withTree?.tree ? orderByResistance(withTree.tree) : undefined,
+    immediateFive: false,
+    openFour: false,
+  };
+}
+
+/**
+ * 先読み（手順 1・2）: 着手前の盤で自分の詰みを探し、初手を検査する。
  *
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
+ * @param reply 直前の相手の手。渡すと、自分の詰みが無いとき、その手が相手の詰みの
+ *   初手かも調べる（`findOpponentLineFrom`）
+ * @param replyLimits その確認の上限（テストで、負荷による時間切れを避けるために
+ *   変えられる）
  */
 export function precomputeCoachEval(
+  board: BoardState,
+  color: Color,
+  engine: WasmSearchEngine,
+  reply?: Position,
+  replyLimits?: ReplyLineLimits,
+): CoachPrecomputeResult {
+  const result = precomputeOwnWin(board, color, engine);
+  if (!reply || result.ownWin) {
+    return result;
+  }
+  const opponentColor = opponentOf(color);
+  return {
+    ...result,
+    opponentLine: withoutStone(board, reply, () =>
+      findOpponentLineFrom(board, reply, opponentColor, engine, replyLimits),
+    ),
+  };
+}
+
+/**
+ * 手順 1・2 の本体。
+ */
+function precomputeOwnWin(
   board: BoardState,
   color: Color,
   engine: WasmSearchEngine,

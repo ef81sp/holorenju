@@ -164,7 +164,7 @@ export function useCoachGameFlow(
     evaluateMove,
     abortEvaluation,
     cancel: cancelEval,
-  } = useCoachEvaluator(showWinHint);
+  } = useCoachEvaluator(onPrecomputed);
 
   const isActive = ref(false);
   const view = useCoachExplanationView(showCoachMessage);
@@ -189,6 +189,9 @@ export function useCoachGameFlow(
   let inMateLine = false;
   // 今の手を打つ前に、手順に入っていたか（知らせの言い方と、介入の抑止に使う）。
   let wasInMateLine = false;
+  // 相手の詰みを検出していたのに、相手が別の手を打った局面（その棋譜）。この局面の
+  // 先読みで、打たれた手が詰みの初手かを調べ直す。
+  let replyCheckKey: string | null = null;
 
   function clearDeadline(): void {
     if (deadlineTimer) {
@@ -219,6 +222,11 @@ export function useCoachGameFlow(
           ? null
           : decideMateNotice(currentOpponentWin, effect.response.position);
         inMateLine = pendingNotice !== null;
+        // 検出した手順とは別の手で来た。その手から始まる詰みを先読みで調べる。
+        replyCheckKey =
+          !pendingNotice && currentOpponentWin && !cpuGameStore.isGameOver
+            ? historyString()
+            : null;
         break;
       case "intervene":
         showIntervention(effect.intervention);
@@ -245,6 +253,46 @@ export function useCoachGameFlow(
       { id: "redo", text: "打ち直す" },
       { id: "proceed", text: "このまま進む" },
     ]);
+  }
+
+  /** 先読みの結果が届いた。自分の詰みのヒントか、相手の詰みの知らせを出す。 */
+  function onPrecomputed(
+    positionHistory: string,
+    result: CoachPrecomputeResult,
+  ): void {
+    if (result.ownWin) {
+      showWinHint(positionHistory, result);
+      return;
+    }
+    showReplyLineNotice(positionHistory, result);
+  }
+
+  /**
+   * 相手が検出した手順とは別の手で来たとき、その手から始まる詰みが見つかったら
+   * 知らせる（先読みが終わった時点で出るので、相手の着手から少し遅れる）。
+   */
+  function showReplyLineNotice(
+    positionHistory: string,
+    result: CoachPrecomputeResult,
+  ): void {
+    const reply = cpuGameStore.moveHistory[cpuGameStore.moveCount - 1];
+    if (
+      !result.opponentLine ||
+      !reply ||
+      isActive.value ||
+      pendingRedo ||
+      cpuGameStore.isGameOver ||
+      !cpuGameStore.isPlayerTurn ||
+      positionHistory !== historyString()
+    ) {
+      return;
+    }
+    const notice = decideMateNotice(result.opponentLine, reply);
+    if (!notice) {
+      return;
+    }
+    inMateLine = true;
+    showMateNotice(notice);
   }
 
   /**
@@ -550,6 +598,7 @@ export function useCoachGameFlow(
     pendingNotice = null;
     inMateLine = false;
     wasInMateLine = false;
+    replyCheckKey = null;
     state = initialCoachFlowState();
     state.phase = "settled";
   }
@@ -568,7 +617,9 @@ export function useCoachGameFlow(
         : null,
     (positionHistory) => {
       if (positionHistory !== null) {
-        precompute(positionHistory);
+        precompute(positionHistory, {
+          checkReply: positionHistory === replyCheckKey,
+        });
       }
     },
     { immediate: true },

@@ -26,11 +26,15 @@ import {
   executeCoachEval,
   precomputeCoachEval,
   nearbyDefenseCandidates,
+  findOpponentLineFrom,
 } from "./coachEval";
 import {
   COACH_DEFENSE_BUDGET_MS,
   COACH_OWN_WIN_LIMITS,
+  COACH_REPLY_LINE_LIMITS,
+  type ReplyLineLimits,
 } from "./coachEvalLimits";
+import { decideMateNotice } from "./coachMateNotice";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
@@ -41,6 +45,13 @@ await preloadForbiddenWasm();
 // （受けの検査は、持ち時間の 9 割に届くと「読み切れない」として受けを示さない）。
 vi.setConfig({ testTimeout: 60_000 });
 const TEST_DEFENSE_BUDGET_MS = 4 * COACH_DEFENSE_BUDGET_MS;
+/** 相手が打った手の確認の上限（本番の値に、負荷のぶんの余裕を足す）。 */
+const TEST_REPLY_LIMITS: ReplyLineLimits = {
+  vcf: { ...COACH_REPLY_LINE_LIMITS.vcf, timeLimit: 2_000 },
+  vct: { ...COACH_REPLY_LINE_LIMITS.vct, timeLimit: 5_000 },
+  tree: { ...COACH_REPLY_LINE_LIMITS.tree, timeLimit: 5_000 },
+  counterFourMs: 5_000,
+};
 
 function evaluate(record: string, played: string): CoachEvalResult {
   const { board, nextColor } = createBoardFromRecord(record);
@@ -286,6 +297,74 @@ describe("executeCoachEval: 相手の追い詰めは深さ 6 まで見る", () =
     expect(result.opponentWin?.type).toBe("vct");
     expect(formatMove(result.opponentWin!.sequence[0]!)).toBe("G8");
     expect(category(record, "J8")).toBe("allowedLoss");
+  });
+});
+
+describe("findOpponentLineFrom: 相手が打った手が、詰みの初手か", () => {
+  // 黒 J8 の後の盤（白番）。白 G8 から追い詰めがある。
+  const { board } = createBoardFromRecord("H8 H7 J10 G7 I7 G9 J8");
+
+  test("詰みの初手なら、その手から始まる手順と詰み木を返す", () => {
+    const line = findOpponentLineFrom(
+      board,
+      parseMove("G8"),
+      "white",
+      engine,
+      TEST_REPLY_LIMITS,
+    );
+    // 最後が黒の禁手になる手順なので、探索によっては禁手を突く筋と分類される。
+    expect(["vct", "forbidden-trap"]).toContain(line?.type);
+    expect(formatMove(line!.sequence[0]!)).toBe("G8");
+    expect(formatMove(line!.tree!.attackerMove)).toBe("G8");
+    // 知らせの判定にそのまま渡せる。
+    expect(decideMateNotice(line, parseMove("G8"))).not.toBeNull();
+  });
+
+  test("詰みの初手でなければ null", () => {
+    expect(
+      findOpponentLineFrom(
+        board,
+        parseMove("A1"),
+        "white",
+        engine,
+        TEST_REPLY_LIMITS,
+      ),
+    ).toBeNull();
+  });
+
+  test("盤は元に戻す", () => {
+    const before = JSON.stringify(board);
+    findOpponentLineFrom(board, parseMove("G8"), "white", engine);
+    expect(JSON.stringify(board)).toBe(before);
+  });
+});
+
+describe("precomputeCoachEval: 相手が打った手の確認", () => {
+  test("指定されたら、直前の相手の手が詰みの初手かを調べる", () => {
+    const { board, nextColor } = createBoardFromRecord(
+      "H8 H7 J10 G7 I7 G9 J8 G8",
+    );
+    const result = precomputeCoachEval(
+      board,
+      nextColor as "black" | "white",
+      engine,
+      parseMove("G8"),
+      TEST_REPLY_LIMITS,
+    );
+    expect(result.ownWin).toBeNull();
+    expect(formatMove(result.opponentLine!.sequence[0]!)).toBe("G8");
+  });
+
+  test("指定が無ければ調べない", () => {
+    const { board, nextColor } = createBoardFromRecord(
+      "H8 H7 J10 G7 I7 G9 J8 G8",
+    );
+    const result = precomputeCoachEval(
+      board,
+      nextColor as "black" | "white",
+      engine,
+    );
+    expect(result.opponentLine).toBeUndefined();
   });
 });
 
