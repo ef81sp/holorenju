@@ -209,6 +209,11 @@ export interface CoachOwnWin {
  */
 export interface CoachPrecomputeResult {
   ownWin: CoachOwnWin | null;
+  /**
+   * 直前の相手の手から始まる相手の詰み（要求で確認を指定したときだけ入る。
+   * 詰みの初手でなければ null）。相手の詰みの手順に入ったことの知らせに使う。
+   */
+  opponentLine?: CoachOpponentWin | null;
 }
 
 /** 実手の後の盤で見つけた相手の詰み。 */
@@ -253,13 +258,21 @@ export interface CoachEvalResult {
  */
 export type CoachWorkerRequest =
   | { coachMode: "warmup" }
-  | { coachMode: "precompute"; requestId: number; moveHistory: string }
+  | {
+      coachMode: "precompute";
+      requestId: number;
+      moveHistory: string;
+      /** 最後の手（相手の手）が、相手の詰みの初手かを調べる */
+      checkReply?: boolean;
+    }
   | {
       coachMode: "eval";
       requestId: number;
       moveHistory: string;
       moveIndex: number;
       precomputed?: CoachPrecomputeResult;
+      /** 受けの検査（手順 5）を省く。相手の詰みの手順に入っている間は使わない */
+      skipDefense?: boolean;
     };
 
 /** worker の応答: warmup の完了。 */

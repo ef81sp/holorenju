@@ -174,7 +174,8 @@ const BUILDERS: Record<
       if (ctx.nori) {
         const { blockCoord, replyCoord, shape } = ctx.nori;
         // 受けておく脅威が着手前にあったとは限らない（四を打たなければ済んだ）ので、
-        // 「受けておけば」ではなく「〜なら大丈夫だった」と言う。
+        // 「受けておけば」ではなく「〜なら避けられた」と言う。言い切るのは、検査で
+        // 確かめた範囲（このノリ手が消えること）まで。
         const why: Record<CoachNori["shape"], string> = {
           four: `止めた石が相手の四になって、${replyCoord}で受けても${ctx.threatLabel}が残るんだ。`,
           "open-four": "止めた石が相手の止められない四になるんだ。",
@@ -188,7 +189,7 @@ const BUILDERS: Record<
             emotion: e.think,
           },
           {
-            text: `${why[shape]}${ctx.bestCoord}なら大丈夫だったよ。`,
+            text: `${why[shape]}${ctx.bestCoord}なら、このノリ手は避けられたよ。`,
             emotion: e.present,
           },
         ];
@@ -230,7 +231,9 @@ const BUILDERS: Record<
           // 脅威（このままだとどう負けるか）→ 受け（どこで消せたか）の順で語る。
           // 逆順だと「J9に受けておけば消せた。F9を打たれると受けが無い」のように
           // 受けた後でも負けると読めてしまう（2026-08-02 の実プレイ）。
-          text: `${threatLine(ctx.threatCoords, ctx.bestCoord)}${ctx.bestCoord}に受けておけば消せたんだ。`,
+          // 言い切るのは、検査で確かめた範囲（この詰みが消えること）まで。その先の
+          // 長い勝ちまでは読めないので、「消せた」「大丈夫」とは言わない（08 §6.8）。
+          text: `${threatLine(ctx.threatCoords, ctx.bestCoord)}${ctx.bestCoord}に受けておけば、この${ctx.threatLabel}は防げたんだ。`,
           emotion: e.present,
         },
       ];
@@ -348,6 +351,43 @@ export function buildThreatViewMessage(
     text: hasBranches
       ? `相手は盤の番号の順に${threatLabel}で攻めてくるんだ。自分の受けは右で選べるよ。どう受けても決まっちゃうんだ。`
       : `相手は盤の番号の順に${threatLabel}で攻めてくるんだ。自分の色の石は受けの想定だよ。`,
+    emotion: EMOTION[character].think,
+  };
+}
+
+/**
+ * 相手の詰みの手順に入ったときの知らせ（`coachMateNotice`）。対局は止めない。
+ *
+ * @param viewLabel 手順を見せるビューのボタン文言（見せる手順が無ければ null）
+ * @param continued 前の手番でも知らせていたか（続きは短く言う。詰みの種類は
+ *   手順の途中で変わる（追い詰め → 四追いなど）ので、続きでは言わない）
+ */
+export function buildMateNoticeLead(
+  character: CoachCharacter,
+  threatLabel: string,
+  viewLabel: string | null,
+  continued: boolean,
+): CoachExplanationMessage {
+  const where =
+    viewLabel === null ? "" : `手順は「${viewLabel}」で見られるからね。`;
+  return {
+    text: continued
+      ? `まだ相手の攻めが続いているよ。${where}`
+      : `相手の${threatLabel}が決まる形に入っちゃったよ。もう受けが無いんだ。${where}`,
+    emotion: EMOTION[character].think,
+  };
+}
+
+/** 知らせの「相手の攻め」ビューのセリフ（盤の番号と対で読む）。 */
+export function buildMateNoticeViewMessage(
+  character: CoachCharacter,
+  hasBranches: boolean,
+): CoachExplanationMessage {
+  const lead = "盤の番号の順に進むんだ。1は相手がいま打った手だよ。";
+  return {
+    text: hasBranches
+      ? `${lead}自分の受けは右で選べるよ。どう受けても決まっちゃうんだ。`
+      : `${lead}自分の色の石は受けの想定だよ。`,
     emotion: EMOTION[character].think,
   };
 }

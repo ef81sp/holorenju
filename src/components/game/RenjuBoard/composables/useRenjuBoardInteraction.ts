@@ -11,6 +11,7 @@ export function useRenjuBoardInteraction(
     disabled: boolean;
     allowOverwrite: boolean;
     boardState: BoardState;
+    occupancyBoardState?: BoardState;
     playerColor: "black" | "white";
   },
   layout: LayoutType,
@@ -35,6 +36,10 @@ export function useRenjuBoardInteraction(
   handleStageMouseLeave: () => void;
 } {
   // 状態
+  /** 打てる点の判定に使う盤（表示だけの石を含まない盤があれば、そちら）。 */
+  const occupancy = (): BoardState =>
+    props.occupancyBoardState ?? props.boardState;
+
   const previewStone = ref<PreviewStone | null>(null);
   const hoveredPosition = ref<Position | null>(null);
 
@@ -67,10 +72,7 @@ export function useRenjuBoardInteraction(
     }
 
     // すでに石が置かれている場所はクリック不可
-    if (
-      !props.allowOverwrite &&
-      props.boardState[position.row]?.[position.col]
-    ) {
+    if (!props.allowOverwrite && occupancy()[position.row]?.[position.col]) {
       return;
     }
 
@@ -123,7 +125,7 @@ export function useRenjuBoardInteraction(
 
     if (
       position &&
-      (props.allowOverwrite || !props.boardState[position.row]?.[position.col])
+      (props.allowOverwrite || !occupancy()[position.row]?.[position.col])
     ) {
       hoveredPosition.value = position;
       emit("hoverCell", position);

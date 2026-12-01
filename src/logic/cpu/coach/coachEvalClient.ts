@@ -37,12 +37,24 @@ export interface CoachEvalClient {
   /**
    * 局面（プレイヤーの着手前の棋譜）の先読みを始める。同じ局面の結果を持っているか、
    * 既に走っていれば何もしない。
+   *
+   * @param options.checkReply 最後の手（相手の手）が相手の詰みの初手かも調べる。
+   *   同じ局面の先読みは 1 回だけなので、その局面の最初の呼び出しで指定すること
+   *   （指定なしで先に呼ぶと、後からの指定は無視される）
    */
-  precompute: (positionHistory: string) => void;
+  precompute: (
+    positionHistory: string,
+    options?: { checkReply?: boolean },
+  ) => void;
   /**
    * 最終手（直前のプレイヤーの着手）を評価する。打ち切られたら null。
+   *
+   * @param options.skipDefense 受けの検査を省く（結果の `safeDefense` は null）
    */
-  evaluateMove: (moveHistory: string) => Promise<CoachEvalResult | null>;
+  evaluateMove: (
+    moveHistory: string,
+    options?: { skipDefense?: boolean },
+  ) => Promise<CoachEvalResult | null>;
   /**
    * 評価を打ち切る（締切の超過）。評価が待っている先読みも含め、走っている探索は
    * worker ごと止める。終わっている先読みの結果は残す。
@@ -188,7 +200,10 @@ export function createCoachEvalClient(
     }
   }
 
-  function precompute(positionHistory: string): void {
+  function precompute(
+    positionHistory: string,
+    options?: { checkReply?: boolean },
+  ): void {
     const key = splitMoves(positionHistory).join(" ");
     if (pre?.key === key) {
       return;
@@ -198,10 +213,18 @@ export function createCoachEvalClient(
     dropPendingEval();
     stopIfBusy(wasBusy);
     pre = { key, id: ++nextId, result: undefined, waiters: [] };
-    post({ coachMode: "precompute", requestId: pre.id, moveHistory: key });
+    post({
+      coachMode: "precompute",
+      requestId: pre.id,
+      moveHistory: key,
+      ...(options?.checkReply ? { checkReply: true } : {}),
+    });
   }
 
-  function evaluateMove(moveHistory: string): Promise<CoachEvalResult | null> {
+  function evaluateMove(
+    moveHistory: string,
+    options?: { skipDefense?: boolean },
+  ): Promise<CoachEvalResult | null> {
     const moves = splitMoves(moveHistory);
     const history = moves.join(" ");
     const moveIndex = moves.length - 1;
@@ -234,6 +257,7 @@ export function createCoachEvalClient(
           moveHistory: history,
           moveIndex,
           precomputed: pre?.result ?? undefined,
+          ...(options?.skipDefense ? { skipDefense: true } : {}),
         });
       };
       if (pre && pre.result === undefined) {

@@ -26,6 +26,11 @@ export interface StoneLabel {
 // Props
 interface Props {
   boardState?: BoardState;
+  /**
+   * 打てる点の判定に使う盤（省略時は `boardState`）。`boardState` に表示だけの石
+   * （手順を見せる仮石）を重ねているとき、実際の盤を渡すと、仮石の点にも打てる。
+   */
+  occupancyBoardState?: BoardState;
   disabled?: boolean;
   stageSize?: number;
   allowOverwrite?: boolean;
@@ -45,6 +50,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   boardState: () =>
     new Array(15).fill(null).map(() => new Array(15).fill(null)),
+  occupancyBoardState: undefined,
   disabled: false,
   stageSize: 640,
   allowOverwrite: false,

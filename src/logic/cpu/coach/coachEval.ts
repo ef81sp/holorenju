@@ -39,6 +39,7 @@ import {
 import { detectForcedWin } from "../review/forcedWinDetection";
 import {
   wasmFindVCTSequence,
+  wasmFindVCFSequenceFromFirstMove,
   wasmFindVCTSequenceFromFirstMove,
   wasmFindVCTSequenceStrict,
 } from "../review/wasmAdapters";
@@ -52,6 +53,7 @@ import {
   fivePoints,
   opponentOf,
   withStone,
+  withoutStone,
 } from "./coachBoard";
 import { isBrokenByCounterFour } from "./coachCounterFour";
 import {
@@ -66,10 +68,13 @@ import {
   COACH_OPPONENT_WIN_MS,
   COACH_OWN_WIN_LIMITS,
   COACH_PLAYED_WIN_LIMITS,
+  COACH_REPLY_LINE_LIMITS,
+  type ReplyLineLimits,
   COACH_WIN_TREE_FIRST_MS,
   COACH_WIN_TREE_LIMITS,
   defenseCheckOptionsFor,
   defenseShareMs,
+  defenseVctOptionsFor,
   defenseVctMs,
   forcedLossOptionsFor,
   isInconclusive,
@@ -164,11 +169,118 @@ function vctTreeFrom(
 }
 
 /**
- * 手順 1・2: 着手前の盤で自分の詰みを探し、初手を検査する。
+ * 相手が打った手 `reply` が、相手の詰み（四追い・追い詰め）の初手か。
+ *
+ * 相手の詰みを検出していたのに、相手が別の手を打ったときに使う。その手から始まる
+ * 詰みが見つかれば、相手の詰みの手順に入ったと知らせられる（`coachMateNotice`）。
+ * ミセ四追い・両ミセ・三三・四四から始まる勝ちは、初手を指定した探索が無いので
+ * 拾えない（知らせないだけ）。
+ *
+ * 追い詰めは、自分の反撃の四で崩れないことまで確かめる（初手を指定した探索は、
+ * 反撃の四で崩れる手順も返す）。確かめ切れなければ null（知らせない側に倒す）。
+ * 確かめるのは反撃の四 1 回ぶんで、手順 4 の検出（どの深さの反撃の四でも手順を
+ * 捨てる厳しい側の探索）よりは弱い。初手を指定した厳しい側の探索が無いため。
+ *
+ * @param board `reply` を打つ前の盤面（探索中に一時的に石を置くが、戻して返す）
+ */
+export function findOpponentLineFrom(
+  board: BoardState,
+  reply: Position,
+  opponentColor: Color,
+  engine: WasmSearchEngine,
+  limits: ReplyLineLimits = COACH_REPLY_LINE_LIMITS,
+): CoachOpponentWin | null {
+  const vcf = wasmFindVCFSequenceFromFirstMove(
+    engine,
+    board,
+    reply,
+    opponentColor,
+    limits.vcf,
+  );
+  if (vcf) {
+    return {
+      type: vcf.isForbiddenTrap ? "forbidden-trap" : "vcf",
+      sequence: vcf.sequence,
+      immediateFive: false,
+      openFour:
+        vcf.sequence.length === 1 &&
+        isOpenFourFromOpenThree(board, reply, opponentColor),
+    };
+  }
+  const vct = wasmFindVCTSequenceFromFirstMove(
+    engine,
+    board,
+    reply,
+    opponentColor,
+    limits.vct,
+  );
+  if (
+    !vct ||
+    isBrokenByCounterFour(
+      board,
+      reply,
+      opponentColor,
+      engine,
+      limits.counterFourMs,
+    )
+  ) {
+    return null;
+  }
+  // 詰み木は別に取る（分岐を集める探索は 3 倍ほど遅い）。取れたら、手順も木の
+  // 探索のものに揃える（禁手を突く筋でも、打たれた手から始まる木なので見せられる）。
+  const withTree = wasmFindVCTSequenceFromFirstMove(
+    engine,
+    board,
+    reply,
+    opponentColor,
+    limits.tree,
+  );
+  const line = withTree?.tree ? withTree : vct;
+  return {
+    type: line.isForbiddenTrap ? "forbidden-trap" : "vct",
+    sequence: line.sequence,
+    tree: withTree?.tree ? orderByResistance(withTree.tree) : undefined,
+    immediateFive: false,
+    openFour: false,
+  };
+}
+
+/**
+ * 先読み（手順 1・2）: 着手前の盤で自分の詰みを探し、初手を検査する。
+ *
+ * `reply`（直前の相手の手）を渡すと、先に、その手が相手の詰みの初手かを調べる
+ * （`findOpponentLineFrom`）。見つかったら自分の詰みは探さない: 相手の四追いの
+ * 途中に自分の詰みは無く（五は探索前の即時判定が見る）、追い詰めの探索は、
+ * 自分に四追いがある局面では成立させない。先に調べるのは、知らせを相手の着手の
+ * すぐ後に出すため（自分の詰みの探索は数秒かかることがある）。
  *
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
+ * @param replyLimits 相手の手の確認の上限（テストで、負荷による時間切れを避ける
+ *   ために変えられる）
  */
 export function precomputeCoachEval(
+  board: BoardState,
+  color: Color,
+  engine: WasmSearchEngine,
+  reply?: Position,
+  replyLimits?: ReplyLineLimits,
+): CoachPrecomputeResult {
+  if (!reply) {
+    return precomputeOwnWin(board, color, engine);
+  }
+  const opponentLine = withoutStone(board, reply, () =>
+    findOpponentLineFrom(board, reply, opponentOf(color), engine, replyLimits),
+  );
+  if (opponentLine) {
+    return { ownWin: null, opponentLine };
+  }
+  return { ...precomputeOwnWin(board, color, engine), opponentLine: null };
+}
+
+/**
+ * 手順 1・2 の本体。
+ */
+function precomputeOwnWin(
   board: BoardState,
   color: Color,
   engine: WasmSearchEngine,
@@ -338,7 +450,6 @@ function timedLossCheck(
   if (ms < COACH_MIN_LOSS_CHECK_MS) {
     return "unknown";
   }
-  const startedAt = performance.now();
   const loss = checkForcedLoss(
     board,
     opponentColor,
@@ -348,6 +459,21 @@ function timedLossCheck(
   );
   if (loss) {
     return loss;
+  }
+  // 追い詰めは、検出（手順 4）と同じ深さで、反撃の四で崩れるかもしれない手順も
+  // 捨てずに探す（`defenseVctOptionsFor`）。見つかれば受けにならないとみなす。
+  const startedAt = performance.now();
+  const vct = wasmFindVCTSequence(
+    engine,
+    board,
+    opponentColor,
+    defenseVctOptionsFor(ms),
+  );
+  if (vct) {
+    return {
+      type: vct.isForbiddenTrap ? "forbidden-trap" : "vct",
+      sequence: vct.sequence,
+    };
   }
   return isInconclusive(performance.now() - startedAt, defenseVctMs(ms))
     ? "unknown"
@@ -423,8 +549,10 @@ function defenseHolds(
       if (loss === "unknown" || !canFollowUp) {
         return false;
       }
-      // 続きの候補には、その時点の残りを残りの候補で等分する（止めた後の検査は
-      // 詰みが見つかれば早く終わるので、使い残しを回す）。
+      // 続きの候補には、その時点の残りを配る（止めた後の検査は詰みが見つかれば
+      // 早く終わるので、使い残しを回す）。配り方は 1 段目と同じで、先頭に半分。
+      // 等分だと先頭でも追い詰めの持ち時間が 0.12 秒しかなく、0.07 秒かかる
+      // 探索が、負荷のかかった環境で「読み切れない」に倒れた（2026-12-01）。
       const followUps = defenseCandidates(board, color, loss.sequence).slice(
         0,
         FOUR_DEFENSE_FOLLOW_UPS,
@@ -436,7 +564,7 @@ function defenseHolds(
           color,
           stoneCount + 2,
           engine,
-          remainingMs() / (followUps.length - index),
+          defenseShareMs(index, followUps.length, remainingMs(), remainingMs()),
           depth + 1,
         ),
       );
@@ -492,7 +620,7 @@ export function nearbyDefenseCandidates(
  * 手順 5: 候補を順に検査し、最初に通った受けを返す。
  *
  * 1 段目は相手の手順と脅威の受け点（`defenseCandidates`）。全滅したら、残りの時間で
- * 石の近くの点（`nearbyDefenseCandidates`）を調べる。合計は `COACH_DEFENSE_BUDGET_MS`。
+ * 石の近くの点（`nearbyDefenseCandidates`）を調べる。合計は `budgetMs`。
  */
 function findSafeDefense(
   board: BoardState,
@@ -500,18 +628,23 @@ function findSafeDefense(
   sequence: Position[],
   played: Position,
   engine: WasmSearchEngine,
+  budgetMs: number,
 ): Position | null {
   const stoneCount = countStones(board);
   const startedAt = performance.now();
-  const remainingMs = (): number =>
-    COACH_DEFENSE_BUDGET_MS - (performance.now() - startedAt);
+  const remainingMs = (): number => budgetMs - (performance.now() - startedAt);
 
   const isSafe = (candidate: Position, shareMs: number): boolean =>
     defenseHolds(board, candidate, color, stoneCount, engine, shareMs);
 
   const candidates = defenseCandidates(board, color, sequence, played);
   for (const [index, candidate] of candidates.entries()) {
-    const shareMs = defenseShareMs(index, candidates.length, remainingMs());
+    const shareMs = defenseShareMs(
+      index,
+      candidates.length,
+      remainingMs(),
+      budgetMs,
+    );
     if (shareMs <= 0) {
       return null;
     }
@@ -562,12 +695,11 @@ function opponentVctTree(
       COACH_OPPONENT_TREE_OPTIONS,
     ),
   );
-  // 木の探索は検出と読む順が違うので、禁手を突く筋を返すことがある。検出は
-  // 「追い詰め」と呼んでいるので、呼び方と合わない木は使わない。
-  if (!result?.tree || result.isForbiddenTrap) {
-    return undefined;
-  }
-  return orderByResistance(result.tree);
+  // 木の探索は、同じ手順でも「禁手を突く筋」の印を付けて返すことがある（分岐の
+  // どこかが相手の禁手で決まる）。印が違っても、木は相手が打てば勝つ手順の集まり
+  // なので、そのまま見せる。呼び方は検出の種類（追い詰め）のまま
+  // （2026-12-01: 印で木を捨てていて、実対局で受けの分岐が出なかった）。
+  return result?.tree ? orderByResistance(result.tree) : undefined;
 }
 
 /**
@@ -576,6 +708,8 @@ function opponentVctTree(
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
  * @param played 実手（`board` 上では空点）
  * @param precomputed 先読みの結果。無ければ手順 1 から走る（結果は同じ）
+ * @param defenseBudgetMs 受けの検査（手順 5）の予算。テストで、負荷による時間切れを
+ *   避けるために変えられる
  */
 export function executeCoachEval(
   board: BoardState,
@@ -583,6 +717,7 @@ export function executeCoachEval(
   played: Position,
   engine: WasmSearchEngine,
   precomputed?: CoachPrecomputeResult,
+  defenseBudgetMs = COACH_DEFENSE_BUDGET_MS,
 ): CoachEvalResult {
   const { ownWin } = precomputed ?? precomputeCoachEval(board, color, engine);
 
@@ -625,7 +760,15 @@ export function executeCoachEval(
       playedWins: false,
       opponentWin: nori,
       safeDefense:
-        nori && findSafeDefense(board, color, nori.sequence, played, engine),
+        nori &&
+        findSafeDefense(
+          board,
+          color,
+          nori.sequence,
+          played,
+          engine,
+          defenseBudgetMs,
+        ),
     };
   }
   // 相手の詰みが「次の 1 手で五」か。種類は四追い（vcf）で返ってくるが、
@@ -664,6 +807,7 @@ export function executeCoachEval(
     loss.sequence,
     played,
     engine,
+    defenseBudgetMs,
   );
   return { ownWin: null, playedWins: false, opponentWin, safeDefense };
 }

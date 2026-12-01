@@ -29,6 +29,7 @@ import { useCpuPlayer } from "./composables/useCpuPlayer";
 import { useCpuDialogue } from "./composables/useCpuDialogue";
 import { useForbiddenMark } from "./composables/useForbiddenMark";
 import { useCpuGameFlow } from "./composables/useCpuGameFlow";
+import { THREAT_VIEW_ID } from "@/logic/cpu/coach/coachExplanation";
 import { useBoardAnnouncer } from "@/composables/useBoardAnnouncer";
 import { useCutinDisplay } from "@/composables/useCutinDisplay";
 import { useKeyboardNavigation } from "@/composables/useKeyboardNavigation";
@@ -319,7 +320,9 @@ const isLargeBoard = computed(() => preferencesStore.isLargeBoardForCpuPlay);
 
 /** 受けの欄の見出し。「相手の攻め」では、受けるのは自分。 */
 const branchTitle = computed(() =>
-  activeViewId.value === "threat" ? "自分の受けを選ぶ" : "相手の受けを選ぶ",
+  activeViewId.value === THREAT_VIEW_ID
+    ? "自分の受けを選ぶ"
+    : "相手の受けを選ぶ",
 );
 
 /** 盤面拡大の吹き出しの 1 ページの行数 */
@@ -389,6 +392,7 @@ const gameEndMessage = computed(() => {
           :stage-size="boardSize"
           :player-color="playerColor"
           :board-state="displayBoardState"
+          :occupancy-board-state="boardStore.board"
           :stone-labels="stoneLabels"
           :hidden-stone="hiddenStone ?? undefined"
           :marks="displayMarks"

@@ -15,6 +15,7 @@ import {
   COACH_OPPONENT_SEARCH_MS,
   COACH_OWN_WIN_LIMITS,
   defenseCheckOptionsFor,
+  defenseVctOptionsFor,
   defenseShareMs,
   COACH_PLAYED_WIN_LIMITS,
   COACH_WIN_TREE_LIMITS,
@@ -29,11 +30,11 @@ describe("指導対局の評価の時間上限", () => {
   });
 
   test("受けの検査の最小の時間では、探索 1 回の持ち時間が 1ms 以上になる", () => {
-    const { vcfOptions, vctOptions } = defenseCheckOptionsFor(
-      COACH_MIN_LOSS_CHECK_MS,
-    );
+    const { vcfOptions } = defenseCheckOptionsFor(COACH_MIN_LOSS_CHECK_MS);
     expect(vcfOptions?.timeLimit).toBeGreaterThanOrEqual(1);
-    expect(vctOptions?.timeLimit).toBeGreaterThanOrEqual(1);
+    expect(
+      defenseVctOptionsFor(COACH_MIN_LOSS_CHECK_MS).timeLimit,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   test("ノリ手の検査は、手順 4 の探索の代わりに走るので、それより長くしない", () => {
