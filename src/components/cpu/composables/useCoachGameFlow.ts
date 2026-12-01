@@ -11,6 +11,8 @@
  *   届いた応手・評価結果を破棄する
  * - デッドライン（CPU 応手準備完了 +DEFAULT_DEADLINE_MS）超過・評価エラーは介入なしで続行する
  * - 珠型/ブック内・提示手と同じ手の打ち直しは評価をスキップする
+ * - 相手の詰みの手順に入ったら、対局を止めずに知らせる（`coachMateNotice`。08 §6.9）。
+ *   その間は「ここに受ければ」の介入を出さない
  * - 介入は詰みの見逃しだけ（docs/coach-mode/08）。評価は詰み探索だけで、着手前の盤で
  *   決まる部分はプレイヤーの考慮中に先読みする（08 §3.5）
  */
@@ -23,6 +25,7 @@ import type {
   CoachChoice,
   CoachFlowStone,
   CoachIntervention,
+  CoachOpponentWin,
   CoachPrecomputeResult,
 } from "@/types/coach";
 import type { BoardState, Position } from "@/types/game";
@@ -54,6 +57,11 @@ import {
   type CoachFlowResult,
   type CoachFlowState,
 } from "@/logic/cpu/coach/coachFlowMachine";
+import {
+  buildMateNoticeExplanation,
+  decideMateNotice,
+  type CoachMateNotice,
+} from "@/logic/cpu/coach/coachMateNotice";
 import {
   shouldSkipCoaching,
   shouldSkipPrecompute,
@@ -170,6 +178,14 @@ export function useCoachGameFlow(
   let currentPlayed: Position | null = null;
   // 直前に提示した最善手（同じ手を打ち直したら評価スキップ用）。
   let pendingRedo: { moveIndex: number; bestMove: Position } | null = null;
+  // この手の後に見つかった相手の詰み（相手の応手がその初手なら知らせる）。
+  let currentOpponentWin: CoachOpponentWin | null = null;
+  // 相手の応手を置いた後に出す知らせ（後始末で表示する）。
+  let pendingNotice: CoachMateNotice | null = null;
+  // 前の手番で知らせを出したか（相手の詰みの手順に入っている）。
+  let inMateLine = false;
+  // 今の手を打つ前に、手順に入っていたか（知らせの言い方と、介入の抑止に使う）。
+  let wasInMateLine = false;
 
   function clearDeadline(): void {
     if (deadlineTimer) {
@@ -195,6 +211,11 @@ export function useCoachGameFlow(
       case "release":
         clearDeadline();
         applyCpuMove(effect.response.position);
+        // 応手で終局したら知らせるものは無い。
+        pendingNotice = cpuGameStore.isGameOver
+          ? null
+          : decideMateNotice(currentOpponentWin, effect.response.position);
+        inMateLine = pendingNotice !== null;
         break;
       case "intervene":
         showIntervention(effect.intervention);
@@ -278,11 +299,30 @@ export function useCoachGameFlow(
    */
   function finish(): void {
     endLifecycle();
+    const notice = pendingNotice;
+    pendingNotice = null;
     if (pendingRedo) {
       showRedoGuide(pendingRedo.bestMove);
+    } else if (notice) {
+      showMateNotice(notice);
     } else {
       view.reset();
     }
+  }
+
+  /**
+   * 相手の詰みの手順に入ったことを知らせる。選択肢は出さない（対局は止めない）。
+   * 手順は「相手の攻め」のビューで見られる。次に着手した時点で消える。
+   */
+  function showMateNotice(notice: CoachMateNotice): void {
+    view.reset();
+    view.showExplanation(
+      buildMateNoticeExplanation(notice, {
+        playerColor: playerColor(),
+        continued: wasInMateLine,
+      }),
+      null,
+    );
   }
 
   function recordEvent(choice: CoachChoice): void {
@@ -345,6 +385,10 @@ export function useCoachGameFlow(
     const generation = ++activeGeneration;
     state = initialCoachFlowState();
     currentIntervention = null;
+    currentOpponentWin = null;
+    pendingNotice = null;
+    // この手を打つ前から、相手の詰みの手順に入っていたか。
+    wasInMateLine = inMateLine;
     currentMoveIndex = moveIndex;
     currentPlayed = playedMove;
     isActive.value = true;
@@ -373,8 +417,13 @@ export function useCoachGameFlow(
     const evalStartedAt = performance.now();
     evaluateMove(moveHistory)
       .then((result) => {
-        const intervention =
+        currentOpponentWin = result?.opponentWin ?? null;
+        const decided =
           result && playedMove ? decideIntervention(result, playedMove) : null;
+        // 相手の詰みの手順に入っている間は、「ここに受ければ」の介入を出さない
+        // （確かめた手順の途中で、別の受けを勧めることになる。知らせで伝える）。
+        const intervention =
+          wasInMateLine && decided?.category === "allowedLoss" ? null : decided;
         if (import.meta.env.DEV) {
           console.warn(
             `[coach] eval done in ${Math.round(performance.now() - evalStartedAt)}ms`,
@@ -484,6 +533,10 @@ export function useCoachGameFlow(
     endLifecycle();
     view.reset();
     pendingRedo = null;
+    currentOpponentWin = null;
+    pendingNotice = null;
+    inMateLine = false;
+    wasInMateLine = false;
     state = initialCoachFlowState();
     state.phase = "settled";
   }

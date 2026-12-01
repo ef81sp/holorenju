@@ -46,7 +46,7 @@ const WIN_TYPE_LABEL: Record<ForcedWinType, string> = {
 };
 
 /** 相手の詰み筋 → 連珠用語（allowedLoss） */
-const THREAT_LABEL: Record<ForcedLossType, string> = {
+export const THREAT_LABEL: Record<ForcedLossType, string> = {
   vcf: "四追い",
   vct: "追い詰め",
   "mise-vcf": "ミセ手からの四追い",

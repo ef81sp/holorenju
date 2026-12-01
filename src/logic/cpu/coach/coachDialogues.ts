@@ -356,6 +356,41 @@ export function buildThreatViewMessage(
 }
 
 /**
+ * 相手の詰みの手順に入ったときの知らせ（`coachMateNotice`）。対局は止めない。
+ *
+ * @param viewLabel 手順を見せるビューのボタン文言
+ * @param continued 前の手番でも知らせていたか（続きは短く言う）
+ */
+export function buildMateNoticeLead(
+  character: CoachCharacter,
+  threatLabel: string,
+  viewLabel: string,
+  continued: boolean,
+): CoachExplanationMessage {
+  const where = `手順は「${viewLabel}」で見られるからね。`;
+  return {
+    text: continued
+      ? `相手の${threatLabel}が続いているよ。${where}`
+      : `相手の${threatLabel}が決まる形に入っちゃったよ。もう受けが無いんだ。${where}`,
+    emotion: EMOTION[character].think,
+  };
+}
+
+/** 知らせの「相手の攻め」ビューのセリフ（盤の番号と対で読む）。 */
+export function buildMateNoticeViewMessage(
+  character: CoachCharacter,
+  hasBranches: boolean,
+): CoachExplanationMessage {
+  const lead = "盤の番号の順に進むんだ。1は相手がいま打った手だよ。";
+  return {
+    text: hasBranches
+      ? `${lead}自分の受けは右で選べるよ。どう受けても決まっちゃうんだ。`
+      : `${lead}自分の色の石は受けの想定だよ。`,
+    emotion: EMOTION[character].think,
+  };
+}
+
+/**
  * 「打ち直す」を選んだ直後のガイドセリフ（02 §2.5）。
  *
  * 打ち直しで盤が戻ると解説の吹き出しもマークも消えるため、提示手を覚えて
