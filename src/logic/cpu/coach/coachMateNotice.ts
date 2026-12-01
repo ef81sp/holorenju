@@ -9,7 +9,11 @@
  * 確かめた手順ではないので、見せられるものが無い。
  */
 
-import type { CoachExplanation, CoachOpponentWin } from "@/types/coach";
+import type {
+  CoachExplanation,
+  CoachExplanationView,
+  CoachOpponentWin,
+} from "@/types/coach";
 import type { Position } from "@/types/game";
 import type { ForcedLossType, ForcedWinNode } from "@/types/review";
 
@@ -19,12 +23,19 @@ import {
   buildMateNoticeViewMessage,
   COACH_SPEAKER,
 } from "./coachDialogues";
-import { buildAlternatingStones, THREAT_LABEL } from "./coachExplanation";
+import {
+  buildAlternatingStones,
+  THREAT_VIEW_ID,
+  THREAT_VIEW_LABEL,
+  threatLabelFor,
+} from "./coachExplanation";
 import { resolveFlowLine } from "./coachFlowBranches";
 
 /** 相手の詰みの手順に入ったという事実（相手が打った手から始まる）。 */
 export interface CoachMateNotice {
   type: ForcedLossType;
+  /** 詰みの呼び方（介入の解説と同じ決め方） */
+  threatLabel: string;
   /** [相手が打った手, 自分の受け, 相手の攻め, …] の交互列 */
   sequence: Position[];
   /** 詰み木（根が相手の打った手。あれば自分の受けを選んでたどれる） */
@@ -45,22 +56,27 @@ export function decideMateNotice(
     return null;
   }
   const { type, sequence, tree } = opponentWin;
+  const labelOf = (moves: readonly Position[]): string =>
+    threatLabelFor(type, moves, {
+      openFour: opponentWin.openFour,
+      nori: opponentWin.nori !== undefined,
+    });
   // 詰み木は検出とは別の探索で取るので、初手が検出の手順と違うことがある。
   // どちらも確かめた詰みなので、打たれた手と合う方を使う。
   if (tree && isSamePosition(tree.attackerMove, reply)) {
-    return { type, sequence: resolveFlowLine(tree).moves, tree };
+    const { moves } = resolveFlowLine(tree);
+    return { type, threatLabel: labelOf(moves), sequence: moves, tree };
   }
   const [first] = sequence;
   if (first && isSamePosition(first, reply)) {
-    return { type, sequence };
+    return { type, threatLabel: labelOf(sequence), sequence };
   }
   return null;
 }
 
 /** 既定のビュー（盤に何も重ねない）と、手順のビューの id・ボタン文言。 */
 const BOARD_VIEW = { id: "board", label: "今の局面" };
-/** 「相手の攻め」は介入の解説と同じ id（右パネルの「自分の受けを選ぶ」の見出しに使う）。 */
-const THREAT_VIEW = { id: "threat", label: "相手の攻め" };
+const THREAT_VIEW = { id: THREAT_VIEW_ID, label: THREAT_VIEW_LABEL };
 
 /**
  * 知らせの解説（導入と 2 つのビュー）を組み立てる。
@@ -73,18 +89,30 @@ export function buildMateNoticeExplanation(
 ): CoachExplanation {
   const opponentColor = opts.playerColor === "black" ? "white" : "black";
   const [reply] = notice.sequence;
+  // 手順が相手の 1 手だけ（達四・四四・三三・両ミセなど）なら、盤に重ねて見せる
+  // ものが無い（いま打たれた石がそのまま手順のすべて）。ビューは既定の 1 つにする。
+  const hasLine = notice.sequence.length >= 2;
+  const lead = buildMateNoticeLead(
+    COACH_SPEAKER,
+    notice.threatLabel,
+    hasLine ? THREAT_VIEW.label : null,
+    opts.continued,
+  );
+  const boardView: CoachExplanationView = {
+    ...BOARD_VIEW,
+    messages: [],
+    marks: [],
+  };
+  if (!hasLine) {
+    return { lead, views: [boardView] };
+  }
   const hasBranches =
     notice.tree !== undefined &&
     resolveFlowLine(notice.tree).branchPoints.length > 0;
   return {
-    lead: buildMateNoticeLead(
-      COACH_SPEAKER,
-      THREAT_LABEL[notice.type],
-      THREAT_VIEW.label,
-      opts.continued,
-    ),
+    lead,
     views: [
-      { ...BOARD_VIEW, messages: [], marks: [] },
+      boardView,
       {
         ...THREAT_VIEW,
         messages: [buildMateNoticeViewMessage(COACH_SPEAKER, hasBranches)],

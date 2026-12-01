@@ -260,6 +260,8 @@ export type CoachWorkerRequest =
       moveHistory: string;
       moveIndex: number;
       precomputed?: CoachPrecomputeResult;
+      /** 受けの検査（手順 5）を省く。相手の詰みの手順に入っている間は使わない */
+      skipDefense?: boolean;
     };
 
 /** worker の応答: warmup の完了。 */

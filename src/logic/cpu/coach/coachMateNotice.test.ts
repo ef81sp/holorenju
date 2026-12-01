@@ -93,14 +93,58 @@ describe("buildMateNoticeExplanation", () => {
     );
   });
 
-  test("続いている間は短く言う", () => {
+  test("続いている間は短く言う（詰みの種類は途中で変わるので言わない）", () => {
     const { lead } = buildMateNoticeExplanation(notice, {
       playerColor: "black",
       continued: true,
     });
     expect(lead.text).toBe(
-      "相手の追い詰めが続いているよ。手順は「相手の攻め」で見られるからね。",
+      "まだ相手の攻めが続いているよ。手順は「相手の攻め」で見られるからね。",
     );
+  });
+
+  test("詰みが相手の 1 手だけなら、手順のビューは作らず、呼び方も 1 手用にする", () => {
+    // 相手が達四を打った（次に五）。盤に重ねて見せる手順が無い。
+    const single = decideMateNotice(
+      win({ type: "vcf", sequence: [p("G8")], openFour: true }),
+      p("G8"),
+    )!;
+    const first = buildMateNoticeExplanation(single, {
+      playerColor: "black",
+      continued: false,
+    });
+    expect(first.lead.text).toBe(
+      "相手の達四が決まる形に入っちゃったよ。もう受けが無いんだ。",
+    );
+    expect(first.views.map((v) => v.id)).toEqual(["board"]);
+    const again = buildMateNoticeExplanation(single, {
+      playerColor: "black",
+      continued: true,
+    });
+    expect(again.lead.text).toBe("まだ相手の攻めが続いているよ。");
+  });
+
+  test("ノリ手は、止める手・自分の受けを除いた手順で呼び方を決める", () => {
+    // [四を止める手, 自分の受け, 相手の達四]。残る詰みは四 1 つ。
+    const nori = decideMateNotice(
+      win({
+        type: "vcf",
+        sequence: [p("G8"), p("G6"), p("G10")],
+        nori: { block: p("G8"), reply: p("G6"), shape: "four" },
+      }),
+      p("G8"),
+    )!;
+    const { lead, views } = buildMateNoticeExplanation(nori, {
+      playerColor: "black",
+      continued: false,
+    });
+    expect(lead.text).toContain("相手の止められない四が決まる形");
+    // 1 は相手がいま打った手（止める手）、2 は自分の受け。
+    expect(views[1]!.stones!.map((s) => s.color)).toEqual([
+      "white",
+      "black",
+      "white",
+    ]);
   });
 
   test("ビューは「今の局面」と「相手の攻め」。既定は盤に何も重ねない", () => {

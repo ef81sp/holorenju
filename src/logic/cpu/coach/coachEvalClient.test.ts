@@ -211,6 +211,15 @@ describe("createCoachEvalClient: 評価", () => {
     });
   });
 
+  test("受けの検査を省く指定は、評価の要求に載せる", () => {
+    const { client, current } = setup();
+    client.evaluateMove("H8 I9 I8", { skipDefense: true });
+    expect(current().lastRequest).toMatchObject({
+      coachMode: "eval",
+      skipDefense: true,
+    });
+  });
+
   test("先読みが走っている間に着手したら、worker を止めずに応答を待ってから評価を送る", async () => {
     const { client, workers, current } = setup();
     client.precompute("H8 I9");

@@ -66,6 +66,8 @@ export async function handleCoachRequest(
         parseMove(played),
         engine,
         request.precomputed,
+        // 予算 0 なら、受けの候補を 1 つも検査せずに「受け無し」で返る。
+        request.skipDefense ? 0 : undefined,
       ),
     };
   } catch (error) {

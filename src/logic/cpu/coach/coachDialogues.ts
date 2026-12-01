@@ -358,19 +358,21 @@ export function buildThreatViewMessage(
 /**
  * 相手の詰みの手順に入ったときの知らせ（`coachMateNotice`）。対局は止めない。
  *
- * @param viewLabel 手順を見せるビューのボタン文言
- * @param continued 前の手番でも知らせていたか（続きは短く言う）
+ * @param viewLabel 手順を見せるビューのボタン文言（見せる手順が無ければ null）
+ * @param continued 前の手番でも知らせていたか（続きは短く言う。詰みの種類は
+ *   手順の途中で変わる（追い詰め → 四追いなど）ので、続きでは言わない）
  */
 export function buildMateNoticeLead(
   character: CoachCharacter,
   threatLabel: string,
-  viewLabel: string,
+  viewLabel: string | null,
   continued: boolean,
 ): CoachExplanationMessage {
-  const where = `手順は「${viewLabel}」で見られるからね。`;
+  const where =
+    viewLabel === null ? "" : `手順は「${viewLabel}」で見られるからね。`;
   return {
     text: continued
-      ? `相手の${threatLabel}が続いているよ。${where}`
+      ? `まだ相手の攻めが続いているよ。${where}`
       : `相手の${threatLabel}が決まる形に入っちゃったよ。もう受けが無いんだ。${where}`,
     emotion: EMOTION[character].think,
   };

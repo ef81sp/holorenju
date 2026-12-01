@@ -183,6 +183,9 @@ export function useCoachGameFlow(
   // 相手の応手を置いた後に出す知らせ（後始末で表示する）。
   let pendingNotice: CoachMateNotice | null = null;
   // 前の手番で知らせを出したか（相手の詰みの手順に入っている）。
+  // 確かめられたときだけ真にする。待った・リマッチ・締切の超過・評価を省いた手の
+  // 後は偽に戻す（その局面が手順の途中かどうかを確かめていない。偽なら通常の
+  // 介入に戻るだけで、誤った知らせにはならない）。
   let inMateLine = false;
   // 今の手を打つ前に、手順に入っていたか（知らせの言い方と、介入の抑止に使う）。
   let wasInMateLine = false;
@@ -362,6 +365,7 @@ export function useCoachGameFlow(
       isSamePosition(playedMove, pendingRedo.bestMove)
     ) {
       pendingRedo = null;
+      inMateLine = false;
       const approval = buildApprovalMessage(
         toCoachCharacter(cpuCharacter.value),
       );
@@ -377,6 +381,7 @@ export function useCoachGameFlow(
 
     // 珠型/ブック内はスキップ → 通常の CPU 応手。
     if (shouldSkipCoaching(historyString(), moveIndex)) {
+      inMateLine = false;
       await plainCpuMove();
       return;
     }
@@ -415,8 +420,13 @@ export function useCoachGameFlow(
 
     // 評価（介入判定は評価完了で即分岐）。
     const evalStartedAt = performance.now();
-    evaluateMove(moveHistory)
+    // 相手の詰みの手順に入っている間は、受けの検査を省く（結果を使わないのに、
+    // 受けが無い局面では予算を使い切り、相手の応手を待たせる）。
+    evaluateMove(moveHistory, { skipDefense: wasInMateLine })
       .then((result) => {
+        if (generation !== activeGeneration) {
+          return;
+        }
         currentOpponentWin = result?.opponentWin ?? null;
         const decided =
           result && playedMove ? decideIntervention(result, playedMove) : null;
@@ -527,7 +537,10 @@ export function useCoachGameFlow(
     activeGeneration++;
     // 評価も先読みも止める（走っていなければ worker はそのまま）。
     cancelEval();
-    if (isActive.value) {
+    // 介入の途中か、盤に指導の表示（打ち直しのガイド、相手の詰みの知らせ）が
+    // 残っていれば、そのセリフも消す（表示だけ消えてセリフが残ると、案内している
+    // ボタンが無い）。
+    if (isActive.value || view.explanationViews.value.length > 0) {
       clearDialogue();
     }
     endLifecycle();
