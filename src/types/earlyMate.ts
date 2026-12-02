@@ -10,6 +10,8 @@
  * - 即詰み: 詰み手数が 13 以下
  */
 
+import type { Position } from "./game";
+
 /** 止める対象の形。 */
 export type ThreeShape = "三" | "トビ三";
 
@@ -56,3 +58,38 @@ export interface EarlyMateProblem {
   /** 出題しないが負ける止め手 */
   losing: EarlyMateLosingMove[];
 }
+
+/**
+ * 第 2 段の探索の口。返す手順は、検査（相手の反撃の四で崩れないか）を通ったものだけ。
+ * 判定（src/logic/earlyMate/attackJudge）が使い、画面では worker 越しの窓口
+ * （src/logic/cpu/earlyMate/earlyMateClient）が実装する。
+ */
+export interface EarlyMateSearcher {
+  /** 局面（攻め番）の勝ち手順。無ければ null */
+  findWin(history: string): Promise<Position[] | null>;
+  /** `move` から始まる勝ち手順。無ければ null */
+  findWinFrom(history: string, move: Position): Promise<Position[] | null>;
+}
+
+/**
+ * 探索の worker（earlyMate.worker）への要求。局面は棋譜の文字列で渡す
+ * （worker は状態を持たない）。
+ *
+ * - warmup: WASM を読み込むだけ
+ * - findWin: 局面（攻め番）の勝ち手順
+ * - findWinFrom: move から始まる勝ち手順
+ */
+export type EarlyMateWorkerRequest =
+  | { earlyMate: "warmup" }
+  | { earlyMate: "findWin"; requestId: number; history: string }
+  | {
+      earlyMate: "findWinFrom";
+      requestId: number;
+      history: string;
+      move: Position;
+    };
+
+/** worker の応答。line は検査済みの勝ち手順（無ければ、または失敗したら null）。 */
+export type EarlyMateWorkerResponse =
+  | { mode: "earlyMateWarmup" }
+  | { mode: "earlyMateLine"; requestId: number; line: Position[] | null };

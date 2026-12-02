@@ -9,6 +9,7 @@ import type { EarlyMateCandidate } from "../types/earlyMate.ts";
 
 import {
   DIFF_MIN,
+  EXCLUDED,
   selectProblems,
   SOKU_MAX,
   summarizeSelection,
@@ -170,6 +171,12 @@ describe("selectProblems", () => {
     expect(p?.losing).toEqual([{ move: "G14", mate: null }]);
   });
 
+  it("EXCLUDED の局面は、採用条件を満たしても採用しない", () => {
+    const [excluded] = EXCLUDED;
+    expect(excluded).toBeDefined();
+    expect(selectProblems([candidate({ moves: excluded?.moves })])).toEqual([]);
+  });
+
   it("珠形名、棋譜の順に並べ、1 から問番号を振る", () => {
     const out = selectProblems([
       candidate({ jushu: "雨月", moves: "H8 H9 I8 G7 J8 K8 G9" }),
@@ -211,15 +218,18 @@ describe("同梱する問題データ", () => {
         summary.rejectedRightNotSlower +
         summary.rejectedMistakeTooSlow +
         summary.rejectedRightAlsoSoku +
-        summary.rejectedDiffTooSmall,
+        summary.rejectedDiffTooSmall +
+        summary.rejectedExcluded,
     ).toBe(290);
+    expect(summary.rejectedExcluded).toBe(EXCLUDED.length);
     expect(summary).toMatchInlineSnapshot(`
       {
-        "adopted": 147,
-        "adoptedByDiff": 92,
+        "adopted": 146,
+        "adoptedByDiff": 91,
         "adoptedNoMate": 55,
         "candidates": 290,
         "rejectedDiffTooSmall": 26,
+        "rejectedExcluded": 1,
         "rejectedMistakeTooSlow": 46,
         "rejectedRightAlsoSoku": 31,
         "rejectedRightNotSlower": 40,

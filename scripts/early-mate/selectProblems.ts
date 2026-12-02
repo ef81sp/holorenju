@@ -35,12 +35,28 @@ export const SOKU_MAX = 13;
 /** 正着に詰みがあっても採用する、誤着との詰み手数の差の下限。 */
 export const DIFF_MIN = 6;
 
+/**
+ * 採用条件は満たすが、出題できない局面（棋譜で指す）。
+ *
+ * 第 2 段（誤着の局面を詰ませる）では、アプリ内の探索が、反撃の四で崩れないと
+ * 確かめた勝ち手順を出せなければならない（src/logic/cpu/earlyMate/findWin.ts）。
+ * 出せるかどうかは src/logic/cpu/earlyMate/allProblems.perf.test.ts が全問で確かめる。
+ */
+export const EXCLUDED: { moves: string; reason: string }[] = [
+  {
+    moves: "H8 I9 J7 G9 H5 H9 J9 I6 J8",
+    reason:
+      "誤着 J10 の後、探索が出す手順（I8 から）が反撃の四で崩れる。Rapfi は 13 手以内の詰みありとするが、その筋を探索が見つけられない",
+  },
+];
+
 type Verdict =
   | { kind: "adopted"; problem: Omit<EarlyMateProblem, "id">; noMate: boolean }
   | { kind: "rightNotSlower" }
   | { kind: "mistakeTooSlow" }
   | { kind: "rightAlsoSoku" }
-  | { kind: "diffTooSmall" };
+  | { kind: "diffTooSmall" }
+  | { kind: "excluded" };
 
 /** 測定のうち最短の詰み手数（どれも詰みなしなら null）。 */
 function shortest(mates: (number | null)[]): number | null {
@@ -79,6 +95,10 @@ function judge(c: EarlyMateCandidate): Verdict {
   }
   if (best !== null && best - mistakeMate < DIFF_MIN) {
     return { kind: "diffTooSmall" };
+  }
+
+  if (EXCLUDED.some((x) => x.moves === c.moves)) {
+    return { kind: "excluded" };
   }
 
   const okRights = rights.filter(
@@ -141,6 +161,8 @@ export interface SelectionSummary {
   rejectedRightAlsoSoku: number;
   /** 除外: 差が DIFF_MIN 手に満たない */
   rejectedDiffTooSmall: number;
+  /** 除外: 採用条件は満たすが出題できない（EXCLUDED） */
+  rejectedExcluded: number;
 }
 
 /** 採否の内訳。 */
@@ -159,6 +181,7 @@ export function summarizeSelection(
     rejectedMistakeTooSlow: count((v) => v.kind === "mistakeTooSlow"),
     rejectedRightAlsoSoku: count((v) => v.kind === "rightAlsoSoku"),
     rejectedDiffTooSmall: count((v) => v.kind === "diffTooSmall"),
+    rejectedExcluded: count((v) => v.kind === "excluded"),
   };
 }
 
