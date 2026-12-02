@@ -15,27 +15,29 @@ import { createEarlyMateFlow, type FlowDeps, hasMark } from "./earlyMateFlow";
 
 const pos = (move: string): Position => parseMove(move);
 
-// 黒: H8 I8 J8（横の三）。7 手なので白が受け、黒が攻める。
-// 「誤着」O1 の後、黒 K8 で達四（五の点は G8 と L8）
+// 黒: H8 I8（横の二）と H10 I10 J10（横の三）。9 手なので白が受け、黒が攻める。
+// 「誤着」O1 の後の勝ち手順は、黒 J8（三）→ 白 K8 → 黒 K10（棒四。五の点は G10 と L10）。
+// 詰みは、止められない四（棒四・四四）ができたところで終わる
 const problem: EarlyMateProblem = {
   id: 1,
-  moves: "H8 A1 I8 C1 J8 E1 O15",
+  moves: "H8 A1 I8 C1 H10 E1 I10 O15 J10",
   jushu: "花月",
   shape: "三",
-  right: ["G8"],
+  right: ["G10"],
   rightNatsu: [],
-  rightMate: { G8: null },
+  rightMate: { G10: null },
   mistakes: [{ move: "O1", kind: "VCF", mate: 5, seq: "K8" }],
   losing: [],
 };
 const other: EarlyMateProblem = { ...problem, id: 2, jushu: "浦月" };
-// 6 手なので黒が受ける
+// 8 手なので黒が受ける
 const blackDefends: EarlyMateProblem = {
   ...problem,
   id: 3,
-  moves: "H8 A1 I8 C1 J8 E1",
+  moves: "H8 A1 I8 C1 H10 E1 I10 O15",
 };
-const MATE_START = "H8 A1 I8 C1 J8 E1 O15 O1";
+const MATE_START = "H8 A1 I8 C1 H10 E1 I10 O15 J10 O1";
+const WIN_LINE = ["J8", "K8", "K10"];
 
 interface Harness {
   flow: ReturnType<typeof createEarlyMateFlow>;
@@ -52,7 +54,7 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
   const records: RecordDelta[] = [];
   const findWin = vi.fn((history: string) =>
     Promise.resolve<Position[] | null>(
-      history === MATE_START ? [pos("K8")] : null,
+      history === MATE_START ? WIN_LINE.map(pos) : null,
     ),
   );
   const findWinFrom = vi.fn(() => Promise.resolve<Position[] | null>(null));
@@ -88,7 +90,7 @@ describe("earlyMateFlow: 受け（第 1 段）", () => {
     h.flow.start(problem);
     expect(h.flow.phase.value).toBe("defense");
     expect(h.flow.statement.value).toBe("白番。正しく受けよ。");
-    expect(h.flow.stones.value).toHaveLength(7);
+    expect(h.flow.stones.value).toHaveLength(9);
     expect(h.flow.sideToMove.value).toBe("white");
     expect(h.flow.canPlace.value).toBe(true);
     expect(h.lastSaid()).toBe("相手の活三を止める手を選んでね");
@@ -97,14 +99,14 @@ describe("earlyMateFlow: 受け（第 1 段）", () => {
   it("正着を答えると答え合わせになり、石を置き、誤着の位置に印を出して、記録する", async () => {
     const h = harness();
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.flow.phase.value).toBe("answered");
     // 選んだ石には「正」と書く
-    expect(labels(h)).toContain("G8:正");
+    expect(labels(h)).toContain("G10:正");
     expect(hasMark(h.flow.marks.value, "mistake", pos("O1"))).toBe(true);
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 1 }]);
     expect(h.lastSaid()).toBe(
-      "正解！G8 なら即詰みは無いよ。O1 だと 5 手で詰まされちゃう",
+      "正解！G10 なら即詰みは無いよ。O1 だと 5 手で詰まされちゃう",
     );
     expect(h.flow.canPlace.value).toBe(false);
     expect(h.flow.canStartMate.value).toBe(true);
@@ -116,23 +118,23 @@ describe("earlyMateFlow: 受け（第 1 段）", () => {
     await h.flow.place(pos("O1"));
     // 選んだ石には「誤」と書く
     expect(labels(h)).toContain("O1:誤");
-    expect(hasMark(h.flow.marks.value, "right", pos("G8"))).toBe(true);
+    expect(hasMark(h.flow.marks.value, "right", pos("G10"))).toBe(true);
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 0 }]);
   });
 
   it("答えたら、詰みの最初の局面の勝ち手順を先読みする", async () => {
     const h = harness();
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.findWin).toHaveBeenCalledWith(MATE_START);
   });
 
   it("禁手は答えにしない: 受け待ちのまま、印と台詞だけ出す", async () => {
     const h = harness({ isForbidden: () => true });
     h.flow.start(blackDefends);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.flow.phase.value).toBe("defense");
-    expect(h.flow.stones.value).toHaveLength(6);
+    expect(h.flow.stones.value).toHaveLength(8);
     expect(h.records).toEqual([]);
     expect(h.lastSaid()).toBe("そこは禁手で打てないよ");
   });
@@ -148,7 +150,7 @@ describe("earlyMateFlow: 受け（第 1 段）", () => {
 describe("earlyMateFlow: 詰み（第 2 段）", () => {
   async function toMate(h: Harness): Promise<void> {
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     await h.flow.startMate();
   }
 
@@ -158,7 +160,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     expect(h.flow.phase.value).toBe("mate");
     expect(h.flow.statement.value).toBe("黒番。詰ませよ。");
     expect(labels(h)).toContain("O1:誤");
-    expect(labels(h)).not.toContain("G8:正");
+    expect(labels(h)).not.toContain("G10:正");
     expect(h.flow.marks.value).toEqual([]);
     expect(h.records[1]).toEqual({ mateTried: 1 });
     expect(h.lastSaid()).toBe("O1 と受けた場合の局面だよ。黒で詰ませてみよう");
@@ -176,7 +178,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     const h = harness();
     h.findWin.mockImplementation(() => Promise.resolve(null));
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     await h.flow.startMate();
     expect(h.flow.phase.value).toBe("answered");
     expect(h.records).toHaveLength(1);
@@ -184,37 +186,46 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     // この問題では、もう詰みを始められない（押すたびに探索し直さない）
     expect(h.flow.canStartMate.value).toBe(false);
     h.flow.retry();
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.flow.canStartMate.value).toBe(true);
   });
 
-  it("認められた手を打つと、受けの応手が置かれ、続きを打てる。五で終了し、達成を記録する", async () => {
+  it("認められた手を打つと、受けの応手が置かれ、続きを打てる。棒四で終了し、達成を記録する", async () => {
     const h = harness();
     await toMate(h);
-    await h.flow.place(pos("K8"));
-    // 攻め手と受けの 2 石が増える（受けは五の点 G8 か L8 の一方）
-    expect(h.flow.stones.value).toHaveLength(10);
-    expect(labels(h)).toContain("K8:9");
+    await h.flow.place(pos("J8"));
+    // 攻め手と受けの 2 石が増える
+    expect(h.flow.stones.value).toHaveLength(12);
+    expect(labels(h)).toContain("J8:11");
+    expect(labels(h)).toContain("K8:12");
     expect(h.flow.phase.value).toBe("mate");
-    const taken = labels(h).includes("G8:10") ? "L8" : "G8";
-
     // 受けの後、フブキが受けた点を言う
-    const reply = taken === "G8" ? "L8" : "G8";
-    expect(h.lastSaid()).toBe(`相手は ${reply} と受けたよ。続けて攻めよう`);
+    expect(h.lastSaid()).toBe("相手は K8 と受けたよ。続けて攻めよう");
 
-    await h.flow.place(pos(taken));
+    // 棒四ができたところで終わる（相手の受けも、五も打たせない）
+    await h.flow.place(pos("K10"));
     expect(h.flow.phase.value).toBe("done");
-    expect(h.lastSaid()).toBe("五ができたね。これで詰みだよ");
+    expect(h.flow.stones.value).toHaveLength(13);
+    expect(h.lastSaid()).toBe("棒四ができたね。これで詰みだよ");
     expect(h.flow.statement.value).toBe("詰み。");
     expect(h.flow.finished.value).toBe(true);
     expect(h.records[2]).toEqual({ mateSolved: 1 });
+  });
+
+  it("手順を飛ばして、いきなり棒四を打っても終了する", async () => {
+    const h = harness();
+    await toMate(h);
+    await h.flow.place(pos("K10"));
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.records[2]).toEqual({ mateSolved: 1 });
+    expect(h.findWinFrom).not.toHaveBeenCalled();
   });
 
   it("四でも三でもない手は認めず、盤は変えない", async () => {
     const h = harness();
     await toMate(h);
     await h.flow.place(pos("A15"));
-    expect(h.flow.stones.value).toHaveLength(8);
+    expect(h.flow.stones.value).toHaveLength(10);
     expect(h.lastSaid()).toBe("その手だと詰みを確かめられないよ");
     expect(h.findWinFrom).not.toHaveBeenCalled();
   });
@@ -223,12 +234,11 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     const h = harness();
     await toMate(h);
     h.flow.hint();
-    expect(hasMark(h.flow.marks.value, "hint", pos("K8"))).toBe(true);
-    expect(h.lastSaid()).toBe("K8 はどうかな");
+    expect(hasMark(h.flow.marks.value, "hint", pos("J8"))).toBe(true);
+    expect(h.lastSaid()).toBe("J8 はどうかな");
 
-    await h.flow.place(pos("K8"));
-    const taken = labels(h).includes("G8:10") ? "L8" : "G8";
-    await h.flow.place(pos(taken));
+    await h.flow.place(pos("J8"));
+    await h.flow.place(pos("K10"));
     expect(h.flow.phase.value).toBe("done");
     expect(h.records).toHaveLength(2);
   });
@@ -243,8 +253,8 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
           release = resolve;
         }),
     );
-    // 手順と違う三（G8）は、探索の結果を待つ
-    const placing = h.flow.place(pos("G8"));
+    // 手順と違う三（G8。H8 I8 と並ぶ）は、探索の結果を待つ
+    const placing = h.flow.place(parseMove("G8"));
     await Promise.resolve();
     expect(h.flow.canPlace.value).toBe(false);
     expect(h.flow.canHint.value).toBe(false);
@@ -265,8 +275,8 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     const placing = h.flow.place(pos("L8"));
     await Promise.all([first, second, placing]);
     expect(h.flow.phase.value).toBe("done");
-    // 誤着までの 8 石 + 攻め・受け・五の 3 石。同じ手が 2 回入っていない
-    expect(h.flow.stones.value).toHaveLength(11);
+    // 誤着までの 10 石 + 攻め・受け・棒四の 3 石。同じ手が 2 回入っていない
+    expect(h.flow.stones.value).toHaveLength(13);
     const moves = h.flow.stones.value.map((s) => formatMove(s.position));
     expect(new Set(moves).size).toBe(moves.length);
   });
@@ -278,16 +288,16 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     h.flow.retry();
     await replaying;
     expect(h.flow.phase.value).toBe("defense");
-    expect(h.flow.stones.value).toHaveLength(7);
+    expect(h.flow.stones.value).toHaveLength(9);
     expect(h.flow.canPlace.value).toBe(true);
   });
 
-  it("手順の再生は五まで進める。達成は記録しない", async () => {
+  it("手順の再生は詰み（棒四）まで進める。達成は記録しない", async () => {
     const h = harness();
     await toMate(h);
     await h.flow.replay();
     expect(h.flow.phase.value).toBe("done");
-    expect(h.flow.stones.value).toHaveLength(11);
+    expect(h.flow.stones.value).toHaveLength(13);
     expect(h.records).toHaveLength(2);
   });
 });
@@ -301,10 +311,10 @@ describe("earlyMateFlow: やり直す・次の問題", () => {
     h.flow.retry();
     expect(h.reset).toHaveBeenCalledOnce();
     expect(h.flow.phase.value).toBe("defense");
-    expect(h.flow.stones.value).toHaveLength(7);
+    expect(h.flow.stones.value).toHaveLength(9);
     expect(h.flow.marks.value).toEqual([]);
 
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.records).toHaveLength(1);
   });
 
@@ -347,7 +357,7 @@ describe("earlyMateFlow: やり直す・次の問題", () => {
     await h.flow.place(pos("O1"));
     // 絞り込みに合うのはこの問題だけなので、同じ問題が出し直される
     h.flow.next();
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 0 }]);
   });
 
@@ -355,7 +365,7 @@ describe("earlyMateFlow: やり直す・次の問題", () => {
     const h = harness();
     h.flow.start(problem);
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 1 }]);
   });
 
@@ -363,7 +373,7 @@ describe("earlyMateFlow: やり直す・次の問題", () => {
     const h = harness();
     let release: (line: Position[] | null) => void = () => undefined;
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     h.findWin.mockImplementation(
       () =>
         new Promise<Position[] | null>((resolve) => {
@@ -372,7 +382,7 @@ describe("earlyMateFlow: やり直す・次の問題", () => {
     );
     const starting = h.flow.startMate();
     h.flow.start(other);
-    release([pos("K8")]);
+    release(WIN_LINE.map(pos));
     await starting;
     expect(h.flow.problem.value?.id).toBe(2);
     expect(h.flow.phase.value).toBe("defense");
@@ -386,7 +396,7 @@ describe("earlyMateFlow: 画面を離れる", () => {
     h.flow.start(problem);
     const before = h.said.length;
     h.flow.dispose();
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     h.flow.start(other);
     expect(h.flow.next()).toBe(false);
     expect(h.said).toHaveLength(before);
@@ -398,7 +408,7 @@ describe("earlyMateFlow: 画面を離れる", () => {
     const h = harness();
     let release: (line: Position[] | null) => void = () => undefined;
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     h.findWin.mockImplementation(
       () =>
         new Promise<Position[] | null>((resolve) => {
@@ -420,7 +430,7 @@ describe("earlyMateFlow: 設定「受けの後、続けて詰みを打つ」", (
   it("オンなら、答えた後に自動で詰みへ進む", async () => {
     const h = harness({ autoMate: () => true });
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.flow.phase.value).toBe("mate");
   });
 
@@ -434,7 +444,7 @@ describe("earlyMateFlow: 設定「受けの後、続けて詰みを打つ」", (
         }),
     });
     h.flow.start(problem);
-    const answering = h.flow.place(pos("G8"));
+    const answering = h.flow.place(pos("G10"));
     await Promise.resolve();
     h.flow.next();
     release();
@@ -446,7 +456,7 @@ describe("earlyMateFlow: 設定「受けの後、続けて詰みを打つ」", (
   it("オフなら、答え合わせで止まる", async () => {
     const h = harness();
     h.flow.start(problem);
-    await h.flow.place(pos("G8"));
+    await h.flow.place(pos("G10"));
     expect(h.flow.phase.value).toBe("answered");
   });
 });

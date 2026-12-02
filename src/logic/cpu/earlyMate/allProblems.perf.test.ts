@@ -3,9 +3,9 @@
  *
  * 出題するすべての誤着について、次を確かめる。
  * - 第 2 段の最初の局面で、検査済みの勝ち手順が出せる
- * - その手順の手を打ち続けると、どの手も認められ、五（または受けなし）まで進む
+ * - その手順の手を打ち続けると、どの手も認められ、詰み（止められない四）まで進む
  * - 手順の途中のどの局面でも、四か三になる別の手を打って認められたら、そこからも
- *   五まで進む（認めた後で、相手の四が残ったり詰みが消えたりしない）
+ *   詰みまで進む（認めた後で、相手の四が残ったり詰みが消えたりしない）
  *
  * 出せない問題が出たら、scripts/early-mate/selectProblems.ts の EXCLUDED に足して
  * 問題データを作り直す（pnpm gen:early-mate）。
@@ -68,14 +68,14 @@ const searcher: EarlyMateSearcher = {
   },
 };
 
-/** 局面と手順から、手順の手を打ち続けて五（または受けなし）まで進める。 */
+/** 局面と手順から、手順の手を打ち続けて詰み（止められない四）まで進める。 */
 async function playOut(
   start: string,
   startLine: Position[],
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   let history = start;
   let line = startLine;
-  // 詰み手数の上限（13 手）を大きく超えたら打ち切る
+  // 詰み手数の上限（11 手）を大きく超えたら打ち切る
   for (let turn = 0; turn < 20; turn++) {
     const { board, nextColor } = createBoardFromRecord(history);
     const attacker = nextColor as Color;
@@ -101,7 +101,7 @@ async function playOut(
     history = `${history} ${formatMove(move)} ${formatMove(judgement.reply)}`;
     line = judgement.nextLine;
   }
-  return { ok: false, reason: `五まで進まない: ${history}` };
+  return { ok: false, reason: `詰みまで進まない: ${history}` };
 }
 
 /** 四・三・ミセ手になる、打てる手（五になる手は除く）。 */
@@ -140,7 +140,7 @@ const cases = problems.flatMap((problem) =>
 
 describe("全問の通し", () => {
   test.each(cases)(
-    "$name: 勝ち手順が出て、五まで進む",
+    "$name: 勝ち手順が出て、詰みまで進む",
     async ({ problem, mistake }) => {
       const history = `${problem.moves} ${mistake.move}`;
       const line = await searcher.findWin(history);
@@ -166,7 +166,7 @@ describe("全問の通し", () => {
   );
 
   test.each(cases)(
-    "$name: 途中で別の四・三・ミセ手を打って認められたら、そこからも五まで進む",
+    "$name: 途中で別の四・三・ミセ手を打って認められたら、そこからも詰みまで進む",
     async ({ problem, mistake }) => {
       let history = `${problem.moves} ${mistake.move}`;
       let line = await searcher.findWin(history);

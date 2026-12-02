@@ -7,12 +7,12 @@
  * - 第 1 段の答え合わせは、正解かどうかを最初に言う（ボス指示 2026-12-03）。
  *   それ以上の称賛や、成績の集計（誤り n 回など）は言わない
  * - 誤着の詰み手数は「◯ 手で詰まされちゃう」と具体的に言う（ボス指示 2026-12-03）。
- *   数字は Rapfi が見つけた詰みの手数。正着の詰みは「◯ 手ほど」、正着の詰みなしは
+ *   数字は、止められない四（棒四・四四）ができるまでの手数。正着の詰みは「◯ 手ほど」、正着の詰みなしは
  *   「即詰みは無い」と言う（確かめた範囲を超えて言い切らない）
  */
 import type { EarlyMateMistake, EarlyMateProblem } from "@/types/earlyMate";
 
-import type { AttackJudgement } from "./attackJudge";
+import type { AttackJudgement, UnstoppableFour } from "./attackJudge";
 import type { SessionPhase } from "./earlyMateSession";
 import type { DefenseVerdict } from "./judgeDefense";
 
@@ -171,17 +171,22 @@ export function replyLine(reply: string): GuideLine {
   };
 }
 
+/** 詰みの終わりの言い方（何ができて詰みなのか）。 */
+const MATE_DONE: Record<UnstoppableFour | "five", string> = {
+  straightFour: "棒四ができたね",
+  doubleFour: "四四ができたね",
+  forbiddenBlock: "相手は禁手で止められないね",
+  five: "五ができたね",
+};
+
 /**
- * 第 2 段の終わり。
+ * 第 2 段の終わり。詰みは、止められない四（棒四・四四）ができたところで終える。
  *
- * @param kind five = 五ができた / mate = 相手が五の点を止められない（止める点が禁手）
+ * @param by 何ができたか
  */
-export function mateDoneLine(kind: "five" | "mate"): GuideLine {
+export function mateDoneLine(by: UnstoppableFour | "five"): GuideLine {
   return {
-    text:
-      kind === "five"
-        ? "五ができたね。これで詰みだよ"
-        : "相手は五を止められないね。これで詰みだよ",
+    text: `${MATE_DONE[by]}。これで詰みだよ`,
     emotion: EMOTION.approve,
   };
 }

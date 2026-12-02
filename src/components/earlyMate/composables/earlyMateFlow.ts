@@ -152,7 +152,7 @@ export interface EarlyMateFlow {
   place: (position: Position) => Promise<void>;
   startMate: () => Promise<void>;
   hint: () => void;
-  /** いまの局面から、勝ち手順を五まで再生する */
+  /** いまの局面から、勝ち手順を詰み（棒四・四四）まで再生する */
   replay: () => Promise<void>;
   retry: () => void;
   /** 画面を離れるとき。走っている待ちを無効にし、以後は台詞も記録も出さない */
@@ -510,7 +510,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
           );
           say(nextMistakeLine(following));
         } else {
-          say(mateDoneLine(judgement.kind));
+          say(mateDoneLine(judgement.kind === "mate" ? judgement.by : "five"));
         }
         return true;
       }
@@ -565,7 +565,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     // 再生の間は、手と手の間も含めて、盤とボタンを止める
     replaying.value = true;
     try {
-      // 詰み手数の上限（13 手）を大きく超えたら打ち切る
+      // 詰み手数の上限（11 手）を大きく超えたら打ち切る
       for (let turn = 0; turn < 20; turn++) {
         const [first] = line.value;
         if (mine !== generation || phase.value !== "mate" || !first) {

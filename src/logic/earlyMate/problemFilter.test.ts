@@ -55,7 +55,7 @@ describe("filterProblems", () => {
     ).toEqual([1, 3]);
   });
 
-  it("詰みの長さ（いちばん短い誤着の詰み手数。短い = 9 手以内、長い = 11 手以上）", () => {
+  it("詰みの長さ（いちばん短い誤着の詰み手数。短い = 7 手以内、長い = 9 手以上）", () => {
     expect(
       ids(filterProblems(all, { ...NO_FILTER, mate: "short" }, none)),
     ).toEqual([3]);
@@ -64,16 +64,19 @@ describe("filterProblems", () => {
     ).toEqual([1, 2]);
   });
 
-  it("詰みの長さの境界: 9 手は短い、11 手は長い", () => {
-    const nine = problem(4, {
+  it("詰みの長さの境界: 7 手は短い、9 手は長い", () => {
+    const seven = problem(4, {
+      mistakes: [{ move: "G13", kind: "VCT", mate: 7, seq: "F10 E9 H10" }],
+    });
+    const nine = problem(5, {
       mistakes: [{ move: "G13", kind: "VCT", mate: 9, seq: "F10 E9 H10" }],
     });
     expect(
-      ids(filterProblems([nine], { ...NO_FILTER, mate: "short" }, none)),
+      ids(filterProblems([seven, nine], { ...NO_FILTER, mate: "short" }, none)),
     ).toEqual([4]);
     expect(
-      ids(filterProblems([nine], { ...NO_FILTER, mate: "long" }, none)),
-    ).toEqual([]);
+      ids(filterProblems([seven, nine], { ...NO_FILTER, mate: "long" }, none)),
+    ).toEqual([5]);
   });
 
   it("止める形", () => {

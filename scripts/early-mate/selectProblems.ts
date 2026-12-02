@@ -8,8 +8,10 @@
  *   1. 誤着が即詰み: 誤着の詰み手数 <= SOKU_MAX
  *   2. 正着が即詰みでない: 詰みなし、または
  *      正着の詰み手数 > SOKU_MAX かつ 正着の詰み手数 - 誤着の詰み手数 >= DIFF_MIN
+ *   （SOKU_MAX = 11 は、五ができるまでで数えた 13 手と同じ線引き）
  *
- * 詰み手数 = その手を打った後、相手が五を作るまでの手数（両者の手を数える）。
+ * 詰み手数 = その手を打った後、相手が止められない四（棒四・四四）を作るまでの手数
+ * （両者の手を数える。ボス指示 2026-12-03。Rapfi の値は五ができるまでなので 2 を引く）。
  * 誤着も正着も、Rapfi の各測定のうち最短を採る（正着は、どの測定でも詰みが
  * 出なければ「詰みなし」）。Rapfi の値は「受けが最善を尽くしても、この手数以内に
  * 詰む」という上限。
@@ -30,8 +32,14 @@ import type {
 
 import type { EarlyMateCandidate } from "../types/earlyMate.ts";
 
-/** 即詰みと呼ぶ詰み手数の上限（13 = 相手の 7 手目までに五ができる）。 */
-export const SOKU_MAX = 13;
+/**
+ * Rapfi の詰み手数（五ができるまで）から、止められない四（棒四・四四）ができるまでの
+ * 手数への差。止められない四の後に、相手の 1 手と五の 1 手が続く。
+ */
+const MOVES_AFTER_UNSTOPPABLE_FOUR = 2;
+
+/** 即詰みと呼ぶ詰み手数の上限（11 = 相手の 6 手目までに止められない四ができる）。 */
+export const SOKU_MAX = 11;
 /** 正着に詰みがあっても採用する、誤着との詰み手数の差の下限。 */
 export const DIFF_MIN = 6;
 
@@ -58,10 +66,15 @@ type Verdict =
   | { kind: "diffTooSmall" }
   | { kind: "excluded" };
 
-/** 測定のうち最短の詰み手数（どれも詰みなしなら null）。 */
+/**
+ * 測定のうち最短の詰み手数（どれも詰みなしなら null）。Rapfi の値（五ができるまで）を、
+ * 止められない四ができるまでの手数に直して返す。
+ */
 function shortest(mates: (number | null)[]): number | null {
   const found = mates.filter((m): m is number => m !== null);
-  return found.length > 0 ? Math.min(...found) : null;
+  return found.length > 0
+    ? Math.min(...found) - MOVES_AFTER_UNSTOPPABLE_FOUR
+    : null;
 }
 
 function judge(c: EarlyMateCandidate): Verdict {

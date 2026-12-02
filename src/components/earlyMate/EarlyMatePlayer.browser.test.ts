@@ -86,7 +86,7 @@ describe("EarlyMatePlayer", () => {
       `${mistake?.move} と受けた場合の局面だよ`,
     );
 
-    // 手順の再生で五まで
+    // 手順の再生で、詰み（棒四・四四）まで
     await page.getByRole("button", { name: "手順を見る" }).click();
     await expect
       .poll(() => text(".statement"), { timeout: 30_000 })

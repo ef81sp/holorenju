@@ -123,14 +123,17 @@ describe("第 2 段の進行の台詞", () => {
     expect(replyLine("H9").text).toBe("相手は H9 と受けたよ。続けて攻めよう");
   });
 
-  it("五ができたら、詰みと言う", () => {
-    expect(mateDoneLine("five").text).toBe("五ができたね。これで詰みだよ");
-  });
-
-  it("相手が五の点を止められないときも、詰みと言う", () => {
-    expect(mateDoneLine("mate").text).toBe(
-      "相手は五を止められないね。これで詰みだよ",
+  it("詰みの終わりは、何ができたかを言う（棒四・四四・禁手で止められない）", () => {
+    expect(mateDoneLine("straightFour").text).toBe(
+      "棒四ができたね。これで詰みだよ",
     );
+    expect(mateDoneLine("doubleFour").text).toBe(
+      "四四ができたね。これで詰みだよ",
+    );
+    expect(mateDoneLine("forbiddenBlock").text).toBe(
+      "相手は禁手で止められないね。これで詰みだよ",
+    );
+    expect(mateDoneLine("five").text).toBe("五ができたね。これで詰みだよ");
   });
 });
 

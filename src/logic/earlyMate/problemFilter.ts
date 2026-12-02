@@ -9,7 +9,7 @@ import { defenseSideOf, shortestMateOf } from "./earlyMateProblem";
 import { type EarlyMateRecord, isUntried } from "./earlyMateRecord";
 
 /** 詰みの長さの区分: いちばん短い誤着の詰み手数がこの値以下なら「短い」。 */
-export const SHORT_MATE_MAX = 9;
+export const SHORT_MATE_MAX = 7;
 
 export type ProgressFilter =
   | "all"

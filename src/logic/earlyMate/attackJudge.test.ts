@@ -46,6 +46,8 @@ function judge(
   );
 }
 
+// 黒: H8 I8（横の二）。白は離れた所に 3 石。黒番
+const BLACK_TWO = "H8 A1 I8 C1 O15 E1";
 // 黒: H8 I8 J8（横の三）。白は離れた所に 3 石。黒番
 const BLACK_THREE = "H8 A1 I8 C1 J8 E1 O15 O1";
 // 黒: H8 I8 J8 K8（達四）。黒番
@@ -91,58 +93,117 @@ describe("judgeAttack", () => {
 
   it("手元の手順の初手なら、探索せずに認める。受けは 2 手目、続きは 3 手目以降", async () => {
     const { searcher, findWinFrom } = fakeSearcher();
-    const result = await judge(BLACK_THREE, "K8", ["K8", "G8", "L8"], searcher);
+    const result = await judge(BLACK_TWO, "J8", ["J8", "K8", "G8"], searcher);
     expect(result.kind).toBe("accepted");
     if (result.kind === "accepted") {
-      expect(formatMove(result.reply)).toBe("G8");
-      expect(fmt(result.nextLine)).toEqual(["L8"]);
+      expect(formatMove(result.reply)).toBe("K8");
+      expect(fmt(result.nextLine)).toEqual(["G8"]);
     }
     expect(findWinFrom).not.toHaveBeenCalled();
   });
 
   it("四でも三でもない手は、探索せずに notFound", async () => {
     const { searcher, findWinFrom } = fakeSearcher([pos("B2")]);
-    expect(
-      await judge(BLACK_THREE, "B2", ["K8", "G8", "L8"], searcher),
-    ).toEqual({ kind: "notFound" });
+    expect(await judge(BLACK_TWO, "B2", ["J8", "K8", "G8"], searcher)).toEqual({
+      kind: "notFound",
+    });
     expect(findWinFrom).not.toHaveBeenCalled();
   });
 
   it("手順と違う四・三は、その手から始まる手順を探す。無ければ notFound", async () => {
     const { searcher, findWinFrom } = fakeSearcher(null);
-    expect(
-      await judge(BLACK_THREE, "G8", ["K8", "L8", "G8"], searcher),
-    ).toEqual({ kind: "notFound" });
-    expect(findWinFrom).toHaveBeenCalledWith(BLACK_THREE, pos("G8"));
+    expect(await judge(BLACK_TWO, "G8", ["J8", "K8", "G8"], searcher)).toEqual({
+      kind: "notFound",
+    });
+    expect(findWinFrom).toHaveBeenCalledWith(BLACK_TWO, pos("G8"));
   });
 
   it("手順と違う四・三で、その手から始まる手順があれば認める", async () => {
-    const { searcher } = fakeSearcher([pos("G8"), pos("F8"), pos("K8")]);
-    const result = await judge(BLACK_THREE, "G8", ["K8", "L8", "G8"], searcher);
+    const { searcher } = fakeSearcher([pos("G8"), pos("F8"), pos("J8")]);
+    const result = await judge(BLACK_TWO, "G8", ["J8", "K8", "G8"], searcher);
     expect(result.kind).toBe("accepted");
     if (result.kind === "accepted") {
       expect(formatMove(result.reply)).toBe("F8");
-      expect(fmt(result.nextLine)).toEqual(["K8"]);
+      expect(fmt(result.nextLine)).toEqual(["J8"]);
     }
   });
 
-  it("止められない四（手順が 1 手）: 受けは五の点の 1 つ、続きは残りの五の点", async () => {
-    const { searcher } = fakeSearcher();
-    const result = await judge(BLACK_THREE, "K8", ["K8"], searcher);
-    expect(result.kind).toBe("accepted");
-    if (result.kind === "accepted") {
-      const points = [formatMove(result.reply), ...fmt(result.nextLine)];
-      expect([...points].sort()).toEqual(["G8", "L8"]);
-    }
+  it("探索が別の手から始まる手順を返したら notFound（認めない側に倒す）", async () => {
+    const { searcher } = fakeSearcher([pos("J8"), pos("K8"), pos("G8")]);
+    expect(await judge(BLACK_TWO, "G8", [], searcher)).toEqual({
+      kind: "notFound",
+    });
   });
 
-  it("止められない四で、受け側（黒）の止める点が禁手なら mate", async () => {
-    // 白: F5 G5 H5（左の E5 は黒）。白 I5 で四、五の点は J5 だけ。
-    // 黒: J4 J6 I4 K6 があり、J5 は黒の三三
+  it("受けや続きの無い手順（止められない四で終わらない）は notFound（認めない側に倒す）", async () => {
     const { searcher } = fakeSearcher();
-    expect(
-      await judge("E5 F5 J4 G5 J6 H5 I4 A15 K6", "I5", ["I5"], searcher),
-    ).toEqual({ kind: "mate" });
+    // J8 は三になるだけで、止められない四ではない
+    expect(await judge(BLACK_TWO, "J8", ["J8"], searcher)).toEqual({
+      kind: "notFound",
+    });
+    expect(await judge(BLACK_TWO, "J8", ["J8", "K8"], searcher)).toEqual({
+      kind: "notFound",
+    });
+  });
+
+  describe("詰みの完了: 止められない四ができたら mate（探索しない）", () => {
+    it("棒四（五の点が線の両側に 2 つ）", async () => {
+      const { searcher, findWinFrom } = fakeSearcher();
+      // 黒 H8 I8 J8 に K8 で、G8 と L8 が五の点
+      expect(await judge(BLACK_THREE, "K8", [], searcher)).toEqual({
+        kind: "mate",
+        by: "straightFour",
+      });
+      expect(findWinFrom).not.toHaveBeenCalled();
+    });
+
+    it("四四（別々の線に四が 2 本）", async () => {
+      // 白: H8 I8 J8（左の G8 は黒）と K5 K6 K7（下の K4 は黒）。
+      // 白 K8 で、横の四（五の点 L8）と縦の四（五の点 K9）ができる
+      const { searcher } = fakeSearcher();
+      expect(
+        await judge(
+          "G8 H8 K4 I8 A1 J8 C1 K5 E1 K6 A15 K7 C15",
+          "K8",
+          [],
+          searcher,
+        ),
+      ).toEqual({ kind: "mate", by: "doubleFour" });
+    });
+
+    it("五の点は 1 つだが、相手（黒）の止める点が禁手", async () => {
+      // 白: F5 G5 H5（左の E5 は黒）。白 I5 で四、五の点は J5 だけ。
+      // 黒: J4 J6 I4 K6 があり、J5 は黒の三三
+      const { searcher } = fakeSearcher();
+      expect(
+        await judge("E5 F5 J4 G5 J6 H5 I4 A15 K6", "I5", [], searcher),
+      ).toEqual({ kind: "mate", by: "forbiddenBlock" });
+    });
+
+    it("止められる四（五の点が 1 つで、止める点が打てる）は mate にしない", async () => {
+      // 黒: H8 I8 J8（左の G8 は白）。黒 K8 で四、五の点は L8 だけ
+      const { searcher } = fakeSearcher(null);
+      expect(
+        await judge("H8 G8 I8 A1 J8 C1 O15 E1", "K8", [], searcher),
+      ).toEqual({ kind: "notFound" });
+    });
+
+    it("相手の四を止める手が、自分の棒四にもなる", async () => {
+      // 白: H9 I9 J9 K9（四。G9 は黒が止めてある）。五の点は L9 だけ。
+      // 黒: G9 と L6 L7 L8。L9 は白の四を止め、黒の縦の棒四（五の点 L5 と L10）になる
+      const { searcher } = fakeSearcher();
+      expect(
+        await judge("G9 H9 L6 I9 L7 J9 L8 K9", "L9", [], searcher),
+      ).toEqual({ kind: "mate", by: "straightFour" });
+    });
+
+    it("自分が止められない四を作っても、相手の四が残っていれば fourNotBlocked", async () => {
+      // 白: H9 I9 J9 K9（両端が空いた四）。黒 K8 で棒四になるが、白が先に五を作る
+      const { searcher } = fakeSearcher();
+      expect(
+        await judge("H8 H9 I8 I9 J8 J9 A1 K9", "K8", [], searcher),
+      ).toEqual({ kind: "fourNotBlocked" });
+    });
   });
 
   it("五は禁手に優先する（黒が五と同時に四四の形を作っても five）", async () => {
@@ -156,65 +217,6 @@ describe("judgeAttack", () => {
         searcher,
       ),
     ).toEqual({ kind: "five" });
-  });
-
-  it("相手の四を止める手が自分の四・三にもなるなら、手順を探す", async () => {
-    // 白: H9 I9 J9 K9（四。G9 は黒が止めてある）。五の点は L9 だけ。
-    // 黒: G9 と L6 L7 L8。L9 は白の四を止め、黒の縦の四にもなる
-    const { searcher, findWinFrom } = fakeSearcher([
-      pos("L9"),
-      pos("L10"),
-      pos("L5"),
-    ]);
-    const result = await judge("G9 H9 L6 I9 L7 J9 L8 K9", "L9", [], searcher);
-    expect(findWinFrom).toHaveBeenCalledOnce();
-    expect(result.kind).toBe("accepted");
-  });
-
-  it("探索が別の手から始まる手順を返したら notFound（認めない側に倒す）", async () => {
-    const { searcher } = fakeSearcher([pos("K8"), pos("L8"), pos("G8")]);
-    expect(await judge(BLACK_THREE, "G8", [], searcher)).toEqual({
-      kind: "notFound",
-    });
-  });
-
-  it("手順が受けで終わっているとき、受けの後に五の点があれば認め、無ければ notFound", async () => {
-    // 黒 K8 で達四、白が G8 を止めると五の点は L8
-    const { searcher } = fakeSearcher();
-    const ok = await judge(BLACK_THREE, "K8", ["K8", "G8"], searcher);
-    expect(ok.kind).toBe("accepted");
-    if (ok.kind === "accepted") {
-      expect(fmt(ok.nextLine)).toEqual(["L8"]);
-    }
-    // 黒 G8 は三になるだけ。白が F8 を止めた後、五の点は無い
-    expect(
-      await judge("H8 A1 I8 C1 O15 E1", "G8", ["G8", "F8"], searcher),
-    ).toEqual({ kind: "notFound" });
-  });
-
-  it("白が攻める場合: 止められない四の受けは、黒の禁手でない五の点", async () => {
-    // 白: F5 G5 H5（両端が空き）。白 I5 で達四、五の点は E5 と J5。
-    // 黒: J4 J6 I4 K6 があり、J5 は黒の三三。受けは E5、続きは J5
-    const { searcher } = fakeSearcher();
-    const result = await judge(
-      "A1 F5 J4 G5 J6 H5 I4 A15 K6",
-      "I5",
-      ["I5"],
-      searcher,
-    );
-    expect(result.kind).toBe("accepted");
-    if (result.kind === "accepted") {
-      expect(formatMove(result.reply)).toBe("E5");
-      expect(fmt(result.nextLine)).toEqual(["J5"]);
-    }
-  });
-
-  it("手順が 1 手なのに五の点が無ければ notFound（認めない側に倒す）", async () => {
-    const { searcher } = fakeSearcher();
-    // G8 は三になるだけで、五の点はできない
-    expect(await judge("H8 A1 I8 C1 O15 E1", "G8", ["G8"], searcher)).toEqual({
-      kind: "notFound",
-    });
   });
 
   it("両ミセの手（四でも三でもない）は、手順を探す。あれば認める", async () => {

@@ -54,7 +54,8 @@ describe("selectProblems", () => {
       {
         move: "G13",
         kind: "VCT",
-        mate: 11,
+        // Rapfi の 11 手（五まで）は、止められない四までで 9 手
+        mate: 9,
         seq: "F10 E9 H10 I10 F12 E13 F11 F9 E11",
       },
     ]);
@@ -63,13 +64,14 @@ describe("selectProblems", () => {
   it("正着の詰みが誤着よりちょうど DIFF_MIN 手長ければ採用し、詰み手数を持たせる", () => {
     const [p] = selectProblems([candidate({ rightMates: [19, 17] })]);
     expect(DIFF_MIN).toBe(6);
-    expect(p?.rightMate).toEqual({ G9: 17 });
+    // Rapfi の 17 手 → 15 手。誤着は 9 手なので、差はちょうど 6
+    expect(p?.rightMate).toEqual({ G9: 15 });
   });
 
   it("正着の詰みは測定のうち最短を採る（片方だけ詰みが出た場合も詰みありとする）", () => {
     expect(
       selectProblems([candidate({ rightMates: [null, 17] })])[0]?.rightMate,
-    ).toEqual({ G9: 17 });
+    ).toEqual({ G9: 15 });
   });
 
   it("差が DIFF_MIN 手に満たなければ採用しない", () => {
@@ -82,20 +84,21 @@ describe("selectProblems", () => {
   });
 
   it("誤着の詰みが SOKU_MAX 手を超えるなら採用しない", () => {
-    expect(SOKU_MAX).toBe(13);
+    // 止められない四までで 11 手（五までで数えた 13 手と同じ線引き）
+    expect(SOKU_MAX).toBe(11);
     expect(selectProblems([candidate({ mistakeMates: [15, 15] })])).toEqual([]);
   });
 
   it("誤着の詰みがちょうど SOKU_MAX 手なら採用する", () => {
     const [p] = selectProblems([candidate({ mistakeMates: [13, 15] })]);
-    expect(p?.mistakes[0]?.mate).toBe(13);
+    expect(p?.mistakes[0]?.mate).toBe(11);
   });
 
   it("誤着の詰み手数は Rapfi の測定の最短を採る（自前の手順の長さは使わない）", () => {
-    // 自前の手順は 9 手（受けが 1 本の筋に従った場合で 11 手）だが、
-    // 受けが最も粘った場合の手数ではないので、採否には使わない
+    // 自前の手順は 9 手（止められない四まで）だが、受けが最も粘った場合の手数では
+    // ないので、採否には使わない。Rapfi の 13 手（五まで）から 2 を引いた 11 手を採る
     const [p] = selectProblems([candidate({ mistakeMates: [13, 13] })]);
-    expect(p?.mistakes[0]?.mate).toBe(13);
+    expect(p?.mistakes[0]?.mate).toBe(11);
     expect(selectProblems([candidate({ mistakeMates: [15, 17] })])).toEqual([]);
   });
 
@@ -106,7 +109,7 @@ describe("selectProblems", () => {
   });
 
   it("正着の詰みが SOKU_MAX 手以内（正着も即詰み）なら、差があっても採用しない", () => {
-    // 誤着 5 手、正着 13 手（差 8）
+    // Rapfi の値で誤着 5 手・正着 13 手（止められない四までなら 3 手と 11 手。差 8）
     const both = candidate({ mistakeMates: [5, 5], rightMates: [13, 13] });
     expect(selectProblems([both])).toEqual([]);
     // 正着が 15 手なら採用
@@ -137,10 +140,10 @@ describe("selectProblems", () => {
       },
     ]);
     expect(p?.mistakes.map((m) => [m.move, m.mate])).toEqual([
-      ["G13", 5],
-      ["G15", 11],
+      ["G13", 3],
+      ["G15", 9],
     ]);
-    expect(p?.losing).toEqual([{ move: "G14", mate: 15 }]);
+    expect(p?.losing).toEqual([{ move: "G14", mate: 13 }]);
   });
 
   it("正着が複数あるとき、最も長く粘れる手を基準にし、届かない正着は losing に回す", () => {
@@ -154,11 +157,11 @@ describe("selectProblems", () => {
         ],
       },
     ]);
-    // 誤着は 11 手。G8 は 19 手（差 8）で正着、G9 は 15 手（差 4）で負ける止め手
+    // 誤着は 9 手。G8 は 17 手（差 8）で正着、G9 は 13 手（差 4）で負ける止め手
     expect(p?.right).toEqual(["G8"]);
     expect(p?.rightNatsu).toEqual(["G8"]);
-    expect(p?.rightMate).toEqual({ G8: 19 });
-    expect(p?.losing).toEqual([{ move: "G9", mate: 15 }]);
+    expect(p?.rightMate).toEqual({ G8: 17 });
+    expect(p?.losing).toEqual([{ move: "G9", mate: 13 }]);
   });
 
   it("正着か誤着が無い候補は誤りとして止める", () => {
