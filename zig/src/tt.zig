@@ -128,13 +128,38 @@ pub const TranspositionTable = struct {
 
 /// WASM用: ページアロケータベースの TT（allocator 不要）
 /// WASM では std.heap.page_allocator が使えるため、init 時にページを確保
-pub var global_tt_storage: [TT_SIZE]TTEntry = [_]TTEntry{EMPTY_ENTRY} ** TT_SIZE;
+///
+/// 初期値は全ゼロにする。非ゼロの初期値（EMPTY_ENTRY の best_move = 255）を持たせると、
+/// 48MB の配列がデータとして wasm に丸ごと書き出される（wasm が 51MB になっていた）。
+/// 空きかどうかは hash == 0 だけで判定しており（probe / store）、空きエントリの
+/// best_move は読まれないので、全ゼロでも EMPTY_ENTRY で埋めた場合と挙動は変わらない。
+pub var global_tt_storage: [TT_SIZE]TTEntry = std.mem.zeroes([TT_SIZE]TTEntry);
 pub var global_tt = TranspositionTable{
     .entries = &global_tt_storage,
     .current_generation = 0,
 };
 
 // === Tests ===
+
+test "TT 全ゼロのエントリは空きとして扱われる" {
+    // global_tt_storage の初期値（全ゼロ）と同じ状態を作る（clear() は通さない）
+    const storage = try std.testing.allocator.alloc(TTEntry, TT_SIZE);
+    defer std.testing.allocator.free(storage);
+    @memset(std.mem.sliceAsBytes(storage), 0);
+    var tt = TranspositionTable{ .entries = storage, .current_generation = 0 };
+
+    // どの hash でも当たらない
+    try std.testing.expect(tt.probe(0x123456789ABCDEF0) == null);
+    try std.testing.expect(tt.probe(TT_SIZE) == null);
+
+    // 空きには置換判定なしで書ける（浅い upper_bound でも入る）
+    const hash: u64 = 0x0FEDCBA987654321;
+    tt.store(hash, -7, 1, .upper_bound, null);
+    const entry = tt.probe(hash);
+    try std.testing.expect(entry != null);
+    try std.testing.expectEqual(entry.?.score, -7);
+    try std.testing.expect(!entry.?.hasBestMove());
+}
 
 test "TT basic store and probe" {
     var tt = TranspositionTable{
