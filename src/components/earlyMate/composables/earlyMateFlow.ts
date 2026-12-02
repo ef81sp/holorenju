@@ -107,8 +107,8 @@ export interface FlowDeps {
     /** 走っている探索を打ち切る（問題を変える・やり直すとき） */
     reset: () => void;
   };
-  /** フブキの台詞を出す（null なら消す） */
-  say: (line: GuideLine | null) => void;
+  /** フブキの台詞を出す。台詞の欄は消さない（次の台詞が出るまで、前の台詞を残す） */
+  say: (line: GuideLine) => void;
   /** 記録に足す */
   record: (problem: EarlyMateProblem, delta: RecordDelta) => void;
   recordOf: (problem: EarlyMateProblem) => EarlyMateRecord;
@@ -203,7 +203,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   let generation = 0;
   let disposed = false;
 
-  const say = (guide: GuideLine | null): void => {
+  const say = (guide: GuideLine): void => {
     if (!disposed) {
       deps.say(guide);
     }
@@ -484,7 +484,6 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
       case "accepted":
         // 認めた手を置き、少し待ってから受けの応手を置く。その間は盤を止めたまま
         marks.value = [];
-        say(null);
         history.value = `${before} ${formatMove(target)}`;
         await wait(delays.reply);
         if (mine !== generation) {

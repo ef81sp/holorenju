@@ -8,7 +8,6 @@
 import { onMounted, onUnmounted, ref, type Ref } from "vue";
 
 import type { WorkerLike } from "@/logic/cpu/workerLike";
-import type { GuideLine } from "@/logic/earlyMate/earlyMateDialogues";
 import type {
   EarlyMateProblem,
   EarlyMateWorkerRequest,
@@ -17,6 +16,11 @@ import type {
 import EarlyMateWorker from "@/logic/cpu/earlyMate.worker?worker";
 import { createEarlyMateClient } from "@/logic/cpu/earlyMate/earlyMateClient";
 import { isForbiddenForBlack } from "@/logic/cpu/wasm/forbiddenAdapter";
+import {
+  type GuideLine,
+  loadFailedLine,
+  loadingLine,
+} from "@/logic/earlyMate/earlyMateDialogues";
 import { parseText } from "@/logic/textParser";
 import { useDialogStore } from "@/stores/dialogStore";
 import { useEarlyMateProgressStore } from "@/stores/earlyMateProgressStore";
@@ -80,11 +84,7 @@ export function useEarlyMateFlow(): UseEarlyMateFlowReturn {
   let unmounted = false;
   let nextDialogId = 0;
 
-  function say(line: GuideLine | null): void {
-    if (!line) {
-      dialogStore.clearMessage();
-      return;
-    }
+  function say(line: GuideLine): void {
     dialogStore.showMessage({
       id: `early-mate-${nextDialogId++}`,
       character: GUIDE,
@@ -103,6 +103,9 @@ export function useEarlyMateFlow(): UseEarlyMateFlowReturn {
     autoMate: () => preferencesStore.earlyMateAutoMate,
   });
 
+  // フブキと台詞の欄は常に出しておく。問題を読み込む間も、ひとこと出す
+  say(loadingLine());
+
   onMounted(async () => {
     // 第 1 段は探索を使わない。その間に WASM の読み込みを済ませておく
     client.warmup();
@@ -114,6 +117,7 @@ export function useEarlyMateFlow(): UseEarlyMateFlowReturn {
     if (!list) {
       loading.value = false;
       loadFailed.value = true;
+      say(loadFailedLine());
       return;
     }
     flow.setProblems(list);

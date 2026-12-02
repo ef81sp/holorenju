@@ -41,7 +41,7 @@ const WIN_LINE = ["J8", "K8", "K10"];
 
 interface Harness {
   flow: ReturnType<typeof createEarlyMateFlow>;
-  said: (GuideLine | null)[];
+  said: GuideLine[];
   records: RecordDelta[];
   findWin: ReturnType<typeof vi.fn>;
   findWinFrom: ReturnType<typeof vi.fn>;
@@ -50,7 +50,7 @@ interface Harness {
 }
 
 function harness(over: Partial<FlowDeps> = {}): Harness {
-  const said: (GuideLine | null)[] = [];
+  const said: GuideLine[] = [];
   const records: RecordDelta[] = [];
   const findWin = vi.fn((history: string) =>
     Promise.resolve<Position[] | null>(
@@ -193,7 +193,10 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
   it("認められた手を打つと、受けの応手が置かれ、続きを打てる。棒四で終了し、達成を記録する", async () => {
     const h = harness();
     await toMate(h);
+    const before = h.said.length;
     await h.flow.place(pos("J8"));
+    // 台詞の欄は消さない。受けの応手を置くまで前の台詞を残し、置いたら次の台詞を出す
+    expect(h.said).toHaveLength(before + 1);
     // 攻め手と受けの 2 石が増える
     expect(h.flow.stones.value).toHaveLength(12);
     expect(labels(h)).toContain("J8:11");

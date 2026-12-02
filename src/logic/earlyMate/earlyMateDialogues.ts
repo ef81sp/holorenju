@@ -64,6 +64,22 @@ function mistakeWarning(problem: EarlyMateProblem): string {
     : "";
 }
 
+/** 問題を読み込んでいる間。 */
+export function loadingLine(): GuideLine {
+  return {
+    text: "問題を用意しているよ。ちょっと待ってね",
+    emotion: EMOTION.present,
+  };
+}
+
+/** 問題を読み込めなかった。 */
+export function loadFailedLine(): GuideLine {
+  return {
+    text: "問題を読み込めなかったよ。画面を開き直してみてね",
+    emotion: EMOTION.think,
+  };
+}
+
 /** 第 1 段の出題。 */
 export function defensePrompt(): GuideLine {
   return { text: "相手の活三を止める手を選んでね", emotion: EMOTION.present };
