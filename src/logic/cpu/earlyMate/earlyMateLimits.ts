@@ -28,6 +28,11 @@ export interface EarlyMateLimits {
   miseVcf: MiseVCFSearchOptions;
   /** 手順の検査（反撃の四で崩れないか）の予算。手順 1 本あたり（ms） */
   verifyMs: number;
+  /**
+   * 受けを、いちばん長く粘れる手に差し替える処理の予算。手順 1 本あたり（ms）。
+   * 過ぎたら、残りの受けは探索が返したままにする
+   */
+  prolongMs: number;
 }
 
 export const EARLY_MATE_LIMITS: EarlyMateLimits = {
@@ -41,6 +46,7 @@ export const EARLY_MATE_LIMITS: EarlyMateLimits = {
     timeLimit: 500,
   },
   verifyMs: 600,
+  prolongMs: 1_500,
 };
 
 /**
@@ -73,7 +79,21 @@ export function worstFindWinFromMs(
     (limits.vctFrom.timeLimit ?? 0) +
     miseSearchMs(limits) +
     // 検査が時間を使う手順: 追い詰め、両ミセ（受けの点ごと）、ミセ手からの四追い
-    (2 + DOUBLE_MISE_REPLIES) * (limits.verifyMs + counterFourOverrunMs())
+    (2 + DOUBLE_MISE_REPLIES) * (limits.verifyMs + counterFourOverrunMs()) +
+    worstProlongMs(limits)
+  );
+}
+
+/**
+ * 受けの差し替え（`prolongDefense`）の、最悪の待ち時間（ms）。予算の切れ目で始めた
+ * 探索 1 回が走り切り、差し替えた手順をもう 1 度検査する。
+ */
+function worstProlongMs(limits: EarlyMateLimits): number {
+  return (
+    limits.prolongMs +
+    worstSearchMs(limits) +
+    limits.verifyMs +
+    counterFourOverrunMs()
   );
 }
 
@@ -81,6 +101,11 @@ export function worstFindWinFromMs(
 export function worstFindWinMs(
   limits: EarlyMateLimits = EARLY_MATE_LIMITS,
 ): number {
+  return worstSearchMs(limits) + worstProlongMs(limits);
+}
+
+/** 局面全体の探索 1 回（受けの差し替えを除く）の、最悪の待ち時間（ms）。 */
+function worstSearchMs(limits: EarlyMateLimits): number {
   // 四追い・厳しい側の追い詰め・通常の側の追い詰め。検査が時間を使うのは、
   // 追い詰めの手順 2 本だけ
   return (

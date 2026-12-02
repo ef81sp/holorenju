@@ -43,6 +43,7 @@ const AMPLE: EarlyMateLimits = {
   vcfFrom: { ...EARLY_MATE_LIMITS.vcfFrom, timeLimit: AMPLE_MS },
   vctFrom: { ...EARLY_MATE_LIMITS.vctFrom, timeLimit: AMPLE_MS },
   verifyMs: AMPLE_MS,
+  prolongMs: AMPLE_MS,
 };
 
 const fmt = (line: Position[] | null): string =>

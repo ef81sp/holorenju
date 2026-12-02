@@ -37,6 +37,7 @@ import {
   EARLY_MATE_LIMITS,
   type EarlyMateLimits,
 } from "./earlyMateLimits";
+import { prolongDefense } from "./prolongDefense";
 import { verifyLine } from "./verifyLine";
 
 /** 手順の候補を 1 本返す（無ければ null）。呼ぶまで探索しない。 */
@@ -130,7 +131,49 @@ const sequenceOf =
     search()?.sequence ?? null;
 
 /**
- * 局面（攻め番）の勝ち手順。検査を通るものが無ければ null。
+ * 手順の受けを、いちばん長く粘れる手に差し替える（`prolongDefense`）。差し替えた
+ * 手順が検査を通らなければ、元の手順を返す。
+ */
+function prolonged(
+  context: Context,
+  line: Position[] | null,
+): Position[] | null {
+  if (!line) {
+    return null;
+  }
+  const { board, attacker, engine, limits } = context;
+  const longer = prolongDefense(
+    {
+      board,
+      attacker,
+      findWin: (position) => findWinRaw(position, attacker, engine, limits),
+      deadline: performance.now() + limits.prolongMs,
+    },
+    line,
+  );
+  return verifyLine(board, attacker, longer, engine, limits.verifyMs)
+    ? longer
+    : line;
+}
+
+/**
+ * 局面（攻め番）の勝ち手順。検査を通るものが無ければ null。受けは、いちばん長く
+ * 粘れる手にする。
+ */
+export function findWin(
+  board: BoardState,
+  attacker: Color,
+  engine: WasmSearchEngine,
+  limits: EarlyMateLimits = EARLY_MATE_LIMITS,
+): Position[] | null {
+  return prolonged(
+    { board, attacker, engine, limits },
+    findWinRaw(board, attacker, engine, limits),
+  );
+}
+
+/**
+ * 局面（攻め番）の勝ち手順（受けは探索が返したまま）。
  *
  * 四追い → 両ミセ → ミセ手からの四追い → 追い詰め（厳しい側）→ 追い詰め（通常の側）
  * の順に探す（短く決まる手順を先に）。厳しい側の追い詰めは本来「相手の詰みの判定」用
@@ -138,7 +181,7 @@ const sequenceOf =
  *
  * @param board 攻め番の盤（探索中に一時的に石を置くが、戻して返す）
  */
-export function findWin(
+export function findWinRaw(
   board: BoardState,
   attacker: Color,
   engine: WasmSearchEngine,
@@ -168,6 +211,8 @@ export function findWin(
  *
  * 初手を指定した追い詰めの探索には取りこぼしがある（受けが同時に自分の四追いを
  * 作る場合など）。取りこぼした手は「見つからない」になる。
+ *
+ * 受けは、いちばん長く粘れる手にする。
  */
 export function findWinFrom(
   board: BoardState,
@@ -183,7 +228,7 @@ export function findWinFrom(
   const isDoubleMise = doubleMiseMoves(context).some((point) =>
     isSamePosition(point, move),
   );
-  return firstVerified(context, [
+  const line = firstVerified(context, [
     sequenceOf(() =>
       wasmFindVCFSequenceFromFirstMove(
         engine,
@@ -205,4 +250,5 @@ export function findWinFrom(
     ...(isDoubleMise ? doubleMiseCandidates(context, move) : []),
     miseVcfCandidate(context, move),
   ]);
+  return prolonged(context, line);
 }
