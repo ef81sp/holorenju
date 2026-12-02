@@ -198,8 +198,13 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     expect(h.flow.phase.value).toBe("mate");
     const taken = labels(h).includes("G8:10") ? "L8" : "G8";
 
+    // 受けの後、フブキが受けた点を言う
+    const reply = taken === "G8" ? "L8" : "G8";
+    expect(h.lastSaid()).toBe(`相手は ${reply} と受けたよ。続けて攻めよう`);
+
     await h.flow.place(pos(taken));
     expect(h.flow.phase.value).toBe("done");
+    expect(h.lastSaid()).toBe("五ができたね。これで詰みだよ");
     expect(h.flow.statement.value).toBe("詰み。");
     expect(h.flow.finished.value).toBe(true);
     expect(h.records[2]).toEqual({ mateSolved: 1 });

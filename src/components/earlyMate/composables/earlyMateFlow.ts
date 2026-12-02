@@ -31,10 +31,12 @@ import {
   defensePrompt,
   type GuideLine,
   hintLine,
+  mateDoneLine,
   matePrompt,
   nextMistakeLine,
   noLineLine,
   noProblemLine,
+  replyLine,
   statementOf,
 } from "@/logic/earlyMate/earlyMateDialogues";
 import {
@@ -491,6 +493,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
         history.value = `${history.value} ${formatMove(judgement.reply)}`;
         line.value = judgement.nextLine;
         busy.value = false;
+        say(replyLine(formatMove(judgement.reply)));
         return true;
       case "five":
       case "mate": {
@@ -507,7 +510,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
           );
           say(nextMistakeLine(following));
         } else {
-          say(null);
+          say(mateDoneLine(judgement.kind));
         }
         return true;
       }

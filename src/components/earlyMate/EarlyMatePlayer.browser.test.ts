@@ -15,6 +15,7 @@ import problemsJson from "@/assets/early-mate-problems.json";
 import { preloadForbiddenWasm } from "@/logic/cpu/wasm/forbiddenAdapter";
 import { preloadThreatWasm } from "@/logic/cpu/wasm/threatAdapter";
 import { EARLY_MATE_PROGRESS_KEY } from "@/stores/earlyMateProgressStore";
+import { usePreferencesStore } from "@/stores/preferencesStore";
 
 import EarlyMatePlayer from "./EarlyMatePlayer.vue";
 
@@ -99,4 +100,23 @@ describe("EarlyMatePlayer", () => {
       { defenseTried: 1, defenseRight: 1, mateTried: 1, mateSolved: 0 },
     ]);
   }, 60_000);
+
+  it("盤面拡大のときは、見出しとフブキの台詞を右の欄に出す", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    usePreferencesStore(pinia).largeBoardEnabled = true;
+    render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+
+    const text = (selector: string): string =>
+      document.querySelector(selector)?.textContent?.replace(/\s+/g, " ") ?? "";
+    // 右の欄（.info）の中に、問題文と台詞がある
+    await expect
+      .poll(() => text(".info .statement"))
+      .toContain("正しく受けよ。");
+    await expect
+      .poll(() => text(".info .guide-compact"))
+      .toContain("相手の活三を止める手を選んでね");
+    // ボタンは 6 つとも右の欄にある
+    expect(document.querySelectorAll(".info .action")).toHaveLength(6);
+  });
 });

@@ -5,7 +5,9 @@ import type { EarlyMateProblem } from "@/types/earlyMate";
 import {
   attackFeedback,
   defenseFeedback,
+  mateDoneLine,
   matePrompt,
+  replyLine,
   statementOf,
 } from "./earlyMateDialogues";
 import { judgeDefense } from "./judgeDefense";
@@ -113,6 +115,22 @@ describe("attackFeedback（第 2 段で認めなかった手）", () => {
       "相手の四を止めないと負けちゃうよ",
     );
     expect(attackFeedback("forbidden").text).toBe("そこは禁手で打てないよ");
+  });
+});
+
+describe("第 2 段の進行の台詞", () => {
+  it("認めた手に相手が受けたら、受けた点を言う", () => {
+    expect(replyLine("H9").text).toBe("相手は H9 と受けたよ。続けて攻めよう");
+  });
+
+  it("五ができたら、詰みと言う", () => {
+    expect(mateDoneLine("five").text).toBe("五ができたね。これで詰みだよ");
+  });
+
+  it("相手が五の点を止められないときも、詰みと言う", () => {
+    expect(mateDoneLine("mate").text).toBe(
+      "相手は五を止められないね。これで詰みだよ",
+    );
   });
 });
 

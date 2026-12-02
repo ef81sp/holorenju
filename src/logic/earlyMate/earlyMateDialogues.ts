@@ -163,6 +163,29 @@ export function attackFeedback(
   }
 }
 
+/** 第 2 段で、認めた手に相手が受けた。 */
+export function replyLine(reply: string): GuideLine {
+  return {
+    text: `相手は ${reply} と受けたよ。続けて攻めよう`,
+    emotion: EMOTION.present,
+  };
+}
+
+/**
+ * 第 2 段の終わり。
+ *
+ * @param kind five = 五ができた / mate = 相手が五の点を止められない（止める点が禁手）
+ */
+export function mateDoneLine(kind: "five" | "mate"): GuideLine {
+  return {
+    text:
+      kind === "five"
+        ? "五ができたね。これで詰みだよ"
+        : "相手は五を止められないね。これで詰みだよ",
+    emotion: EMOTION.approve,
+  };
+}
+
 /** ヒント。 */
 export function hintLine(move: string): GuideLine {
   return { text: `${move} はどうかな`, emotion: EMOTION.present };
