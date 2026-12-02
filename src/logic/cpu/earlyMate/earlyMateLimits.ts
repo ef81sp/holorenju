@@ -5,7 +5,11 @@
  * VCF 深さ 16・50 万ノード、VCT 深さ 6・50 万ノード）に合わせる。採掘はノード数
  * だけで打ち切ったが、画面では待ち時間に上限が要るので、時間の上限も置く。
  */
-import type { VCFSearchOptions, VCTSearchOptions } from "../search/types";
+import type {
+  MiseVCFSearchOptions,
+  VCFSearchOptions,
+  VCTSearchOptions,
+} from "../search/types";
 
 import { counterFourOverrunMs } from "../coach/coachEvalLimits";
 
@@ -20,6 +24,8 @@ export interface EarlyMateLimits {
   vcfFrom: VCFSearchOptions;
   /** 追い詰め（初手を指定） */
   vctFrom: VCTSearchOptions;
+  /** ミセ手からの四追い */
+  miseVcf: MiseVCFSearchOptions;
   /** 手順の検査（反撃の四で崩れないか）の予算。手順 1 本あたり（ms） */
   verifyMs: number;
 }
@@ -30,8 +36,26 @@ export const EARLY_MATE_LIMITS: EarlyMateLimits = {
   vcfFrom: { maxDepth: 16, timeLimit: 300, maxNodes: NODE_CAP },
   // 利用者の別手順は採掘時の手順より長いことがあるので、少し深く読む
   vctFrom: { maxDepth: 8, timeLimit: 1_200, maxNodes: NODE_CAP },
+  miseVcf: {
+    vcfOptions: { maxDepth: 12, timeLimit: 300, maxNodes: NODE_CAP },
+    timeLimit: 500,
+  },
   verifyMs: 600,
 };
+
+/**
+ * 両ミセで試す受けの点の数の上限（四三の点は 2 つ。3 つ以上できることは稀なので、
+ * 先頭の 2 つだけを試す）。
+ */
+export const DOUBLE_MISE_REPLIES = 2;
+
+/** 両ミセ（受けの点ごとの四追い）と、ミセ手からの四追いの探索時間の上限（ms）。 */
+function miseSearchMs(limits: EarlyMateLimits): number {
+  return (
+    DOUBLE_MISE_REPLIES * (limits.vcf.timeLimit ?? 0) +
+    (limits.miseVcf.timeLimit ?? 0)
+  );
+}
 
 /**
  * 利用者の 1 手の判定（`findWinFrom` 1 回）の、最悪の待ち時間（ms）。
@@ -47,8 +71,9 @@ export function worstFindWinFromMs(
   return (
     (limits.vcfFrom.timeLimit ?? 0) +
     (limits.vctFrom.timeLimit ?? 0) +
-    limits.verifyMs +
-    counterFourOverrunMs()
+    miseSearchMs(limits) +
+    // 検査が時間を使う手順: 追い詰め、両ミセ（受けの点ごと）、ミセ手からの四追い
+    (2 + DOUBLE_MISE_REPLIES) * (limits.verifyMs + counterFourOverrunMs())
   );
 }
 
@@ -61,6 +86,8 @@ export function worstFindWinMs(
   return (
     (limits.vcf.timeLimit ?? 0) +
     2 * (limits.vct.timeLimit ?? 0) +
-    2 * (limits.verifyMs + counterFourOverrunMs())
+    miseSearchMs(limits) +
+    // 検査が時間を使う手順: 追い詰め 2 本、両ミセ（受けの点ごと）、ミセ手からの四追い
+    (3 + DOUBLE_MISE_REPLIES) * (limits.verifyMs + counterFourOverrunMs())
   );
 }

@@ -19,7 +19,7 @@ import type { EarlyMateProblem, EarlyMateSearcher } from "@/types/earlyMate";
 import type { BoardState, Position } from "@/types/game";
 
 import problemsJson from "@/assets/early-mate-problems.json";
-import { judgeAttack } from "@/logic/earlyMate/attackJudge";
+import { isAttackCandidate, judgeAttack } from "@/logic/earlyMate/attackJudge";
 import {
   createBoardFromRecord,
   formatMove,
@@ -31,7 +31,6 @@ import { type Color, fivePoints, opponentOf } from "../coach/coachBoard";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
-import { classifyThreat } from "../wasm/threatAdapter";
 import { findWin, findWinFrom } from "./findWin";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
@@ -105,7 +104,7 @@ async function playOut(
   return { ok: false, reason: `五まで進まない: ${history}` };
 }
 
-/** 四か三になる、打てる手（五になる手は除く）。 */
+/** 四・三・ミセ手になる、打てる手（五になる手は除く）。 */
 function threatMoves(board: BoardState, attacker: Color): Position[] {
   const moves: Position[] = [];
   for (const [row, cells] of board.entries()) {
@@ -118,10 +117,9 @@ function threatMoves(board: BoardState, attacker: Color): Position[] {
       }
       const move = { row, col };
       cells[col] = attacker;
-      const threat = classifyThreat(board, row, col, attacker);
       const five = checkWin(board, move, attacker);
       cells[col] = null;
-      if (!five && (threat.createsFour || threat.createsOpenThree)) {
+      if (!five && isAttackCandidate(board, attacker, move)) {
         moves.push(move);
       }
     }
@@ -168,7 +166,7 @@ describe("全問の通し", () => {
   );
 
   test.each(cases)(
-    "$name: 途中で別の四・三を打って認められたら、そこからも五まで進む",
+    "$name: 途中で別の四・三・ミセ手を打って認められたら、そこからも五まで進む",
     async ({ problem, mistake }) => {
       let history = `${problem.moves} ${mistake.move}`;
       let line = await searcher.findWin(history);
@@ -256,7 +254,7 @@ describe("全問の通し", () => {
       `採掘時の手順の初手が、初手を指定した探索で認められた: ${seqAccepted} / ${seqMoves}`,
     );
     console.log(
-      `途中の局面で試した別の四・三: ${altJudged} 手、うち認めた ${altAccepted} 手`,
+      `途中の局面で試した別の四・三・ミセ手: ${altJudged} 手、うち認めた ${altAccepted} 手`,
     );
     // 取りこぼしが増えたら気付けるようにする（実測は 146 手中 140 手）
     expect(seqAccepted).toBeGreaterThanOrEqual(seqMoves - 10);

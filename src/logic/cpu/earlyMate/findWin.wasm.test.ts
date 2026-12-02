@@ -36,6 +36,8 @@ const problems = problemsJson as EarlyMateProblem[];
 /** 時間切れにならない上限。 */
 const AMPLE_MS = 60_000;
 const AMPLE: EarlyMateLimits = {
+  ...EARLY_MATE_LIMITS,
+  miseVcf: { ...EARLY_MATE_LIMITS.miseVcf, timeLimit: AMPLE_MS },
   vcf: { ...EARLY_MATE_LIMITS.vcf, timeLimit: AMPLE_MS },
   vct: { ...EARLY_MATE_LIMITS.vct, timeLimit: AMPLE_MS },
   vcfFrom: { ...EARLY_MATE_LIMITS.vcfFrom, timeLimit: AMPLE_MS },
@@ -181,6 +183,34 @@ describe("findWin", () => {
     expect(problem).toBeDefined();
     at(`${problem?.moves} ${problem?.right[0]}`, (board, attacker) => {
       expect(findWin(board, attacker, engine)).toBeNull();
+    });
+  });
+});
+
+// 実際の出題局面（問 99、誤着 J6 の後。黒番）。F8 は両ミセ（四三の点が 2 つできる）で、
+// 四でも三でもない
+const DOUBLE_MISE_HISTORY = "H8 H9 H7 G8 F7 I9 I7 J7 G9 J6";
+
+describe("両ミセ・ミセ手からの勝ち", () => {
+  test("両ミセの手を指定すると、その手から始まる検査済みの手順を返す", () => {
+    at(DOUBLE_MISE_HISTORY, (board, attacker) => {
+      expect(attacker).toBe("black");
+      const line = findWinFrom(board, attacker, parseMove("F8"), engine, AMPLE);
+      expect(fmt(line).startsWith("F8 ")).toBe(true);
+      // 攻め手で終わる（長さが奇数）。両ミセ → 受け → 四三… と続く
+      expect((line ?? []).length).toBeGreaterThanOrEqual(3);
+      expect((line ?? []).length % 2).toBe(1);
+      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
+        true,
+      );
+    });
+  });
+
+  test("ミセ手にも両ミセにもならない静かな手は null", () => {
+    at(DOUBLE_MISE_HISTORY, (board, attacker) => {
+      expect(
+        findWinFrom(board, attacker, parseMove("A1"), engine, AMPLE),
+      ).toBeNull();
     });
   });
 });

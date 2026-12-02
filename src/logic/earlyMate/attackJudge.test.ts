@@ -216,4 +216,26 @@ describe("judgeAttack", () => {
       kind: "notFound",
     });
   });
+
+  it("両ミセの手（四でも三でもない）は、手順を探す。あれば認める", async () => {
+    // 実際の出題局面（黒番）。F8 は両ミセ
+    const history = "H8 H9 H7 G8 F7 I9 I7 J7 G9 J6";
+    const found = ["F8", "E9", "H10", "I11", "E7"].map(pos);
+    const { searcher, findWinFrom } = fakeSearcher(found);
+    const result = await judge(history, "F8", ["G6", "F5", "E8"], searcher);
+    expect(findWinFrom).toHaveBeenCalledWith(history, pos("F8"));
+    expect(result.kind).toBe("accepted");
+    if (result.kind === "accepted") {
+      expect(formatMove(result.reply)).toBe("E9");
+    }
+  });
+
+  it("ミセ手にもならない静かな手は、探索せずに notFound", async () => {
+    const history = "H8 H9 H7 G8 F7 I9 I7 J7 G9 J6";
+    const { searcher, findWinFrom } = fakeSearcher([pos("A1")]);
+    expect(await judge(history, "A1", ["G6"], searcher)).toEqual({
+      kind: "notFound",
+    });
+    expect(findWinFrom).not.toHaveBeenCalled();
+  });
 });
