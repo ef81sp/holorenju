@@ -16,11 +16,15 @@ import type { Position } from "@/types/game";
 import CharacterDialog from "@/components/character/CharacterDialog.vue";
 import CompactCharacterDialog from "@/components/character/CompactCharacterDialog.vue";
 import BackButton from "@/components/common/BackButton.vue";
+import CutinOverlay, {
+  type CutinType,
+} from "@/components/common/CutinOverlay.vue";
 import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
 import SettingsControl from "@/components/common/SettingsControl.vue";
 import RenjuBoard, {
   type StoneLabel,
 } from "@/components/game/RenjuBoard/RenjuBoard.vue";
+import { useCutinDisplay } from "@/composables/useCutinDisplay";
 import { useKeyboardNavigation } from "@/composables/useKeyboardNavigation";
 import { defenseSideOf, jushuTypeOf } from "@/logic/earlyMate/earlyMateProblem";
 import { useAppStore } from "@/stores/appStore";
@@ -41,7 +45,14 @@ const boardStore = useBoardStore();
 const dialogStore = useDialogStore();
 const progressStore = useEarlyMateProgressStore();
 const preferencesStore = usePreferencesStore();
-const { flow, loading, loadFailed } = useEarlyMateFlow();
+// カットイン（あっぱれ・ざんねん）。受けを答えたときと、詰ませたときに出す
+const cutinRef = ref<InstanceType<typeof CutinOverlay> | null>(null);
+const cutinType = ref<CutinType>("win");
+const { isCutinVisible, showCutin } = useCutinDisplay(cutinRef);
+const { flow, loading, loadFailed } = useEarlyMateFlow((type) => {
+  cutinType.value = type;
+  showCutin(type);
+});
 
 const layoutRef = ref<InstanceType<typeof GamePlayerLayout> | null>(null);
 const pickerRef = ref<InstanceType<typeof EarlyMatePickerDialog> | null>(null);
@@ -127,6 +138,10 @@ const keyboardNav = useKeyboardNavigation(
 );
 
 function handleEscapeKey(event: KeyboardEvent): void {
+  // カットインの間のキーは、カットインを閉じるのに使う
+  if (isCutinVisible.value) {
+    return;
+  }
   // ダイアログが開いている間の Esc は、ダイアログを閉じるのに使う
   if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
     event.preventDefault();
@@ -190,6 +205,11 @@ onUnmounted(() => {
               : undefined
           "
           @place-stone="handlePlace"
+        />
+        <CutinOverlay
+          ref="cutinRef"
+          :type="cutinType"
+          :anchor="'board-anchor'"
         />
       </template>
 

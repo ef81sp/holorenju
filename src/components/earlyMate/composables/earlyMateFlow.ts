@@ -102,6 +102,9 @@ export const DEFAULT_DELAYS: FlowDelays = {
   forbiddenMark: 1000,
 };
 
+/** カットイン。win = あっぱれ、lose = ざんねん */
+export type FlowCutin = "win" | "lose";
+
 export interface FlowDeps {
   searcher: EarlyMateSearcher & {
     /** 走っている探索を打ち切る（問題を変える・やり直すとき） */
@@ -109,6 +112,11 @@ export interface FlowDeps {
   };
   /** フブキの台詞を出す。台詞の欄は消さない（次の台詞が出るまで、前の台詞を残す） */
   say: (line: GuideLine) => void;
+  /**
+   * カットインを出す。受けを答えたとき（当てたら あっぱれ、誤ったら ざんねん）と、
+   * 自分の手で詰ませたとき（あっぱれ）。手順の再生では出さない
+   */
+  cutin: (type: FlowCutin) => void;
   /** 記録に足す */
   record: (problem: EarlyMateProblem, delta: RecordDelta) => void;
   recordOf: (problem: EarlyMateProblem) => EarlyMateRecord;
@@ -418,6 +426,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
       return;
     }
     const mine = invalidate();
+    deps.cutin(verdict.kind === "right" ? "win" : "lose");
     dispatch({ type: "answer", move, verdict });
     history.value = `${asked.moves} ${move}`;
     // 選んだ石に、正着なら「正」、詰まされる手なら「誤」と書く
@@ -501,6 +510,9 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
         history.value = `${before} ${formatMove(target)}`;
         line.value = [];
         dispatch({ type: "mateDone" });
+        if (!replaying.value) {
+          deps.cutin("win");
+        }
         const following = session.value && currentMistake(session.value);
         // 誤着が残っていれば、次の誤着の詰みを先読みして案内する
         if (session.value?.phase === "answered" && following) {

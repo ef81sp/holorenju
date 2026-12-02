@@ -26,7 +26,11 @@ import { useDialogStore } from "@/stores/dialogStore";
 import { useEarlyMateProgressStore } from "@/stores/earlyMateProgressStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 
-import { createEarlyMateFlow, type EarlyMateFlow } from "./earlyMateFlow";
+import {
+  createEarlyMateFlow,
+  type EarlyMateFlow,
+  type FlowCutin,
+} from "./earlyMateFlow";
 
 /** 案内役。指導対局と同じく、フブキが話す。 */
 const GUIDE = "fubuki";
@@ -74,7 +78,12 @@ export interface UseEarlyMateFlowReturn {
   loadFailed: Ref<boolean>;
 }
 
-export function useEarlyMateFlow(): UseEarlyMateFlowReturn {
+/**
+ * @param showCutin カットイン（あっぱれ・ざんねん）を出す。部品は画面側にある
+ */
+export function useEarlyMateFlow(
+  showCutin: (type: FlowCutin) => void,
+): UseEarlyMateFlowReturn {
   const dialogStore = useDialogStore();
   const progressStore = useEarlyMateProgressStore();
   const preferencesStore = usePreferencesStore();
@@ -96,6 +105,7 @@ export function useEarlyMateFlow(): UseEarlyMateFlowReturn {
   const flow = createEarlyMateFlow({
     searcher: client,
     say,
+    cutin: showCutin,
     record: progressStore.add,
     recordOf: progressStore.recordOf,
     isForbidden: (board, position) =>

@@ -11,7 +11,12 @@ import {
 import { NO_FILTER } from "@/logic/earlyMate/problemFilter";
 import { formatMove, parseMove } from "@/logic/gameRecordParser";
 
-import { createEarlyMateFlow, type FlowDeps, hasMark } from "./earlyMateFlow";
+import {
+  createEarlyMateFlow,
+  type FlowCutin,
+  type FlowDeps,
+  hasMark,
+} from "./earlyMateFlow";
 
 const pos = (move: string): Position => parseMove(move);
 
@@ -43,6 +48,7 @@ interface Harness {
   flow: ReturnType<typeof createEarlyMateFlow>;
   said: GuideLine[];
   records: RecordDelta[];
+  cutins: FlowCutin[];
   findWin: ReturnType<typeof vi.fn>;
   findWinFrom: ReturnType<typeof vi.fn>;
   reset: ReturnType<typeof vi.fn>;
@@ -52,6 +58,7 @@ interface Harness {
 function harness(over: Partial<FlowDeps> = {}): Harness {
   const said: GuideLine[] = [];
   const records: RecordDelta[] = [];
+  const cutins: FlowCutin[] = [];
   const findWin = vi.fn((history: string) =>
     Promise.resolve<Position[] | null>(
       history === MATE_START ? WIN_LINE.map(pos) : null,
@@ -63,6 +70,7 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
     searcher: { findWin, findWinFrom, reset },
     say: (line) => said.push(line),
     record: (_problem, delta) => records.push(delta),
+    cutin: (type) => cutins.push(type),
     recordOf: () => EMPTY_RECORD,
     isForbidden: () => false,
     autoMate: () => false,
@@ -75,6 +83,7 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
     flow,
     said,
     records,
+    cutins,
     findWin,
     findWinFrom,
     reset,
@@ -83,6 +92,66 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
 }
 const labels = (h: Harness): string[] =>
   h.flow.stones.value.map((s) => `${formatMove(s.position)}:${s.label}`);
+
+describe("earlyMateFlow: カットイン（あっぱれ・ざんねん）", () => {
+  it("受けを当てたら「あっぱれ」", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G10"));
+    expect(h.cutins).toEqual(["win"]);
+  });
+
+  it("受けを誤ったら「ざんねん」（誤着でも、活三を止めない手でも）", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(parseMove("O1"));
+    expect(h.cutins).toEqual(["lose"]);
+
+    const h2 = harness();
+    h2.flow.start(problem);
+    await h2.flow.place(parseMove("A15"));
+    expect(h2.cutins).toEqual(["lose"]);
+  });
+
+  it("禁手は答えにならないので、出さない", async () => {
+    const h = harness({ isForbidden: () => true });
+    h.flow.start(blackDefends);
+    await h.flow.place(pos("G10"));
+    expect(h.cutins).toEqual([]);
+  });
+
+  it("詰ませたら「あっぱれ」。途中の手や、認められない手では出さない", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G10"));
+    await h.flow.startMate();
+    await h.flow.place(parseMove("A15"));
+    await h.flow.place(parseMove("J8"));
+    expect(h.cutins).toEqual(["win"]);
+    await h.flow.place(parseMove("K10"));
+    expect(h.cutins).toEqual(["win", "win"]);
+  });
+
+  it("ヒントを使って詰ませても「あっぱれ」", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G10"));
+    await h.flow.startMate();
+    h.flow.hint();
+    await h.flow.place(parseMove("K10"));
+    expect(h.cutins).toEqual(["win", "win"]);
+  });
+
+  it("手順の再生で詰みまで進めたときは、出さない", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G10"));
+    await h.flow.startMate();
+    await h.flow.replay();
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.cutins).toEqual(["win"]);
+  });
+});
 
 describe("earlyMateFlow: 受け（第 1 段）", () => {
   it("問題を始めると受け待ちになり、盤に棋譜を出して、フブキが案内する", () => {
