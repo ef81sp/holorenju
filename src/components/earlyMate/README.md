@@ -42,4 +42,4 @@ pnpm exec vitest run --project unit src/components/earlyMate   # 進行のテス
 pnpm test:browser:headless src/components/earlyMate            # 1 問の通し
 ```
 
-メニューの入口（「問題」ボタン）ができるまでは、URL `#earlyMate` で開く。
+メニューの「問題」ボタン（`src/components/pages/MenuPage.vue`）から開く。URL は `#earlyMate`。
