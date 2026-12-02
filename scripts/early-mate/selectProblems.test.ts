@@ -180,6 +180,13 @@ describe("selectProblems", () => {
     expect(selectProblems([candidate({ moves: excluded?.moves })])).toEqual([]);
   });
 
+  it("実戦では打たない手を含む局面は、採用条件を満たしても採用しない", () => {
+    // 6 手目 F12 が、どの石からも 3 路以上離れている（unnaturalMove.ts）
+    expect(
+      selectProblems([candidate({ moves: "H8 I9 H7 G9 I8 F12 H6 H5 J9" })]),
+    ).toEqual([]);
+  });
+
   it("珠形名、棋譜の順に並べ、1 から問番号を振る", () => {
     const out = selectProblems([
       candidate({ jushu: "雨月", moves: "H8 H9 I8 G7 J8 K8 G9" }),
@@ -222,20 +229,22 @@ describe("同梱する問題データ", () => {
         summary.rejectedMistakeTooSlow +
         summary.rejectedRightAlsoSoku +
         summary.rejectedDiffTooSmall +
-        summary.rejectedExcluded,
+        summary.rejectedExcluded +
+        summary.rejectedUnnatural,
     ).toBe(290);
     expect(summary.rejectedExcluded).toBe(EXCLUDED.length);
     expect(summary).toMatchInlineSnapshot(`
       {
-        "adopted": 146,
-        "adoptedByDiff": 91,
-        "adoptedNoMate": 55,
+        "adopted": 109,
+        "adoptedByDiff": 66,
+        "adoptedNoMate": 43,
         "candidates": 290,
         "rejectedDiffTooSmall": 26,
         "rejectedExcluded": 1,
         "rejectedMistakeTooSlow": 46,
         "rejectedRightAlsoSoku": 31,
         "rejectedRightNotSlower": 40,
+        "rejectedUnnatural": 37,
       }
     `);
   });

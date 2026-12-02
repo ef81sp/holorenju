@@ -42,7 +42,7 @@ describe("replyCandidates", () => {
 });
 
 describe("prolongDefense", () => {
-  // 実際の出題局面（問 102、白番）。F9 はミセ手と活三を同時に作る。
+  // 実際の出題局面（白番）。F9 はミセ手と活三を同時に作る。
   // 探索が返す受け I9（四三の点）だと、次の G6 で終わる
   const HISTORY = "H8 H9 J7 G8 I10 G10 I7 G9 G11";
 

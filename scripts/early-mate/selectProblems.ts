@@ -9,6 +9,8 @@
  *   2. 正着が即詰みでない: 詰みなし、または
  *      正着の詰み手数 > SOKU_MAX かつ 正着の詰み手数 - 誤着の詰み手数 >= DIFF_MIN
  *   （SOKU_MAX = 11 は、五ができるまでで数えた 13 手と同じ線引き）
+ *   3. 出題局面までの棋譜に、実戦では打たない手（遠い手、連と関係の無い手）を含まない
+ *      （unnaturalMove.ts）
  *
  * 詰み手数 = その手を打った後、相手が止められない四（棒四・四四）を作るまでの手数
  * （両者の手を数える。ボス指示 2026-12-03。Rapfi の値は五ができるまでなので 2 を引く）。
@@ -31,6 +33,8 @@ import type {
 } from "@/types/earlyMate";
 
 import type { EarlyMateCandidate } from "../types/earlyMate.ts";
+
+import { unnaturalMoves } from "./unnaturalMove.ts";
 
 /**
  * Rapfi の詰み手数（五ができるまで）から、止められない四（棒四・四四）ができるまでの
@@ -64,6 +68,7 @@ type Verdict =
   | { kind: "mistakeTooSlow" }
   | { kind: "rightAlsoSoku" }
   | { kind: "diffTooSmall" }
+  | { kind: "unnatural" }
   | { kind: "excluded" };
 
 /**
@@ -110,6 +115,9 @@ function judge(c: EarlyMateCandidate): Verdict {
     return { kind: "diffTooSmall" };
   }
 
+  if (unnaturalMoves(c.moves).length > 0) {
+    return { kind: "unnatural" };
+  }
   if (EXCLUDED.some((x) => x.moves === c.moves)) {
     return { kind: "excluded" };
   }
@@ -174,6 +182,8 @@ export interface SelectionSummary {
   rejectedRightAlsoSoku: number;
   /** 除外: 差が DIFF_MIN 手に満たない */
   rejectedDiffTooSmall: number;
+  /** 除外: 棋譜に実戦では打たない手を含む */
+  rejectedUnnatural: number;
   /** 除外: 採用条件は満たすが出題できない（EXCLUDED） */
   rejectedExcluded: number;
 }
@@ -194,6 +204,7 @@ export function summarizeSelection(
     rejectedMistakeTooSlow: count((v) => v.kind === "mistakeTooSlow"),
     rejectedRightAlsoSoku: count((v) => v.kind === "rightAlsoSoku"),
     rejectedDiffTooSmall: count((v) => v.kind === "diffTooSmall"),
+    rejectedUnnatural: count((v) => v.kind === "unnatural"),
     rejectedExcluded: count((v) => v.kind === "excluded"),
   };
 }

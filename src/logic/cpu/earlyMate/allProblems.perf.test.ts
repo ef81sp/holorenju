@@ -256,7 +256,7 @@ describe("全問の通し", () => {
     console.log(
       `途中の局面で試した別の四・三・ミセ手: ${altJudged} 手、うち認めた ${altAccepted} 手`,
     );
-    // 取りこぼしが増えたら気付けるようにする（実測は 146 手中 140 手）
+    // 取りこぼしが増えたら気付けるようにする（146 問の時点の実測は 146 手中 140 手）
     expect(seqAccepted).toBeGreaterThanOrEqual(seqMoves - 10);
   });
 });
