@@ -130,7 +130,7 @@ function handleEscapeKey(event: KeyboardEvent): void {
   // ダイアログが開いている間の Esc は、ダイアログを閉じるのに使う
   if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
     event.preventDefault();
-    appStore.goToMenu();
+    appStore.goToProblemList();
   }
 }
 
@@ -154,13 +154,13 @@ onUnmounted(() => {
 
 <template>
   <div class="early-mate-player">
-    <h1 class="visually-hidden">問題</h1>
+    <h1 class="visually-hidden">序盤即詰</h1>
     <GamePlayerLayout
       ref="layoutRef"
       :large-board="isLargeBoard"
     >
       <template #back-button>
-        <BackButton @back="appStore.goToMenu()" />
+        <BackButton @back="appStore.goToProblemList()" />
       </template>
 
       <template #header-controls>

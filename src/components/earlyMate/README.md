@@ -1,6 +1,6 @@
 # 序盤即詰み問題の画面
 
-メニューの「問題」（β）。計画と経緯は `docs/plans/early-mate-problems-2026-12-02.md`、判定のロジックは `src/logic/earlyMate/`、探索は `src/logic/cpu/earlyMate/`。
+メニューの「問題」→「問題を選択」→「序盤即詰」（β）で開く画面。計画と経緯は `docs/plans/early-mate-problems-2026-12-02.md`、判定のロジックは `src/logic/earlyMate/`、探索は `src/logic/cpu/earlyMate/`。
 
 ## 画面の流れ
 
@@ -44,4 +44,4 @@ pnpm exec vitest run --project unit src/components/earlyMate   # 進行のテス
 pnpm test:browser:headless src/components/earlyMate            # 1 問の通し
 ```
 
-メニューの「問題」ボタン（`src/components/pages/MenuPage.vue`）から開く。URL は `#earlyMate`。
+メニューの「問題」ボタン（`MenuPage.vue`）→ 問題の種類の選択（`src/components/pages/ProblemListPage.vue`）→「序盤即詰」で開く。URL は `#earlyMate`。戻るボタンと Esc は、種類の選択に戻る。問題の種類を足すときは、`ProblemListPage.vue` の `problemSets` にカードを足す。

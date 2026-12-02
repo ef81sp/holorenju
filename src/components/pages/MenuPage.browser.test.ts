@@ -115,9 +115,9 @@ describe("MenuPage のフブキ", () => {
     expect(Math.abs(small.bottom - large.bottom)).toBeLessThan(1);
   });
 
-  it("「問題」を押すと問題画面へ進む", async () => {
+  it("「問題」を押すと、問題の種類の選択画面へ進む", async () => {
     const pinia = mount();
     await page.getByRole("button", { name: "問題" }).click();
-    expect(useAppStore(pinia).scene).toBe("earlyMate");
+    expect(useAppStore(pinia).scene).toBe("problemList");
   });
 });

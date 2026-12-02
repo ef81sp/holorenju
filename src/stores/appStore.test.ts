@@ -680,6 +680,42 @@ describe("appStore", () => {
     });
   });
 
+  describe("問題の種類の選択（problemList）", () => {
+    it("openProblemList で選択画面に進み、履歴に #problemList を積む", () => {
+      const store = useAppStore();
+      store.openProblemList();
+      expect(store.scene).toBe("problemList");
+      expect(store.transitionDirection).toBe("forward");
+      expect(store.selectedMode).toBeNull();
+      const lastCall =
+        mockPushState.mock.calls[mockPushState.mock.calls.length - 1];
+      expect(lastCall?.[2]).toBe("#problemList");
+    });
+
+    it("#problemList の再読み込みで選択画面に戻る", () => {
+      location.hash = "#problemList";
+      const store = useAppStore();
+      expect(store.tryRestoreFromBrowser()).toBe(true);
+      expect(store.scene).toBe("problemList");
+    });
+
+    it("問題画面から goToProblemList で選択画面に戻る（戻る向き）", () => {
+      const store = useAppStore();
+      store.openProblemList();
+      store.openEarlyMate();
+      store.goToProblemList();
+      expect(store.scene).toBe("problemList");
+      expect(store.transitionDirection).toBe("back");
+    });
+
+    it("選択画面からメニューに戻れる", () => {
+      const store = useAppStore();
+      store.openProblemList();
+      store.goToMenu();
+      expect(store.scene).toBe("menu");
+    });
+  });
+
   describe("序盤即詰み問題（earlyMate）", () => {
     it("openEarlyMate で問題画面に進み、履歴に #earlyMate を積む", () => {
       const store = useAppStore();
