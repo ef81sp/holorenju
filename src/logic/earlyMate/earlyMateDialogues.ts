@@ -4,10 +4,11 @@
  * 台詞はコンポーネントに埋めず、ここに集める。
  *
  * - 用語は確立した連珠用語だけを使う（内部名は出さない）
- * - 結果を告げる言葉（正解・不正解）と称賛は言わない
- * - 言い切るのは確かめた範囲まで。詰み手数は「この手数以内に詰む」という上限
- *   なので、誤着は「◯ 手以内」、正着の詰みは「◯ 手ほど」と言い、正着の詰みなしは
- *   「即詰みは無い」と言う
+ * - 第 1 段の答え合わせは、正解かどうかを最初に言う（ボス指示 2026-12-03）。
+ *   それ以上の称賛や、成績の集計（誤り n 回など）は言わない
+ * - 誤着の詰み手数は「◯ 手で詰まされちゃう」と具体的に言う（ボス指示 2026-12-03）。
+ *   数字は Rapfi が見つけた詰みの手数。正着の詰みは「◯ 手ほど」、正着の詰みなしは
+ *   「即詰みは無い」と言う（確かめた範囲を超えて言い切らない）
  */
 import type { EarlyMateMistake, EarlyMateProblem } from "@/types/earlyMate";
 
@@ -23,7 +24,13 @@ const EMOTION = {
   think: 1,
   /** 提示（明るい） */
   present: 19,
+  /** 承認（喜び） */
+  approve: 26,
 } as const;
+
+/** 答え合わせの最初に言う、正解かどうか。 */
+const RIGHT = "正解！";
+const WRONG = "不正解だよ。";
 
 export interface GuideLine {
   text: string;
@@ -49,11 +56,11 @@ function spaced(text: string): string {
   return text.replace(/([A-O]\d{1,2})(なら|でも|だと|は|も|と)/g, "$1 $2");
 }
 
-/** いちばん短い誤着と、その言い方（「G13 だと 9 手以内に詰まされちゃう」）。 */
+/** いちばん短い誤着と、その言い方（「G13 だと 9 手で詰まされちゃう」）。 */
 function mistakeWarning(problem: EarlyMateProblem): string {
   const [mistake] = problem.mistakes;
   return mistake
-    ? `${mistake.move}だと ${mistake.mate} 手以内に詰まされちゃう`
+    ? `${mistake.move}だと ${mistake.mate} 手で詰まされちゃう`
     : "";
 }
 
@@ -78,25 +85,29 @@ export function defenseFeedback(
           ? `${move}${natsu}なら即詰みは無いよ`
           : `${move}${natsu}でも ${verdict.mate} 手ほどで詰むけど、即詰みは避けられるよ`;
       return {
-        text: spaced(`${head}。${mistakeWarning(problem)}`),
-        emotion: EMOTION.present,
+        text: spaced(`${RIGHT}${head}。${mistakeWarning(problem)}`),
+        emotion: EMOTION.approve,
       };
     }
     case "mistake":
       return {
         text: spaced(
-          `${move}は ${verdict.mistake.mate} 手以内に詰まされちゃう。${rightAdvice(problem)}`,
+          `${WRONG}${move}は ${verdict.mistake.mate} 手で詰まされちゃう。${rightAdvice(problem)}`,
         ),
         emotion: EMOTION.think,
       };
     case "losing":
       return {
-        text: spaced(`${move}も詰まされちゃう。${rightAdvice(problem)}`),
+        text: spaced(
+          `${WRONG}${move}も詰まされちゃう。${rightAdvice(problem)}`,
+        ),
         emotion: EMOTION.think,
       };
     case "notStopped":
       return {
-        text: spaced(`それは活三を止める手じゃないよ。${rightAdvice(problem)}`),
+        text: spaced(
+          `${WRONG}それは活三を止める手じゃないよ。${rightAdvice(problem)}`,
+        ),
         emotion: EMOTION.think,
       };
     default: {

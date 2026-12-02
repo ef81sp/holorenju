@@ -104,7 +104,7 @@ describe("earlyMateFlow: 受け（第 1 段）", () => {
     expect(hasMark(h.flow.marks.value, "mistake", pos("O1"))).toBe(true);
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 1 }]);
     expect(h.lastSaid()).toBe(
-      "G8 なら即詰みは無いよ。O1 だと 5 手以内に詰まされちゃう",
+      "正解！G8 なら即詰みは無いよ。O1 だと 5 手で詰まされちゃう",
     );
     expect(h.flow.canPlace.value).toBe(false);
     expect(h.flow.canStartMate.value).toBe(true);

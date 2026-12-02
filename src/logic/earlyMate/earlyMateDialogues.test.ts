@@ -27,15 +27,15 @@ const feedback = (p: EarlyMateProblem, move: string): string =>
   defenseFeedback(p, move, judgeDefense(p, move, false)).text;
 
 describe("defenseFeedback（第 1 段の答え合わせ）", () => {
-  it("正着（詰みなし）: 即詰みが無いことと、誤着の詰み手数を言う", () => {
+  it("正着（詰みなし）: 正解と言い、即詰みが無いことと、誤着の詰み手数を言う", () => {
     expect(feedback(problem, "G9")).toBe(
-      "G9 なら即詰みは無いよ。G13 だと 9 手以内に詰まされちゃう",
+      "正解！G9 なら即詰みは無いよ。G13 だと 9 手で詰まされちゃう",
     );
   });
 
   it("正着（詰みあり）: 詰むが即詰みではないことを言う", () => {
     expect(feedback(withMate, "G9")).toBe(
-      "G9 でも 19 手ほどで詰むけど、即詰みは避けられるよ。G13 だと 9 手以内に詰まされちゃう",
+      "正解！G9 でも 19 手ほどで詰むけど、即詰みは避けられるよ。G13 だと 9 手で詰まされちゃう",
     );
   });
 
@@ -44,24 +44,24 @@ describe("defenseFeedback（第 1 段の答え合わせ）", () => {
     expect(feedback(natsu, "G9")).toContain("G9（夏止め）なら即詰みは無いよ");
   });
 
-  it("誤着: 詰み手数と、正しい受けを言う", () => {
+  it("誤着: 不正解と言い、詰み手数と、正しい受けを言う", () => {
     expect(feedback(problem, "G13")).toBe(
-      "G13 は 9 手以内に詰まされちゃう。G9 なら即詰みは無いよ",
+      "不正解だよ。G13 は 9 手で詰まされちゃう。G9 なら即詰みは無いよ",
     );
     expect(feedback(withMate, "G13")).toBe(
-      "G13 は 9 手以内に詰まされちゃう。G9 なら即詰みは避けられるよ",
+      "不正解だよ。G13 は 9 手で詰まされちゃう。G9 なら即詰みは避けられるよ",
     );
   });
 
   it("出題しない負ける止め手", () => {
     expect(feedback(problem, "G14")).toBe(
-      "G14 も詰まされちゃう。G9 なら即詰みは無いよ",
+      "不正解だよ。G14 も詰まされちゃう。G9 なら即詰みは無いよ",
     );
   });
 
   it("活三を止めない手", () => {
     expect(feedback(problem, "A1")).toBe(
-      "それは活三を止める手じゃないよ。G9 なら即詰みは無いよ",
+      "不正解だよ。それは活三を止める手じゃないよ。G9 なら即詰みは無いよ",
     );
   });
 
@@ -71,9 +71,20 @@ describe("defenseFeedback（第 1 段の答え合わせ）", () => {
     );
   });
 
-  it("結果を告げる言葉（正解・不正解）や称賛は言わない", () => {
+  it("正解かどうかを最初に言う。それ以上の称賛は言わない", () => {
+    expect(feedback(problem, "G9")).toMatch(/^正解！/);
+    for (const move of ["G13", "G14", "A1"]) {
+      expect(feedback(problem, move)).toMatch(/^不正解だよ。/);
+    }
     for (const move of ["G9", "G13", "G14", "A1"]) {
-      expect(feedback(problem, move)).not.toMatch(/正解|不正解|すごい|えらい/);
+      expect(feedback(problem, move)).not.toMatch(/すごい|えらい|さすが/);
+    }
+  });
+
+  it("詰み手数は「◯ 手で」と具体的に言う（「以内」とは言わない）", () => {
+    for (const move of ["G9", "G13"]) {
+      expect(feedback(problem, move)).toContain("9 手で詰まされちゃう");
+      expect(feedback(problem, move)).not.toContain("以内");
     }
   });
 });
