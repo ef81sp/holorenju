@@ -679,4 +679,34 @@ describe("appStore", () => {
       expect(store.transitionDirection).toBe("back");
     });
   });
+
+  describe("序盤即詰み問題（earlyMate）", () => {
+    it("openEarlyMate で問題画面に進み、履歴に #earlyMate を積む", () => {
+      const store = useAppStore();
+      store.openEarlyMate();
+      expect(store.scene).toBe("earlyMate");
+      expect(store.transitionDirection).toBe("forward");
+      // 学習・対戦のどちらのモードでもない
+      expect(store.selectedMode).toBeNull();
+      const lastCall =
+        mockPushState.mock.calls[mockPushState.mock.calls.length - 1];
+      expect(lastCall?.[2]).toBe("#earlyMate");
+    });
+
+    it("#earlyMate の再読み込みで問題画面に戻る", () => {
+      location.hash = "#earlyMate";
+      const store = useAppStore();
+      expect(store.tryRestoreFromBrowser()).toBe(true);
+      expect(store.scene).toBe("earlyMate");
+      expect(store.selectedMode).toBeNull();
+    });
+
+    it("問題画面からメニューに戻れる", () => {
+      const store = useAppStore();
+      store.openEarlyMate();
+      store.goToMenu();
+      expect(store.scene).toBe("menu");
+      expect(store.transitionDirection).toBe("back");
+    });
+  });
 });

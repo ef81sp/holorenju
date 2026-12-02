@@ -225,6 +225,17 @@ describe("earlyMateClient", () => {
     expect(await next).toBeNull();
   });
 
+  it("dispose の後の要求は、worker を作り直さずに null で終える", async () => {
+    const { create, made } = fakeWorkers();
+    const client = createEarlyMateClient(create);
+    client.warmup();
+    client.dispose();
+    expect(await client.findWin("H8 H9")).toBeNull();
+    expect(await client.findWinFrom("H8 H9", move)).toBeNull();
+    client.warmup();
+    expect(made).toHaveLength(1);
+  });
+
   it("dispose で worker を止める", () => {
     const { create, made } = fakeWorkers();
     const client = createEarlyMateClient(create);

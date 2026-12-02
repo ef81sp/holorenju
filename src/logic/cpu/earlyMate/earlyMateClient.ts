@@ -59,6 +59,8 @@ export function createEarlyMateClient(
 ): EarlyMateClient {
   let worker: WorkerLike<EarlyMateWorkerRequest> | null = null;
   let nextId = 0;
+  /** 画面を離れた後は、worker を作り直さない */
+  let disposed = false;
   /** 応答を待っている要求（番号は使い回さないので、古い worker の応答は当たらない） */
   const pending = new Map<number, (line: Line) => void>();
   /** 局面ごとの勝ち手順（探索中のものと、見つかったもの） */
@@ -101,6 +103,9 @@ export function createEarlyMateClient(
   }
 
   function request(search: Search): Promise<Line> {
+    if (disposed) {
+      return Promise.resolve(null);
+    }
     const requestId = nextId++;
     return new Promise<Line>((resolve) => {
       pending.set(requestId, resolve);
@@ -110,7 +115,7 @@ export function createEarlyMateClient(
 
   return {
     warmup(): void {
-      if (!worker) {
+      if (!worker && !disposed) {
         startWorker();
       }
     },
@@ -141,6 +146,7 @@ export function createEarlyMateClient(
       }
     },
     dispose(): void {
+      disposed = true;
       stopWorker();
       failPending();
     },

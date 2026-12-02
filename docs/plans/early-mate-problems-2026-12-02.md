@@ -197,7 +197,7 @@ PR 1b の実装レビューで見つかった穴: 利用者が手順の途中で
 
 ### 状態と保存
 
-- `src/stores/earlyMateStore.ts`: 問題データの読み込み、現在の問題、絞り込み条件、`earlyMateSession` の状態。
+- 問題データの読み込み、現在の問題、絞り込み条件、進行の状態は、画面の進行（`src/components/earlyMate/composables/earlyMateFlow.ts`）が持つ。この画面でしか使わないので、ストアにはしない。
 - `src/stores/earlyMateProgressStore.ts`: 問題ごとの記録（受けと詰みそれぞれの回数）。localStorage のキー `holorenju_early_mate_progress`。キーは `canonicalKey`（`src/logic/boardSymmetry.ts`）から作る（id は選別のやり直しで変わり、棋譜の文字列も盤の向きが変わると別物になるため）。
   - 受けと詰みを別々に記録する（「決定事項」2）。
 
@@ -223,7 +223,7 @@ PR 1b の実装レビューで見つかった穴: 利用者が手順の途中で
   - 印（`marks`）の id は種類と位置から作る（例 `hint-7-8`）。毎手変わる id にすると Konva が全ノードを作り直す。
 - `EarlyMatePickerDialog.vue`: 絞り込みと一覧（`<dialog>`、`useLightDismiss`）。
 - `composables/useEarlyMateFlow.ts`: store・worker・盤・フブキの台詞をつなぐ。
-- フブキの台詞は `src/logic/earlyMate/earlyMateDialogues.ts` に集約する（コンポーネントに埋めない）。「フブキを話し手にして dialogStore へ出す」部分を `useCpuDialogue.ts` から小さな composable に切り出し、指導対局と共用する。
+- フブキの台詞は `src/logic/earlyMate/earlyMateDialogues.ts` に集約する（コンポーネントに埋めない）。吹き出しは既存の `CharacterDialog.vue` を使う（「戻る・進む」を隠す `hideNavigation` を足した）。当初は `useCpuDialogue.ts` から「フブキが話す」部分を切り出すとしていたが、共用できるのは dialogStore への 1 回の呼び出しだけだったので見送った。
 - 絞り込みの珠形の選択は、既存の `JushuSelectDialog.vue` を使えるか実装時に確かめる。
 
 台詞の案（用語は確立した連珠用語のみ。内部名は出さない。称賛と結果の集計は言わない。言い切るのは確かめた範囲まで = 指導対局 08 §6.8）:
@@ -301,10 +301,10 @@ PR 1b の実装レビューで見つかった穴: 利用者が手順の途中で
 
 ### PR 2: 画面
 
-1. `earlyMateStore` / `earlyMateProgressStore` とテスト。
+1. `earlyMateProgressStore` とテスト。画面の進行（`earlyMateFlow`）とテスト。
 2. `appStore` に scene を足す（テスト先行）。`sceneTitles`、`MainView`。
 3. 設定「受けの後、続けて詰みを打つ」: `preferencesStore` の節と `PreferencesDialog.vue` の項目。
-4. フブキを話し手にして台詞を出す部分を `useCpuDialogue.ts` から切り出す（指導対局の挙動は変えない）。`earlyMateDialogues` とテスト。
+4. `earlyMateDialogues` とテスト。`CharacterDialog.vue` に `hideNavigation` を足す。
 5. `EarlyMatePlayer` / `EarlyMatePickerDialog` / `useEarlyMateFlow`。ブラウザテスト（出題 → 受け → 詰みまでの 1 問通し）。README。
 6. この時点ではメニューに入口が無いので、URL `#earlyMate` で開いて確認する。ボスが動くものを触れるのはここから。
 

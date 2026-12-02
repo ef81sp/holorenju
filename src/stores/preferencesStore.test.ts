@@ -184,6 +184,15 @@ describe("preferencesStore", () => {
       expect(store.coachWinHint).toBe(false);
     });
 
+    it("earlyMateAutoMate（受けの後、続けて詰みを打つ）は既定でオフ、変更できる", () => {
+      const store = usePreferencesStore();
+      expect(store.earlyMateAutoMate).toBe(false);
+
+      store.earlyMateAutoMate = true;
+
+      expect(store.earlyMateAutoMate).toBe(true);
+    });
+
     it("fastCpuMoveを変更できる", () => {
       const store = usePreferencesStore();
 
@@ -555,6 +564,9 @@ describe("preferencesStore", () => {
           preciseAnalysis: false,
           coachEnabled: false,
           coachWinHint: true,
+        },
+        earlyMate: {
+          autoMate: false,
         },
         debug: {
           showCpuInfo: false,

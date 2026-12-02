@@ -8,6 +8,7 @@ export const SCENE_TITLES: Record<Scene, string> = {
   cpuSetup: "ホロメン対戦",
   cpuPlay: "対戦中",
   cpuReview: "振り返り",
+  earlyMate: "問題",
 };
 
 export const APP_NAME = "ホロ連珠";

@@ -1,0 +1,102 @@
+/**
+ * 序盤即詰み問題の画面の通し（実際の盤・worker・探索）
+ *
+ * 1 問を、受け → 答え合わせ → 詰み → 手順の再生 → 終了まで進める。
+ */
+import { createPinia, setActivePinia } from "pinia";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "vitest-browser-vue";
+import { page, userEvent } from "vitest/browser";
+import VueKonva from "vue-konva";
+
+import type { EarlyMateProblem } from "@/types/earlyMate";
+
+import problemsJson from "@/assets/early-mate-problems.json";
+import { preloadForbiddenWasm } from "@/logic/cpu/wasm/forbiddenAdapter";
+import { preloadThreatWasm } from "@/logic/cpu/wasm/threatAdapter";
+import { EARLY_MATE_PROGRESS_KEY } from "@/stores/earlyMateProgressStore";
+
+import EarlyMatePlayer from "./EarlyMatePlayer.vue";
+
+const problems = problemsJson as unknown as EarlyMateProblem[];
+// 乱数を 0 に固定すると、最初の問題が出る
+const [first] = problems;
+
+/** カーソル（最初は H8）を move へ動かして、Space で着手する。 */
+async function placeByKeys(move: string): Promise<void> {
+  const col = move.charCodeAt(0) - 65;
+  const row = 15 - Number(move.slice(1));
+  const board = document.getElementById("board-anchor");
+  board?.focus();
+  const keys = [
+    ...Array<string>(Math.max(0, 7 - row)).fill("w"),
+    ...Array<string>(Math.max(0, row - 7)).fill("s"),
+    ...Array<string>(Math.max(0, 7 - col)).fill("a"),
+    ...Array<string>(Math.max(0, col - 7)).fill("d"),
+    " ",
+  ];
+  for (const key of keys) {
+    // oxlint-disable-next-line no-await-in-loop
+    await userEvent.keyboard(key);
+  }
+}
+
+describe("EarlyMatePlayer", () => {
+  beforeAll(async () => {
+    // 本番では main.ts が起動時に読み込む
+    await Promise.all([preloadForbiddenWasm(), preloadThreatWasm()]);
+  });
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    localStorage.clear();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+  });
+
+  it("受けを答え、誤着の局面を手順の再生で詰みまで進められる", async () => {
+    expect(first).toBeDefined();
+    if (!first) {
+      return;
+    }
+    const [right] = first.right;
+    const [mistake] = first.mistakes;
+    const pinia = createPinia();
+    render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+
+    const text = (selector: string): string =>
+      document.querySelector(selector)?.textContent?.replace(/\s+/g, " ") ?? "";
+
+    // 出題
+    await expect.poll(() => text(".statement")).toContain("正しく受けよ。");
+    expect(text(".problem-no")).toContain(`問 ${first.id}`);
+    const startMate = page.getByRole("button", { name: "詰ます" });
+    await expect.element(startMate).toBeDisabled();
+
+    // 受けを答える（正着）
+    await placeByKeys(right ?? "");
+    await expect.element(startMate).toBeEnabled();
+    expect(text(".dialog-bubble")).toContain(`${right}`);
+    expect(text(".dialog-bubble")).toContain("即詰み");
+
+    // 詰みへ進む
+    await startMate.click();
+    await expect.poll(() => text(".statement")).toContain("詰ませよ。");
+    expect(text(".dialog-bubble")).toContain(
+      `${mistake?.move} と受けた場合の局面だよ`,
+    );
+
+    // 手順の再生で五まで
+    await page.getByRole("button", { name: "手順を見る" }).click();
+    await expect
+      .poll(() => text(".statement"), { timeout: 30_000 })
+      .toContain("詰み。");
+
+    // 記録: 受けは当てた、詰みは始めたが自力ではない
+    const saved = JSON.parse(
+      localStorage.getItem(EARLY_MATE_PROGRESS_KEY) ?? "{}",
+    ) as Record<string, unknown>;
+    expect(Object.values(saved)).toEqual([
+      { defenseTried: 1, defenseRight: 1, mateTried: 1, mateSolved: 0 },
+    ]);
+  }, 60_000);
+});

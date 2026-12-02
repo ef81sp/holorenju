@@ -62,7 +62,9 @@ export type Scene =
   | "scenarioPlay"
   | "cpuSetup"
   | "cpuPlay"
-  | "cpuReview";
+  | "cpuReview"
+  /** 序盤即詰み問題（メニューの「問題」）。学習の中の「問題モード」とは別 */
+  | "earlyMate";
 
 const VALID_SCENES = new Set<string>([
   "menu",
@@ -72,6 +74,7 @@ const VALID_SCENES = new Set<string>([
   "cpuSetup",
   "cpuPlay",
   "cpuReview",
+  "earlyMate",
 ]);
 
 /** ゲーム画面はランタイム状態が消えるため親画面にフォールバック */
@@ -129,6 +132,17 @@ export const useAppStore = defineStore("app", {
         this.scene = "difficulty";
       }
 
+      this.pushHistory();
+    },
+
+    /**
+     * 序盤即詰み問題を開く。学習・対戦のどちらのモードでもないので、モードは持たない。
+     * 出す問題は画面側が決める（URL には載せない。再読み込みでは選び直す）。
+     */
+    openEarlyMate() {
+      this.transitionDirection = "forward";
+      this.selectedMode = null;
+      this.scene = "earlyMate";
       this.pushHistory();
     },
 

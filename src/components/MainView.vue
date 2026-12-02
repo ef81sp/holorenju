@@ -11,6 +11,7 @@ import ConfirmDialog from "./common/ConfirmDialog.vue";
 import CpuSetupPage from "./cpu/CpuSetupPage.vue";
 import CpuGamePlayer from "./cpu/CpuGamePlayer.vue";
 import CpuReviewPlayer from "./cpu/CpuReviewPlayer.vue";
+import EarlyMatePlayer from "./earlyMate/EarlyMatePlayer.vue";
 
 const appStore = useAppStore();
 const confirmDialogRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
@@ -104,7 +105,12 @@ const handlePopState = (event: PopStateEvent): void => {
 };
 
 // トランジション完了後にフォーカスを移動
-const GAME_SCENES: Scene[] = ["scenarioPlay", "cpuPlay", "cpuReview"];
+const GAME_SCENES: Scene[] = [
+  "scenarioPlay",
+  "cpuPlay",
+  "cpuReview",
+  "earlyMate",
+];
 
 const handleAfterEnter = (el: Element): void => {
   // ゲーム画面は各コンポーネントがボードフォーカスを管理するので介入しない
@@ -163,6 +169,7 @@ onUnmounted(() => {
       <CpuSetupPage v-else-if="currentScene === 'cpuSetup'" />
       <CpuGamePlayer v-else-if="currentScene === 'cpuPlay'" />
       <CpuReviewPlayer v-else-if="currentScene === 'cpuReview'" />
+      <EarlyMatePlayer v-else-if="currentScene === 'earlyMate'" />
     </Transition>
   </main>
 

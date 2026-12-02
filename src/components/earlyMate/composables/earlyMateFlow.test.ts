@@ -1,0 +1,447 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { GuideLine } from "@/logic/earlyMate/earlyMateDialogues";
+import type { EarlyMateProblem } from "@/types/earlyMate";
+import type { Position } from "@/types/game";
+
+import {
+  EMPTY_RECORD,
+  type RecordDelta,
+} from "@/logic/earlyMate/earlyMateRecord";
+import { NO_FILTER } from "@/logic/earlyMate/problemFilter";
+import { formatMove, parseMove } from "@/logic/gameRecordParser";
+
+import { createEarlyMateFlow, type FlowDeps, hasMark } from "./earlyMateFlow";
+
+const pos = (move: string): Position => parseMove(move);
+
+// 黒: H8 I8 J8（横の三）。7 手なので白が受け、黒が攻める。
+// 「誤着」O1 の後、黒 K8 で達四（五の点は G8 と L8）
+const problem: EarlyMateProblem = {
+  id: 1,
+  moves: "H8 A1 I8 C1 J8 E1 O15",
+  jushu: "花月",
+  shape: "三",
+  right: ["G8"],
+  rightNatsu: [],
+  rightMate: { G8: null },
+  mistakes: [{ move: "O1", kind: "VCF", mate: 5, seq: "K8" }],
+  losing: [],
+};
+const other: EarlyMateProblem = { ...problem, id: 2, jushu: "浦月" };
+// 6 手なので黒が受ける
+const blackDefends: EarlyMateProblem = {
+  ...problem,
+  id: 3,
+  moves: "H8 A1 I8 C1 J8 E1",
+};
+const MATE_START = "H8 A1 I8 C1 J8 E1 O15 O1";
+
+interface Harness {
+  flow: ReturnType<typeof createEarlyMateFlow>;
+  said: (GuideLine | null)[];
+  records: RecordDelta[];
+  findWin: ReturnType<typeof vi.fn>;
+  findWinFrom: ReturnType<typeof vi.fn>;
+  reset: ReturnType<typeof vi.fn>;
+  lastSaid: () => string | null;
+}
+
+function harness(over: Partial<FlowDeps> = {}): Harness {
+  const said: (GuideLine | null)[] = [];
+  const records: RecordDelta[] = [];
+  const findWin = vi.fn((history: string) =>
+    Promise.resolve<Position[] | null>(
+      history === MATE_START ? [pos("K8")] : null,
+    ),
+  );
+  const findWinFrom = vi.fn(() => Promise.resolve<Position[] | null>(null));
+  const reset = vi.fn();
+  const flow = createEarlyMateFlow({
+    searcher: { findWin, findWinFrom, reset },
+    say: (line) => said.push(line),
+    record: (_problem, delta) => records.push(delta),
+    recordOf: () => EMPTY_RECORD,
+    isForbidden: () => false,
+    autoMate: () => false,
+    random: () => 0,
+    wait: () => Promise.resolve(),
+    ...over,
+  });
+  flow.setProblems([problem, other]);
+  return {
+    flow,
+    said,
+    records,
+    findWin,
+    findWinFrom,
+    reset,
+    lastSaid: () => said[said.length - 1]?.text ?? null,
+  };
+}
+const labels = (h: Harness): string[] =>
+  h.flow.stones.value.map((s) => `${formatMove(s.position)}:${s.label}`);
+
+describe("earlyMateFlow: 受け（第 1 段）", () => {
+  it("問題を始めると受け待ちになり、盤に棋譜を出して、フブキが案内する", () => {
+    const h = harness();
+    h.flow.start(problem);
+    expect(h.flow.phase.value).toBe("defense");
+    expect(h.flow.statement.value).toBe("白番。正しく受けよ。");
+    expect(h.flow.stones.value).toHaveLength(7);
+    expect(h.flow.sideToMove.value).toBe("white");
+    expect(h.flow.canPlace.value).toBe(true);
+    expect(h.lastSaid()).toBe("相手の活三を止める手を選んでね");
+  });
+
+  it("正着を答えると答え合わせになり、石を置き、誤着の位置に印を出して、記録する", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    expect(h.flow.phase.value).toBe("answered");
+    // 選んだ石には「正」と書く
+    expect(labels(h)).toContain("G8:正");
+    expect(hasMark(h.flow.marks.value, "mistake", pos("O1"))).toBe(true);
+    expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 1 }]);
+    expect(h.lastSaid()).toBe(
+      "G8 なら即詰みは無いよ。O1 だと 5 手以内に詰まされちゃう",
+    );
+    expect(h.flow.canPlace.value).toBe(false);
+    expect(h.flow.canStartMate.value).toBe(true);
+  });
+
+  it("誤着を答えると、正着の位置に印を出す", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("O1"));
+    // 選んだ石には「誤」と書く
+    expect(labels(h)).toContain("O1:誤");
+    expect(hasMark(h.flow.marks.value, "right", pos("G8"))).toBe(true);
+    expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 0 }]);
+  });
+
+  it("答えたら、詰みの最初の局面の勝ち手順を先読みする", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    expect(h.findWin).toHaveBeenCalledWith(MATE_START);
+  });
+
+  it("禁手は答えにしない: 受け待ちのまま、印と台詞だけ出す", async () => {
+    const h = harness({ isForbidden: () => true });
+    h.flow.start(blackDefends);
+    await h.flow.place(pos("G8"));
+    expect(h.flow.phase.value).toBe("defense");
+    expect(h.flow.stones.value).toHaveLength(6);
+    expect(h.records).toEqual([]);
+    expect(h.lastSaid()).toBe("そこは禁手で打てないよ");
+  });
+
+  it("石のある点には打てない", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("H8"));
+    expect(h.flow.phase.value).toBe("defense");
+  });
+});
+
+describe("earlyMateFlow: 詰み（第 2 段）", () => {
+  async function toMate(h: Harness): Promise<void> {
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    await h.flow.startMate();
+  }
+
+  it("詰みを始めると、誤着の局面に切り替え、誤着の石に「誤」と書く", async () => {
+    const h = harness();
+    await toMate(h);
+    expect(h.flow.phase.value).toBe("mate");
+    expect(h.flow.statement.value).toBe("黒番。詰ませよ。");
+    expect(labels(h)).toContain("O1:誤");
+    expect(labels(h)).not.toContain("G8:正");
+    expect(h.flow.marks.value).toEqual([]);
+    expect(h.records[1]).toEqual({ mateTried: 1 });
+    expect(h.lastSaid()).toBe("O1 と受けた場合の局面だよ。黒で詰ませてみよう");
+  });
+
+  it("利用者が選んだ誤着なら「受けた局面」と言う", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("O1"));
+    await h.flow.startMate();
+    expect(h.lastSaid()).toBe("O1 と受けた局面だよ。黒で詰ませてみよう");
+  });
+
+  it("勝ち手順を出せなければ始めない（答え合わせのまま、始めた回数も数えない）", async () => {
+    const h = harness();
+    h.findWin.mockImplementation(() => Promise.resolve(null));
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    await h.flow.startMate();
+    expect(h.flow.phase.value).toBe("answered");
+    expect(h.records).toHaveLength(1);
+    expect(h.lastSaid()).toBe("手順を出せなかったよ。次の問題に進もう");
+    // この問題では、もう詰みを始められない（押すたびに探索し直さない）
+    expect(h.flow.canStartMate.value).toBe(false);
+    h.flow.retry();
+    await h.flow.place(pos("G8"));
+    expect(h.flow.canStartMate.value).toBe(true);
+  });
+
+  it("認められた手を打つと、受けの応手が置かれ、続きを打てる。五で終了し、達成を記録する", async () => {
+    const h = harness();
+    await toMate(h);
+    await h.flow.place(pos("K8"));
+    // 攻め手と受けの 2 石が増える（受けは五の点 G8 か L8 の一方）
+    expect(h.flow.stones.value).toHaveLength(10);
+    expect(labels(h)).toContain("K8:9");
+    expect(h.flow.phase.value).toBe("mate");
+    const taken = labels(h).includes("G8:10") ? "L8" : "G8";
+
+    await h.flow.place(pos(taken));
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.flow.statement.value).toBe("詰み。");
+    expect(h.flow.finished.value).toBe(true);
+    expect(h.records[2]).toEqual({ mateSolved: 1 });
+  });
+
+  it("四でも三でもない手は認めず、盤は変えない", async () => {
+    const h = harness();
+    await toMate(h);
+    await h.flow.place(pos("A15"));
+    expect(h.flow.stones.value).toHaveLength(8);
+    expect(h.lastSaid()).toBe("その手だと詰みを確かめられないよ");
+    expect(h.findWinFrom).not.toHaveBeenCalled();
+  });
+
+  it("ヒントは勝ち手順の初手に印を出す。使うと達成は記録しない", async () => {
+    const h = harness();
+    await toMate(h);
+    h.flow.hint();
+    expect(hasMark(h.flow.marks.value, "hint", pos("K8"))).toBe(true);
+    expect(h.lastSaid()).toBe("K8 はどうかな");
+
+    await h.flow.place(pos("K8"));
+    const taken = labels(h).includes("G8:10") ? "L8" : "G8";
+    await h.flow.place(pos(taken));
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.records).toHaveLength(2);
+  });
+
+  it("探索の結果を待つ間は、盤もヒントも止める", async () => {
+    const h = harness();
+    await toMate(h);
+    let release: (line: Position[] | null) => void = () => undefined;
+    h.findWinFrom.mockImplementation(
+      () =>
+        new Promise<Position[] | null>((resolve) => {
+          release = resolve;
+        }),
+    );
+    // 手順と違う三（G8）は、探索の結果を待つ
+    const placing = h.flow.place(pos("G8"));
+    await Promise.resolve();
+    expect(h.flow.canPlace.value).toBe(false);
+    expect(h.flow.canHint.value).toBe(false);
+    release(null);
+    await placing;
+    expect(h.flow.canPlace.value).toBe(true);
+    expect(h.lastSaid()).toBe("その手だと詰みを確かめられないよ");
+  });
+
+  it("再生の間に、2 本目の再生や着手が入っても、棋譜は壊れない", async () => {
+    const h = harness();
+    await toMate(h);
+    const first = h.flow.replay();
+    // 再生が始まった時点で、盤もボタンも止まっている
+    expect(h.flow.canPlace.value).toBe(false);
+    expect(h.flow.canHint.value).toBe(false);
+    const second = h.flow.replay();
+    const placing = h.flow.place(pos("L8"));
+    await Promise.all([first, second, placing]);
+    expect(h.flow.phase.value).toBe("done");
+    // 誤着までの 8 石 + 攻め・受け・五の 3 石。同じ手が 2 回入っていない
+    expect(h.flow.stones.value).toHaveLength(11);
+    const moves = h.flow.stones.value.map((s) => formatMove(s.position));
+    expect(new Set(moves).size).toBe(moves.length);
+  });
+
+  it("再生の途中でやり直すと、再生は止まり、受け待ちに戻る", async () => {
+    const h = harness();
+    await toMate(h);
+    const replaying = h.flow.replay();
+    h.flow.retry();
+    await replaying;
+    expect(h.flow.phase.value).toBe("defense");
+    expect(h.flow.stones.value).toHaveLength(7);
+    expect(h.flow.canPlace.value).toBe(true);
+  });
+
+  it("手順の再生は五まで進める。達成は記録しない", async () => {
+    const h = harness();
+    await toMate(h);
+    await h.flow.replay();
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.flow.stones.value).toHaveLength(11);
+    expect(h.records).toHaveLength(2);
+  });
+});
+
+describe("earlyMateFlow: やり直す・次の問題", () => {
+  it("やり直すと受け待ちに戻り、走っている探索を打ち切る。その後は記録しない", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("O1"));
+    h.reset.mockClear();
+    h.flow.retry();
+    expect(h.reset).toHaveBeenCalledOnce();
+    expect(h.flow.phase.value).toBe("defense");
+    expect(h.flow.stones.value).toHaveLength(7);
+    expect(h.flow.marks.value).toEqual([]);
+
+    await h.flow.place(pos("G8"));
+    expect(h.records).toHaveLength(1);
+  });
+
+  it("答える前はやり直せない", () => {
+    const h = harness();
+    h.flow.start(problem);
+    expect(h.flow.canRetry.value).toBe(false);
+  });
+
+  it("次の問題は、絞り込みに合う問題から、いまの問題を除いて選ぶ", () => {
+    const h = harness();
+    h.flow.start(problem);
+    expect(h.flow.next()).toBe(true);
+    expect(h.flow.problem.value?.id).toBe(2);
+    expect(h.flow.phase.value).toBe("defense");
+  });
+
+  it("絞り込みに合うのがいまの問題だけなら、同じ問題を出し直す", () => {
+    const h = harness();
+    h.flow.filter.value = { ...NO_FILTER, jushu: "花月" };
+    h.flow.start(problem);
+    expect(h.flow.filtered.value.map((p) => p.id)).toEqual([1]);
+    expect(h.flow.next()).toBe(true);
+    expect(h.flow.problem.value?.id).toBe(1);
+  });
+
+  it("絞り込みに合う問題が無ければ false で、フブキが条件の変更を促す", () => {
+    const h = harness();
+    h.flow.filter.value = { ...NO_FILTER, jushu: "寒星" };
+    expect(h.flow.next()).toBe(false);
+    expect(h.lastSaid()).toBe(
+      "絞り込みに合う問題が無いよ。「問題を選ぶ」で条件を変えてみてね",
+    );
+  });
+
+  it("答えた後に同じ問題を出し直しても、記録の対象には戻らない", async () => {
+    const h = harness();
+    h.flow.filter.value = { ...NO_FILTER, jushu: "花月" };
+    h.flow.start(problem);
+    await h.flow.place(pos("O1"));
+    // 絞り込みに合うのはこの問題だけなので、同じ問題が出し直される
+    h.flow.next();
+    await h.flow.place(pos("G8"));
+    expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 0 }]);
+  });
+
+  it("答える前に同じ問題を出し直した場合は、記録の対象のまま", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 1 }]);
+  });
+
+  it("探索を待っている間に問題を変えたら、古い結果は使わない", async () => {
+    const h = harness();
+    let release: (line: Position[] | null) => void = () => undefined;
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    h.findWin.mockImplementation(
+      () =>
+        new Promise<Position[] | null>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const starting = h.flow.startMate();
+    h.flow.start(other);
+    release([pos("K8")]);
+    await starting;
+    expect(h.flow.problem.value?.id).toBe(2);
+    expect(h.flow.phase.value).toBe("defense");
+    expect(h.flow.canPlace.value).toBe(true);
+  });
+});
+
+describe("earlyMateFlow: 画面を離れる", () => {
+  it("離れた後は、台詞も記録も出さず、問題も始めない", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    const before = h.said.length;
+    h.flow.dispose();
+    await h.flow.place(pos("G8"));
+    h.flow.start(other);
+    expect(h.flow.next()).toBe(false);
+    expect(h.said).toHaveLength(before);
+    expect(h.records).toEqual([]);
+    expect(h.flow.problem.value?.id).toBe(1);
+  });
+
+  it("探索を待っている間に離れたら、戻ってきた結果は使わない", async () => {
+    const h = harness();
+    let release: (line: Position[] | null) => void = () => undefined;
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    h.findWin.mockImplementation(
+      () =>
+        new Promise<Position[] | null>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const starting = h.flow.startMate();
+    const before = h.said.length;
+    h.flow.dispose();
+    // 打ち切られた探索は null を返す
+    release(null);
+    await starting;
+    expect(h.said).toHaveLength(before);
+    expect(h.flow.phase.value).toBe("answered");
+  });
+});
+
+describe("earlyMateFlow: 設定「受けの後、続けて詰みを打つ」", () => {
+  it("オンなら、答えた後に自動で詰みへ進む", async () => {
+    const h = harness({ autoMate: () => true });
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    expect(h.flow.phase.value).toBe("mate");
+  });
+
+  it("自動で進むのを待つ間に次の問題へ移ったら、進まない", async () => {
+    let release: () => void = () => undefined;
+    const h = harness({
+      autoMate: () => true,
+      wait: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    });
+    h.flow.start(problem);
+    const answering = h.flow.place(pos("G8"));
+    await Promise.resolve();
+    h.flow.next();
+    release();
+    await answering;
+    expect(h.flow.problem.value?.id).toBe(2);
+    expect(h.flow.phase.value).toBe("defense");
+  });
+
+  it("オフなら、答え合わせで止まる", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G8"));
+    expect(h.flow.phase.value).toBe("answered");
+  });
+});
