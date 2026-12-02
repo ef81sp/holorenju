@@ -21,6 +21,7 @@ function candidate(
     moves?: string;
     jushu?: string;
     rightMates?: (number | null)[];
+    rapfiLine?: EarlyMateCandidate["rapfiLine"];
     mistakeMates?: (number | null)[];
     seq?: string;
     otherLosing?: string[];
@@ -42,6 +43,7 @@ function candidate(
       },
     ],
     otherLosing: over.otherLosing ?? [],
+    rapfiLine: "rapfiLine" in over ? over.rapfiLine : [],
   };
 }
 
@@ -187,6 +189,49 @@ describe("selectProblems", () => {
     ).toEqual([]);
   });
 
+  describe("Rapfi の各手の測定による除外", () => {
+    const withLine = (
+      before: number | null,
+      after: number | null,
+    ): EarlyMateCandidate =>
+      candidate({ rapfiLine: [{ ply: 7, best: "J8", before, after }] });
+
+    it("即詰みを打たず、勝ちを手放した手（舐めプ）があれば採用しない", () => {
+      expect(selectProblems([withLine(13, null)])).toEqual([]);
+      expect(selectProblems([withLine(13, -20)])).toEqual([]);
+    });
+
+    it("即詰みを打たず、勝ちを 2 手以上遅らせた手（舐めプ）があれば採用しない", () => {
+      // 最善を打てば、打った後は 12 手
+      expect(selectProblems([withLine(13, 14)])).toEqual([]);
+      expect(selectProblems([withLine(13, 12)])).toHaveLength(1);
+    });
+
+    it("逃した勝ちが即詰みでなければ採用する", () => {
+      // Rapfi の 15 手（五まで）は、止められない四までで 13 手
+      expect(selectProblems([withLine(15, null)])).toHaveLength(1);
+    });
+
+    it("相手に即詰みを許した手（ぬるい受け）があれば採用しない", () => {
+      expect(selectProblems([withLine(null, -13)])).toEqual([]);
+      expect(selectProblems([withLine(-20, -13)])).toEqual([]);
+      // 最善の受けなら、打った後は 15 手で負ける
+      expect(selectProblems([withLine(-16, -13)])).toEqual([]);
+      expect(selectProblems([withLine(25, -9)])).toEqual([]);
+    });
+
+    it("許した勝ちが即詰みでないか、打つ前から同じ速さで負けていれば採用する", () => {
+      expect(selectProblems([withLine(null, -15)])).toHaveLength(1);
+      expect(selectProblems([withLine(-14, -13)])).toHaveLength(1);
+    });
+
+    it("測っていない候補は誤りとして止める", () => {
+      expect(() =>
+        selectProblems([candidate({ rapfiLine: undefined })]),
+      ).toThrow("Rapfi");
+    });
+  });
+
   it("珠形名、棋譜の順に並べ、1 から問番号を振る", () => {
     const out = selectProblems([
       candidate({ jushu: "雨月", moves: "H8 H9 I8 G7 J8 K8 G9" }),
@@ -230,20 +275,24 @@ describe("同梱する問題データ", () => {
         summary.rejectedRightAlsoSoku +
         summary.rejectedDiffTooSmall +
         summary.rejectedExcluded +
-        summary.rejectedUnnatural,
+        summary.rejectedUnnatural +
+        summary.rejectedSlack +
+        summary.rejectedLoose,
     ).toBe(290);
     expect(summary.rejectedExcluded).toBe(EXCLUDED.length);
     expect(summary).toMatchInlineSnapshot(`
       {
-        "adopted": 109,
-        "adoptedByDiff": 66,
-        "adoptedNoMate": 43,
+        "adopted": 88,
+        "adoptedByDiff": 52,
+        "adoptedNoMate": 36,
         "candidates": 290,
         "rejectedDiffTooSmall": 26,
         "rejectedExcluded": 1,
+        "rejectedLoose": 3,
         "rejectedMistakeTooSlow": 46,
         "rejectedRightAlsoSoku": 31,
         "rejectedRightNotSlower": 40,
+        "rejectedSlack": 18,
         "rejectedUnnatural": 37,
       }
     `);

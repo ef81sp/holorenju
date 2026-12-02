@@ -11,6 +11,8 @@
  *   （SOKU_MAX = 11 は、五ができるまでで数えた 13 手と同じ線引き）
  *   3. 出題局面までの棋譜に、実戦では打たない手（遠い手、連と関係の無い手）を含まない
  *      （unnaturalMove.ts）
+ *   4. 出題局面までの棋譜に、即詰みがあるのに打たなかった手（舐めプ）と、
+ *      相手に即詰みを許した手（ぬるい受け）を含まない（Rapfi の各手の測定 rapfiLine）
  *
  * 詰み手数 = その手を打った後、相手が止められない四（棒四・四四）を作るまでの手数
  * （両者の手を数える。ボス指示 2026-12-03。Rapfi の値は五ができるまでなので 2 を引く）。
@@ -62,6 +64,40 @@ export const EXCLUDED: { moves: string; reason: string }[] = [
   },
 ];
 
+type LineEntry = NonNullable<EarlyMateCandidate["rapfiLine"]>[number];
+
+/** Rapfi の詰み手数（五まで）が、即詰み（止められない四まで SOKU_MAX 手以内）か。 */
+function isSoku(rapfiMate: number): boolean {
+  return rapfiMate - MOVES_AFTER_UNSTOPPABLE_FOUR <= SOKU_MAX;
+}
+
+/**
+ * 即詰みがあるのに打たなかった手（舐めプ）。打った後に勝ちが無くなるか、
+ * 最善より遅い勝ちになる（最善なら打った後は before - 1 手。勝ち側の手数は偶奇が
+ * 決まっているので、遅れは 2 手単位）。
+ */
+function isSlack({ before, after }: LineEntry): boolean {
+  return (
+    before !== null &&
+    before > 0 &&
+    isSoku(before) &&
+    (after === null || after < 0 || after > before)
+  );
+}
+
+/**
+ * 相手に即詰みを許した手（ぬるい受け）。打つ前は勝ちか、詰みなしか、
+ * 打った後より 2 手以上遅い負けだった。
+ */
+function isLoose({ before, after }: LineEntry): boolean {
+  return (
+    after !== null &&
+    after < 0 &&
+    isSoku(-after) &&
+    (before === null || before > 0 || -before > -after + 1)
+  );
+}
+
 type Verdict =
   | { kind: "adopted"; problem: Omit<EarlyMateProblem, "id">; noMate: boolean }
   | { kind: "rightNotSlower" }
@@ -69,6 +105,8 @@ type Verdict =
   | { kind: "rightAlsoSoku" }
   | { kind: "diffTooSmall" }
   | { kind: "unnatural" }
+  | { kind: "slack" }
+  | { kind: "loose" }
   | { kind: "excluded" };
 
 /**
@@ -120,6 +158,15 @@ function judge(c: EarlyMateCandidate): Verdict {
   }
   if (EXCLUDED.some((x) => x.moves === c.moves)) {
     return { kind: "excluded" };
+  }
+  if (c.rapfiLine === undefined) {
+    throw new Error(`Rapfi の各手の測定が無い: ${c.moves}`);
+  }
+  if (c.rapfiLine.some(isSlack)) {
+    return { kind: "slack" };
+  }
+  if (c.rapfiLine.some(isLoose)) {
+    return { kind: "loose" };
   }
 
   const okRights = rights.filter(
@@ -184,6 +231,10 @@ export interface SelectionSummary {
   rejectedDiffTooSmall: number;
   /** 除外: 棋譜に実戦では打たない手を含む */
   rejectedUnnatural: number;
+  /** 除外: 棋譜に、即詰みがあるのに打たなかった手（舐めプ）を含む */
+  rejectedSlack: number;
+  /** 除外: 棋譜に、相手に即詰みを許した手（ぬるい受け）を含む */
+  rejectedLoose: number;
   /** 除外: 採用条件は満たすが出題できない（EXCLUDED） */
   rejectedExcluded: number;
 }
@@ -205,6 +256,8 @@ export function summarizeSelection(
     rejectedRightAlsoSoku: count((v) => v.kind === "rightAlsoSoku"),
     rejectedDiffTooSmall: count((v) => v.kind === "diffTooSmall"),
     rejectedUnnatural: count((v) => v.kind === "unnatural"),
+    rejectedSlack: count((v) => v.kind === "slack"),
+    rejectedLoose: count((v) => v.kind === "loose"),
     rejectedExcluded: count((v) => v.kind === "excluded"),
   };
 }

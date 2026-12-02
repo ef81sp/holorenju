@@ -79,9 +79,9 @@ describe("verifyLine", () => {
   });
 
   test("予算が無ければ、三を含む手順は通さない（確かめ切れない）", () => {
-    const [problem] = problems;
+    const problem = problems.find((p) => p.mistakes[0]?.kind === "VCT");
     const mistake = problem?.mistakes[0];
-    expect(mistake?.kind).toBe("VCT");
+    expect(mistake).toBeDefined();
     at(`${problem?.moves} ${mistake?.move}`, (board, attacker) => {
       const line = findWin(board, attacker, engine, AMPLE);
       expect(line).not.toBeNull();
