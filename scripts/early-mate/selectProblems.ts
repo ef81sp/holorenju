@@ -1,0 +1,181 @@
+/**
+ * 序盤即詰み問題の選別（docs/plans/early-mate-problems-2026-12-02.md）
+ *
+ * 候補（scripts/data/early-mate-candidates.json）から、出題する問題
+ * （src/assets/early-mate-problems.json）を作る。
+ *
+ * 採用条件:
+ *   1. 誤着が即詰み: 誤着の詰み手数 <= SOKU_MAX
+ *   2. 正着が即詰みでない: 詰みなし、または
+ *      正着の詰み手数 > SOKU_MAX かつ 正着の詰み手数 - 誤着の詰み手数 >= DIFF_MIN
+ *
+ * 詰み手数 = その手を打った後、相手が五を作るまでの手数（両者の手を数える）。
+ * 誤着も正着も、Rapfi の各測定のうち最短を採る（正着は、どの測定でも詰みが
+ * 出なければ「詰みなし」）。Rapfi の値は「受けが最善を尽くしても、この手数以内に
+ * 詰む」という上限。
+ *
+ * 自前の探索の手順（候補の seq）の長さは採否に使わない。あれは 1 本の筋の長さで、
+ * 受けが最も粘った場合の手数ではない（Rapfi より短く出る誤着が 4 割ある）。
+ *
+ * 使い方: pnpm gen:early-mate（その後 pnpm check-fix で JSON を整形する）
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import type {
+  EarlyMateLosingMove,
+  EarlyMateMistake,
+  EarlyMateProblem,
+} from "@/types/earlyMate";
+
+import type { EarlyMateCandidate } from "../types/earlyMate.ts";
+
+/** 即詰みと呼ぶ詰み手数の上限（13 = 相手の 7 手目までに五ができる）。 */
+export const SOKU_MAX = 13;
+/** 正着に詰みがあっても採用する、誤着との詰み手数の差の下限。 */
+export const DIFF_MIN = 6;
+
+type Verdict =
+  | { kind: "adopted"; problem: Omit<EarlyMateProblem, "id">; noMate: boolean }
+  | { kind: "rightNotSlower" }
+  | { kind: "mistakeTooSlow" }
+  | { kind: "rightAlsoSoku" }
+  | { kind: "diffTooSmall" };
+
+/** 測定のうち最短の詰み手数（どれも詰みなしなら null）。 */
+function shortest(mates: (number | null)[]): number | null {
+  const found = mates.filter((m): m is number => m !== null);
+  return found.length > 0 ? Math.min(...found) : null;
+}
+
+function judge(c: EarlyMateCandidate): Verdict {
+  if (c.right.length === 0 || c.mistakes.length === 0) {
+    throw new Error(`正着と誤着が 1 手ずつ以上要る: ${c.moves}`);
+  }
+  const mistakes: EarlyMateMistake[] = c.mistakes
+    .map((m) => {
+      const mate = shortest(m.rapfiMates);
+      if (mate === null) {
+        throw new Error(`誤着に詰みの測定が無い: ${c.moves} ${m.move}`);
+      }
+      return { move: m.move, kind: m.kind, mate, seq: m.seq };
+    })
+    .toSorted((a, b) => a.mate - b.mate);
+  const mistakeMate = Math.min(...mistakes.map((m) => m.mate));
+  const rights = c.right.map((r) => ({ ...r, mate: shortest(r.rapfiMates) }));
+  // 正着が複数あれば、最も長く粘れる手を基準にする（詰みなしが 1 つでもあれば詰みなし）
+  const best = rights.some((r) => r.mate === null)
+    ? null
+    : Math.max(...rights.map((r) => r.mate ?? 0));
+
+  if (best !== null && best <= mistakeMate) {
+    return { kind: "rightNotSlower" };
+  }
+  if (mistakeMate > SOKU_MAX) {
+    return { kind: "mistakeTooSlow" };
+  }
+  if (best !== null && best <= SOKU_MAX) {
+    return { kind: "rightAlsoSoku" };
+  }
+  if (best !== null && best - mistakeMate < DIFF_MIN) {
+    return { kind: "diffTooSmall" };
+  }
+
+  const okRights = rights.filter(
+    (r) =>
+      r.mate === null ||
+      (r.mate > SOKU_MAX && r.mate - mistakeMate >= DIFF_MIN),
+  );
+  const losing: EarlyMateLosingMove[] = [
+    ...c.otherLosing.map((move) => ({ move, mate: null })),
+    // 即詰みではない誤着と、基準に届かない正着は、出題しない負ける止め手に回す
+    ...mistakes
+      .filter((m) => m.mate > SOKU_MAX)
+      .map((m) => ({ move: m.move, mate: m.mate })),
+    ...rights
+      .filter((r) => !okRights.includes(r))
+      .map((r) => ({ move: r.move, mate: r.mate })),
+  ];
+  return {
+    kind: "adopted",
+    noMate: best === null,
+    problem: {
+      moves: c.moves,
+      jushu: c.jushu,
+      shape: c.shape,
+      right: okRights.map((r) => r.move),
+      rightNatsu: okRights.filter((r) => r.natsu).map((r) => r.move),
+      rightMate: Object.fromEntries(okRights.map((r) => [r.move, r.mate])),
+      mistakes: mistakes.filter((m) => m.mate <= SOKU_MAX),
+      losing,
+    },
+  };
+}
+
+/** 候補から問題を作る。珠形名、棋譜の順に並べ、1 から問番号を振る。 */
+export function selectProblems(
+  candidates: EarlyMateCandidate[],
+): EarlyMateProblem[] {
+  return candidates
+    .map(judge)
+    .flatMap((v) => (v.kind === "adopted" ? [v.problem] : []))
+    .toSorted(
+      (a, b) =>
+        a.jushu.localeCompare(b.jushu, "ja") || a.moves.localeCompare(b.moves),
+    )
+    .map((p, i) => ({ id: i + 1, ...p }));
+}
+
+export interface SelectionSummary {
+  candidates: number;
+  adopted: number;
+  /** 採用: 正着に詰みなし */
+  adoptedNoMate: number;
+  /** 採用: 正着の詰みが誤着より DIFF_MIN 手以上長い */
+  adoptedByDiff: number;
+  /** 除外: 正着のほうが早いか同じ手数で詰む */
+  rejectedRightNotSlower: number;
+  /** 除外: 誤着が即詰みでない */
+  rejectedMistakeTooSlow: number;
+  /** 除外: 正着も即詰み（SOKU_MAX 手以内） */
+  rejectedRightAlsoSoku: number;
+  /** 除外: 差が DIFF_MIN 手に満たない */
+  rejectedDiffTooSmall: number;
+}
+
+/** 採否の内訳。 */
+export function summarizeSelection(
+  candidates: EarlyMateCandidate[],
+): SelectionSummary {
+  const verdicts = candidates.map(judge);
+  const count = (f: (v: Verdict) => boolean): number =>
+    verdicts.filter(f).length;
+  return {
+    candidates: candidates.length,
+    adopted: count((v) => v.kind === "adopted"),
+    adoptedNoMate: count((v) => v.kind === "adopted" && v.noMate),
+    adoptedByDiff: count((v) => v.kind === "adopted" && !v.noMate),
+    rejectedRightNotSlower: count((v) => v.kind === "rightNotSlower"),
+    rejectedMistakeTooSlow: count((v) => v.kind === "mistakeTooSlow"),
+    rejectedRightAlsoSoku: count((v) => v.kind === "rightAlsoSoku"),
+    rejectedDiffTooSmall: count((v) => v.kind === "diffTooSmall"),
+  };
+}
+
+function main(): void {
+  const inPath = fileURLToPath(
+    new URL("../data/early-mate-candidates.json", import.meta.url),
+  );
+  const outPath = fileURLToPath(
+    new URL("../../src/assets/early-mate-problems.json", import.meta.url),
+  );
+  const candidates = JSON.parse(
+    readFileSync(inPath, "utf8"),
+  ) as EarlyMateCandidate[];
+  writeFileSync(outPath, `${JSON.stringify(selectProblems(candidates))}\n`);
+  console.log(summarizeSelection(candidates));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main();
+}

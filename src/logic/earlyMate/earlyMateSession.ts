@@ -1,0 +1,174 @@
+/**
+ * 1 問の進行の状態遷移
+ *
+ * 受け待ち → 答え合わせ →（任意）詰み → 終了。純粋な reducer で、盤・探索・台詞・
+ * 設定は知らない。遷移と同時に、記録に足す分（`record`）を返す。
+ *
+ * 記録するのは、問題を開いてから最初の回答・最初の詰みだけ。「やり直す」の後は
+ * 記録しない（答えを見た後の回答を正解に数えないため）。
+ *
+ * 呼び出し側の決まり:
+ * - `startMate` は、詰みの最初の局面の勝ち手順が手元に届いてから送る。手順を
+ *   出せなかった問題では送らない（答え合わせのまま、次の問題へ進ませる）。
+ *   こうしておけば、始められなかった詰みが「始めた回数」に数えられない。
+ * - 次の問題へ進むときは、新しい問題で `createSession` を呼ぶ（イベントは無い）。
+ */
+import type { EarlyMateMistake, EarlyMateProblem } from "@/types/earlyMate";
+
+import type { RecordDelta } from "./earlyMateRecord";
+import type { AnswerVerdict, DefenseVerdict } from "./judgeDefense";
+
+export type SessionPhase =
+  /** 受け待ち（第 1 段） */
+  | "defense"
+  /** 答え合わせ。詰みを始めるか、次の問題へ進める */
+  | "answered"
+  /** 詰み（第 2 段） */
+  | "mate"
+  /** 詰ませて終了 */
+  | "done";
+
+export interface EarlyMateSession {
+  problem: EarlyMateProblem;
+  phase: SessionPhase;
+  /** 第 1 段の答え（答える前は null） */
+  answer: { move: string; verdict: AnswerVerdict } | null;
+  /** 第 2 段で出す誤着の順 */
+  queue: EarlyMateMistake[];
+  /** いま（または次に）出す誤着の位置 */
+  mateIndex: number;
+  /** いまの詰みでヒント・手順の再生を使ったか */
+  helped: boolean;
+  /** 記録に数えるか（やり直した後は false） */
+  recordable: boolean;
+}
+
+export type SessionEvent =
+  | { type: "answer"; move: string; verdict: DefenseVerdict }
+  | { type: "startMate" }
+  /** ヒント・手順の再生を使った */
+  | { type: "help" }
+  /** 詰ませた（五ができた、または受けが無くなった） */
+  | { type: "mateDone" }
+  /** この問題を受け待ちから出し直す（答える前は何も起きない） */
+  | { type: "retry" };
+
+export interface StepResult {
+  session: EarlyMateSession;
+  /** 記録に足す分（無ければ null） */
+  record: RecordDelta | null;
+}
+
+export function createSession(problem: EarlyMateProblem): EarlyMateSession {
+  return {
+    problem,
+    phase: "defense",
+    answer: null,
+    queue: [...problem.mistakes],
+    mateIndex: 0,
+    helped: false,
+    recordable: true,
+  };
+}
+
+/**
+ * 受けに答えた直後か（まだ 1 つも詰みを始めていない答え合わせ）。
+ *
+ * 設定「受けの後、続けて詰みを打つ」で自動的に詰みへ進めるのは、このときだけ。
+ * 誤着が複数ある問題で 1 つ詰ませた後の答え合わせでは進めない。
+ */
+export function isJustAnswered(session: EarlyMateSession): boolean {
+  return session.phase === "answered" && session.mateIndex === 0;
+}
+
+/** いま（または次に）詰ませる誤着。出し切っていれば null。 */
+export function currentMistake(
+  session: EarlyMateSession,
+): EarlyMateMistake | null {
+  return session.queue[session.mateIndex] ?? null;
+}
+
+const unchanged = (session: EarlyMateSession): StepResult => ({
+  session,
+  record: null,
+});
+
+export function step(
+  session: EarlyMateSession,
+  event: SessionEvent,
+): StepResult {
+  /** 最初の詰み（1 つ目の誤着）だけを記録の対象にする。 */
+  const recordsMate = session.recordable && session.mateIndex === 0;
+
+  switch (event.type) {
+    case "answer": {
+      const { verdict } = event;
+      if (session.phase !== "defense" || verdict.kind === "forbidden") {
+        return unchanged(session);
+      }
+      // 選んだ誤着があれば、それを先に詰ませる
+      const picked = verdict.kind === "mistake" ? verdict.mistake : null;
+      const queue = picked
+        ? [
+            picked,
+            // 手で比べる（store を通すと、同じ誤着でも別のオブジェクトになりうる）
+            ...session.problem.mistakes.filter((m) => m.move !== picked.move),
+          ]
+        : [...session.problem.mistakes];
+      return {
+        session: {
+          ...session,
+          phase: "answered",
+          answer: { move: event.move, verdict },
+          queue,
+        },
+        record: session.recordable
+          ? {
+              defenseTried: 1,
+              defenseRight: verdict.kind === "right" ? 1 : 0,
+            }
+          : null,
+      };
+    }
+    case "startMate":
+      if (session.phase !== "answered" || !currentMistake(session)) {
+        return unchanged(session);
+      }
+      return {
+        session: { ...session, phase: "mate", helped: false },
+        record: recordsMate ? { mateTried: 1 } : null,
+      };
+    case "help":
+      return session.phase === "mate"
+        ? { session: { ...session, helped: true }, record: null }
+        : unchanged(session);
+    case "mateDone": {
+      if (session.phase !== "mate") {
+        return unchanged(session);
+      }
+      const mateIndex = session.mateIndex + 1;
+      return {
+        session: {
+          ...session,
+          // 誤着が残っていれば答え合わせに戻り、次の誤着の詰みを始められる
+          phase: mateIndex < session.queue.length ? "answered" : "done",
+          mateIndex,
+        },
+        record: recordsMate && !session.helped ? { mateSolved: 1 } : null,
+      };
+    }
+    case "retry":
+      // 答える前のやり直しは受け付けない（記録の対象から外れてしまうため）
+      if (session.phase === "defense") {
+        return unchanged(session);
+      }
+      return {
+        session: { ...createSession(session.problem), recordable: false },
+        record: null,
+      };
+    default: {
+      const exhaustive: never = event;
+      return exhaustive;
+    }
+  }
+}

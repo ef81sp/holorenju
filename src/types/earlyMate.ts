@@ -1,0 +1,58 @@
+/**
+ * 序盤即詰み問題（docs/plans/early-mate-problems-2026-12-02.md）
+ *
+ * 用語:
+ * - 誤着: 相手の活三を止めたが、打った後に相手の即詰みが生じる手
+ * - 正着: 相手の活三を止め、即詰みを避ける手
+ * - 詰み手数: その手を打った後、相手が五を作るまでの手数（相手と自分の手を両方数える
+ *   奇数。13 = 相手の 7 手目）。Rapfi が見つけた詰みの手数で、受けが最善を尽くしても
+ *   この手数以内に詰む、という上限
+ * - 即詰み: 詰み手数が 13 以下
+ */
+
+/** 止める対象の形。 */
+export type ThreeShape = "三" | "トビ三";
+
+/** 自前の探索が見つけた詰みの種類（VCF = 四追い、VCT = 追い詰め）。 */
+export type MateKind = "VCF" | "VCT";
+
+/** 出題する誤着。 */
+export interface EarlyMateMistake {
+  /** 誤着（"H8" 形式） */
+  move: string;
+  kind: MateKind;
+  /** 詰み手数 */
+  mate: number;
+  /**
+   * 採掘時の詰み手順（空白区切り）。攻め手から始まり、攻め側の決め手（止められない四
+   * など）で終わる。1 本の筋なので、長さは詰み手数と一致しない
+   */
+  seq: string;
+}
+
+/** 出題はしないが、打つと負ける止め手。 */
+export interface EarlyMateLosingMove {
+  move: string;
+  /** 詰み手数（測っていなければ null） */
+  mate: number | null;
+}
+
+export interface EarlyMateProblem {
+  /** 問番号（1 始まり。選別をやり直すと変わる） */
+  id: number;
+  /** 出題局面までの棋譜（黒白交互、空白区切り）。受ける側は次の手番 */
+  moves: string;
+  /** 珠形名（直接・間接は珠形の表から導く） */
+  jushu: string;
+  shape: ThreeShape;
+  /** 正着 */
+  right: string[];
+  /** 正着のうち夏止めのもの */
+  rightNatsu: string[];
+  /** 正着を打った後の詰み手数（見つかっていなければ null） */
+  rightMate: Record<string, number | null>;
+  /** 出題する誤着（詰み手数の短い順） */
+  mistakes: EarlyMateMistake[];
+  /** 出題しないが負ける止め手 */
+  losing: EarlyMateLosingMove[];
+}
