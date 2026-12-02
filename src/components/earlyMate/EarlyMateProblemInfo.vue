@@ -20,7 +20,7 @@ const {
   statement: string;
   /** 判定が長引いている */
   thinking: boolean;
-  /** 盤面拡大の右の欄に出すとき（行を詰め、手数の注記を省く） */
+  /** 盤面拡大の右の欄に出すとき（行を詰める） */
   compact?: boolean;
 }>();
 </script>
@@ -47,14 +47,6 @@ const {
       :aria-hidden="!thinking"
     >
       考え中…
-    </p>
-    <p
-      v-if="!compact"
-      class="note"
-    >
-      手数は、棒四・四四ができるまで。
-      <br />
-      相手と自分の手を合わせて数えます。
     </p>
   </div>
 </template>
@@ -126,11 +118,5 @@ const {
 
 .thinking.is-visible {
   visibility: visible;
-}
-
-.note {
-  margin: var(--size-8) 0 0;
-  font-size: var(--size-10);
-  color: var(--color-text-secondary);
 }
 </style>
