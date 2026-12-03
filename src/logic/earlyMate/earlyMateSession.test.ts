@@ -12,8 +12,20 @@ import {
 } from "./earlyMateSession";
 import { judgeDefense } from "./judgeDefense";
 
-const m1 = { move: "G13", kind: "VCT", mate: 9, seq: "F10 E9 H10" } as const;
-const m2 = { move: "G14", kind: "VCT", mate: 11, seq: "F11 E9 H10" } as const;
+const m1 = {
+  move: "G13",
+  kind: "VCT",
+  mate: 9,
+  seq: "F10 E9 H10",
+  line: "F10 E9 H10",
+} as const;
+const m2 = {
+  move: "G14",
+  kind: "VCT",
+  mate: 11,
+  seq: "F11 E9 H10",
+  line: "F11 E9 H10",
+} as const;
 const problem: EarlyMateProblem = {
   id: 1,
   moves: "H8 H9 I9 I8 G10 G7 G11 H7 G12",
@@ -191,6 +203,36 @@ describe("earlyMateSession", () => {
     expect(session.mateIndex).toBe(0);
   });
 
+  it("詰ませた後に詰みを出し直すと、同じ誤着の詰みに戻る。受けの答えは残し、記録は出さない", () => {
+    const { session, records } = run(problem, [
+      answer(problem, "G9"),
+      { type: "startMate" },
+      { type: "mateDone" },
+      { type: "retryMate" },
+      { type: "mateDone" },
+    ]);
+    expect(session.phase).toBe("done");
+    expect(session.answer?.move).toBe("G9");
+    expect(records).toEqual([
+      { defenseTried: 1, defenseRight: 1 },
+      { mateTried: 1 },
+      { mateSolved: 1 },
+    ]);
+  });
+
+  it("まだ詰ませていなければ、詰みの出し直しは何も変えない", () => {
+    const answered = run(problem, [answer(problem, "G9")]).session;
+    expect(step(answered, { type: "retryMate" })).toEqual({
+      session: answered,
+      record: null,
+    });
+    const mating = step(answered, { type: "startMate" }).session;
+    expect(step(mating, { type: "retryMate" })).toEqual({
+      session: mating,
+      record: null,
+    });
+  });
+
   describe("誤着が複数ある問題", () => {
     it("選んだ誤着を先に、残りを詰み手数の短い順に出す（重複させない）", () => {
       const { session } = run(two, [answer(two, "G14"), { type: "startMate" }]);
@@ -243,6 +285,11 @@ describe("earlyMateSession", () => {
         { type: "mateDone" },
       ]);
       expect(second.session.phase).toBe("done");
+
+      // 1 つ目を詰ませた後に出し直すのは、いま詰ませた 1 つ目
+      const again = step(first.session, { type: "retryMate" }).session;
+      expect(again.phase).toBe("mate");
+      expect(currentMistake(again)).toEqual(m1);
       expect(second.records).toEqual([
         { defenseTried: 1, defenseRight: 1 },
         { mateTried: 1 },

@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { EarlyMateProblem } from "@/types/earlyMate";
 
 import { EMPTY_RECORD, type EarlyMateRecord } from "./earlyMateRecord";
-import { filterProblems, NO_FILTER, pickRandom } from "./problemFilter";
+import {
+  filterProblems,
+  jushuCounts,
+  NO_FILTER,
+  pickNext,
+} from "./problemFilter";
 
 function problem(
   id: number,
@@ -17,7 +22,15 @@ function problem(
     right: ["G9"],
     rightNatsu: [],
     rightMate: { G9: null },
-    mistakes: [{ move: "G13", kind: "VCT", mate: 11, seq: "F10 E9 H10" }],
+    mistakes: [
+      {
+        move: "G13",
+        kind: "VCT",
+        mate: 11,
+        seq: "F10 E9 H10",
+        line: "F10 E9 H10",
+      },
+    ],
     losing: [],
     ...over,
   };
@@ -32,7 +45,9 @@ describe("filterProblems", () => {
     problem(2, { jushu: "浦月", moves: "H8 I9 I7 G8" }),
     problem(3, {
       shape: "トビ三",
-      mistakes: [{ move: "G13", kind: "VCF", mate: 5, seq: "F10" }],
+      mistakes: [
+        { move: "G13", kind: "VCF", mate: 5, seq: "F10", line: "F10" },
+      ],
     }),
   ];
 
@@ -55,7 +70,7 @@ describe("filterProblems", () => {
     ).toEqual([1, 3]);
   });
 
-  it("詰みの長さ（いちばん短い誤着の詰み手数。短い = 9 手以内、長い = 11 手以上）", () => {
+  it("詰みの長さ（いちばん短い誤着の詰み手数。短い = 7 手以内、長い = 9 手以上）", () => {
     expect(
       ids(filterProblems(all, { ...NO_FILTER, mate: "short" }, none)),
     ).toEqual([3]);
@@ -64,16 +79,35 @@ describe("filterProblems", () => {
     ).toEqual([1, 2]);
   });
 
-  it("詰みの長さの境界: 9 手は短い、11 手は長い", () => {
-    const nine = problem(4, {
-      mistakes: [{ move: "G13", kind: "VCT", mate: 9, seq: "F10 E9 H10" }],
+  it("詰みの長さの境界: 7 手は短い、9 手は長い", () => {
+    const seven = problem(4, {
+      mistakes: [
+        {
+          move: "G13",
+          kind: "VCT",
+          mate: 7,
+          seq: "F10 E9 H10",
+          line: "F10 E9 H10",
+        },
+      ],
+    });
+    const nine = problem(5, {
+      mistakes: [
+        {
+          move: "G13",
+          kind: "VCT",
+          mate: 9,
+          seq: "F10 E9 H10",
+          line: "F10 E9 H10",
+        },
+      ],
     });
     expect(
-      ids(filterProblems([nine], { ...NO_FILTER, mate: "short" }, none)),
+      ids(filterProblems([seven, nine], { ...NO_FILTER, mate: "short" }, none)),
     ).toEqual([4]);
     expect(
-      ids(filterProblems([nine], { ...NO_FILTER, mate: "long" }, none)),
-    ).toEqual([]);
+      ids(filterProblems([seven, nine], { ...NO_FILTER, mate: "long" }, none)),
+    ).toEqual([5]);
   });
 
   it("止める形", () => {
@@ -114,20 +148,43 @@ describe("filterProblems", () => {
   });
 });
 
-describe("pickRandom", () => {
-  const pool = [problem(1), problem(2), problem(3)];
+describe("pickNext", () => {
+  const pool = [problem(1), problem(3), problem(5)];
 
-  it("いまの問題を除いた中から、乱数の位置の問題を選ぶ", () => {
-    expect(pickRandom(pool, 2, () => 0)?.id).toBe(1);
-    expect(pickRandom(pool, 2, () => 0.99)?.id).toBe(3);
+  it("いまの問題の次（問番号が次に大きい問題）を選ぶ", () => {
+    expect(pickNext(pool, 1)?.id).toBe(3);
+    expect(pickNext(pool, 3)?.id).toBe(5);
   });
 
-  it("いまの問題が無ければ全体から選ぶ", () => {
-    expect(pickRandom(pool, null, () => 0.5)?.id).toBe(2);
+  it("いまの問題が絞り込みに合わなくても、問番号が次に大きい問題を選ぶ", () => {
+    expect(pickNext(pool, 2)?.id).toBe(3);
   });
 
-  it("ほかに候補が無ければ null", () => {
-    expect(pickRandom([problem(1)], 1, () => 0)).toBeNull();
-    expect(pickRandom([], null, () => 0)).toBeNull();
+  it("最後の問題の次は、最初の問題に戻る", () => {
+    expect(pickNext(pool, 5)?.id).toBe(1);
+    expect(pickNext(pool, 9)?.id).toBe(1);
+  });
+
+  it("いまの問題が無ければ最初の問題。1 問だけならその問題", () => {
+    expect(pickNext(pool, null)?.id).toBe(1);
+    expect(pickNext([problem(1)], 1)?.id).toBe(1);
+  });
+
+  it("候補が無ければ null", () => {
+    expect(pickNext([], null)).toBeNull();
+  });
+});
+
+describe("jushuCounts", () => {
+  it("問題のある珠形を、珠形名の順に問題数つきで返す（問題の並びに依らない）", () => {
+    const pool = [
+      { ...problem(1), jushu: "花月" },
+      { ...problem(2), jushu: "雨月" },
+      { ...problem(3), jushu: "花月" },
+    ];
+    expect(jushuCounts(pool)).toEqual([
+      { name: "雨月", count: 1 },
+      { name: "花月", count: 2 },
+    ]);
   });
 });

@@ -33,7 +33,15 @@ function problem(id: number, moves: string): EarlyMateProblem {
     right: ["G9"],
     rightNatsu: [],
     rightMate: { G9: null },
-    mistakes: [{ move: "G13", kind: "VCT", mate: 11, seq: "F10 E9 H10" }],
+    mistakes: [
+      {
+        move: "G13",
+        kind: "VCT",
+        mate: 11,
+        seq: "F10 E9 H10",
+        line: "F10 E9 H10",
+      },
+    ],
     losing: [],
   };
 }

@@ -28,28 +28,9 @@ describe("handleEarlyMateRequest", () => {
     expect(load).toHaveBeenCalledOnce();
   });
 
-  test("findWin は、棋譜の局面の勝ち手順を要求の番号つきで返す", async () => {
-    const response = await handleEarlyMateRequest(
-      { earlyMate: "findWin", requestId: 7, history },
-      getEngine,
-    );
-    expect(response.mode).toBe("earlyMateLine");
-    if (response.mode === "earlyMateLine") {
-      expect(response.requestId).toBe(7);
-      expect(response.line?.length).toBeGreaterThan(0);
-    }
-  });
-
-  test("findWinFrom は、その手から始まる勝ち手順を返す。無ければ null", async () => {
-    const win = await handleEarlyMateRequest(
-      { earlyMate: "findWin", requestId: 1, history },
-      getEngine,
-    );
-    const first = win.mode === "earlyMateLine" ? win.line?.[0] : undefined;
-    expect(first).toBeDefined();
-    if (!first) {
-      return;
-    }
+  test("findWinFrom は、その手から始まる勝ち手順を要求の番号つきで返す。無ければ null", async () => {
+    // 焼き込んだ手順の初手
+    const first = parseMove(problem?.mistakes[0]?.line.split(" ")[0] ?? "A1");
     const from = await handleEarlyMateRequest(
       { earlyMate: "findWinFrom", requestId: 2, history, move: first },
       getEngine,
@@ -78,7 +59,12 @@ describe("handleEarlyMateRequest", () => {
       Promise.reject(new Error("読み込み失敗"));
     expect(
       await handleEarlyMateRequest(
-        { earlyMate: "findWin", requestId: 9, history },
+        {
+          earlyMate: "findWinFrom",
+          requestId: 9,
+          history,
+          move: parseMove("A1"),
+        },
         failing,
       ),
     ).toEqual({ mode: "earlyMateLine", requestId: 9, line: null });

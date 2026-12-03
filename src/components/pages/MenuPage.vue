@@ -18,7 +18,7 @@ const handleSelectTraining = (): void => {
 };
 
 const handleSelectProblem = (): void => {
-  appStore.openEarlyMate();
+  appStore.openProblemList();
 };
 
 const handleSelectCPU = (): void => {

@@ -13,7 +13,7 @@ import { createBoardFromRecord } from "@/logic/gameRecordParser";
 
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
-import { findWin, findWinFrom } from "./findWin";
+import { findWinFrom } from "./findWin";
 
 /**
  * @param getEngine WASM を読み込んで探索エンジンを返す（worker 側でキャッシュする）
@@ -36,10 +36,7 @@ export async function handleEarlyMateRequest(
     const engine = await getEngine();
     const { board, nextColor } = createBoardFromRecord(request.history);
     const attacker = nextColor as "black" | "white";
-    const line =
-      request.earlyMate === "findWin"
-        ? findWin(board, attacker, engine)
-        : findWinFrom(board, attacker, request.move, engine);
+    const line = findWinFrom(board, attacker, request.move, engine);
     return { mode: "earlyMateLine", requestId, line };
   } catch (error) {
     // 探索の失敗は「手順なし」で返す（画面は「見つからない」として扱う）。

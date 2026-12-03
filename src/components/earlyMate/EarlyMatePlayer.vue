@@ -3,7 +3,7 @@
  * 序盤即詰み問題の画面（メニューの「問題」）
  *
  * 1 問は 2 段。受け（相手の活三を止める手を選ぶ）と、任意の詰み（誤着が打たれた
- * 局面を、攻め側として五まで打つ）。進行の中身は `composables/earlyMateFlow`。
+ * 局面を、攻め側として棒四・四四まで打つ）。進行の中身は `composables/earlyMateFlow`。
  *
  * 段が変わっても部品の位置が動かないよう、ボタンは出し入れせずに有効・無効を
  * 切り替え、問題文と「考え中」は高さを固定する。
@@ -14,35 +14,58 @@ import type { CharacterType } from "@/types/character";
 import type { Position } from "@/types/game";
 
 import CharacterDialog from "@/components/character/CharacterDialog.vue";
+import CompactCharacterDialog from "@/components/character/CompactCharacterDialog.vue";
 import BackButton from "@/components/common/BackButton.vue";
+import CutinOverlay, {
+  type CutinType,
+} from "@/components/common/CutinOverlay.vue";
 import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
 import SettingsControl from "@/components/common/SettingsControl.vue";
 import RenjuBoard, {
   type StoneLabel,
 } from "@/components/game/RenjuBoard/RenjuBoard.vue";
+import { useCutinDisplay } from "@/composables/useCutinDisplay";
 import { useKeyboardNavigation } from "@/composables/useKeyboardNavigation";
 import { defenseSideOf, jushuTypeOf } from "@/logic/earlyMate/earlyMateProblem";
 import { useAppStore } from "@/stores/appStore";
 import { useBoardStore, type Mark } from "@/stores/boardStore";
 import { useDialogStore } from "@/stores/dialogStore";
 import { useEarlyMateProgressStore } from "@/stores/earlyMateProgressStore";
+import { usePreferencesStore } from "@/stores/preferencesStore";
 
 import type { FlowMark } from "./composables/earlyMateFlow";
 
 import { useEarlyMateFlow } from "./composables/useEarlyMateFlow";
 // oxlint-disable-next-line consistent-type-imports
 import EarlyMatePickerDialog from "./EarlyMatePickerDialog.vue";
+import EarlyMateProblemInfo from "./EarlyMateProblemInfo.vue";
 
 const appStore = useAppStore();
 const boardStore = useBoardStore();
 const dialogStore = useDialogStore();
 const progressStore = useEarlyMateProgressStore();
-const { flow, loading, loadFailed } = useEarlyMateFlow();
+const preferencesStore = usePreferencesStore();
+// カットイン（あっぱれ・ざんねん）。受けを答えたときと、詰ませたときに出す
+const cutinRef = ref<InstanceType<typeof CutinOverlay> | null>(null);
+const cutinType = ref<CutinType>("win");
+const { isCutinVisible, showCutin } = useCutinDisplay(cutinRef);
+const { flow, loading, loadFailed } = useEarlyMateFlow(async (type) => {
+  cutinType.value = type;
+  // 種類の切り替えが描画されてから出す（先に出すと、前の種類が一瞬見える）
+  await nextTick();
+  showCutin(type);
+});
 
 const layoutRef = ref<InstanceType<typeof GamePlayerLayout> | null>(null);
 const pickerRef = ref<InstanceType<typeof EarlyMatePickerDialog> | null>(null);
 
 const GUIDE: CharacterType = "fubuki";
+
+/**
+ * 盤面拡大（設定の「盤面拡大モード」）。盤を大きくし、左の欄の見出しと下の吹き出しを
+ * 右の欄にまとめる。対象の絞り込み（対局だけ・問題だけ）には依らず、オンなら広げる。
+ */
+const isLargeBoard = computed(() => preferencesStore.largeBoardEnabled);
 const SIDE_NAME = { black: "黒番", white: "白番" } as const;
 
 /** 見出しに出す、問題の説明。 */
@@ -117,10 +140,14 @@ const keyboardNav = useKeyboardNavigation(
 );
 
 function handleEscapeKey(event: KeyboardEvent): void {
+  // カットインの間のキーは、カットインを閉じるのに使う
+  if (isCutinVisible.value) {
+    return;
+  }
   // ダイアログが開いている間の Esc は、ダイアログを閉じるのに使う
   if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
     event.preventDefault();
-    appStore.goToMenu();
+    appStore.goToProblemList();
   }
 }
 
@@ -144,10 +171,13 @@ onUnmounted(() => {
 
 <template>
   <div class="early-mate-player">
-    <h1 class="visually-hidden">問題</h1>
-    <GamePlayerLayout ref="layoutRef">
+    <h1 class="visually-hidden">序盤即詰</h1>
+    <GamePlayerLayout
+      ref="layoutRef"
+      :large-board="isLargeBoard"
+    >
       <template #back-button>
-        <BackButton @back="appStore.goToMenu()" />
+        <BackButton @back="appStore.goToProblemList()" />
       </template>
 
       <template #header-controls>
@@ -155,33 +185,12 @@ onUnmounted(() => {
       </template>
 
       <template #control-info>
-        <div class="problem-info">
-          <p class="problem-no">
-            <template v-if="flow.problem.value">
-              問 {{ flow.problem.value.id }}
-            </template>
-            <span class="beta">β</span>
-          </p>
-          <p class="problem-meta">{{ meta }}</p>
-          <p
-            class="statement"
-            aria-live="polite"
-          >
-            {{ statement }}
-          </p>
-          <p
-            class="thinking"
-            :class="{ 'is-visible': flow.thinking.value }"
-            :aria-hidden="!flow.thinking.value"
-          >
-            考え中…
-          </p>
-          <p class="note">
-            手数は、相手と自分の手を
-            <br />
-            合わせて数えます。
-          </p>
-        </div>
+        <EarlyMateProblemInfo
+          :problem-id="flow.problem.value?.id ?? null"
+          :meta="meta"
+          :statement="statement"
+          :thinking="flow.thinking.value"
+        />
       </template>
 
       <template #board="{ boardSize }">
@@ -199,60 +208,89 @@ onUnmounted(() => {
           "
           @place-stone="handlePlace"
         />
+        <CutinOverlay
+          ref="cutinRef"
+          :type="cutinType"
+          :anchor="'board-anchor'"
+        />
       </template>
 
       <template #info>
-        <div class="actions">
-          <button
-            type="button"
-            class="action"
-            :class="{ 'is-primary': flow.canStartMate.value }"
-            :disabled="!flow.canStartMate.value"
-            @click="run(flow.startMate)"
-          >
-            詰ます
-          </button>
-          <button
-            type="button"
-            class="action"
-            :class="{ 'is-primary': flow.finished.value }"
-            :disabled="loading"
-            @click="flow.next()"
-          >
-            次の問題
-          </button>
-          <button
-            type="button"
-            class="action"
-            :disabled="!flow.canHint.value"
-            @click="flow.hint()"
-          >
-            ヒント
-          </button>
-          <button
-            type="button"
-            class="action"
-            :disabled="!flow.canHint.value"
-            @click="run(flow.replay)"
-          >
-            手順を見る
-          </button>
-          <button
-            type="button"
-            class="action"
-            :disabled="!flow.canRetry.value"
-            @click="flow.retry()"
-          >
-            やり直す
-          </button>
-          <button
-            type="button"
-            class="action"
-            :disabled="loading"
-            @click="pickerRef?.showModal()"
-          >
-            問題を選ぶ
-          </button>
+        <div
+          class="info"
+          :class="{ 'is-large': isLargeBoard }"
+        >
+          <!-- 盤面拡大のときは、左の欄の見出しと下の吹き出しをここへ出す -->
+          <template v-if="isLargeBoard">
+            <EarlyMateProblemInfo
+              :problem-id="flow.problem.value?.id ?? null"
+              :meta="meta"
+              :statement="statement"
+              :thinking="flow.thinking.value"
+              compact
+            />
+            <div
+              class="guide-compact"
+              aria-live="polite"
+            >
+              <CompactCharacterDialog
+                v-if="dialogStore.currentMessage"
+                :message="dialogStore.currentMessage"
+              />
+            </div>
+          </template>
+          <div class="actions">
+            <button
+              type="button"
+              class="action"
+              :class="{ 'is-primary': flow.canStartMate.value }"
+              :disabled="!flow.canStartMate.value"
+              @click="flow.startMate()"
+            >
+              詰ます
+            </button>
+            <button
+              type="button"
+              class="action"
+              :class="{ 'is-primary': flow.finished.value }"
+              :disabled="loading"
+              @click="flow.next()"
+            >
+              次の問題
+            </button>
+            <button
+              type="button"
+              class="action"
+              :disabled="!flow.canHint.value"
+              @click="flow.hint()"
+            >
+              ヒント
+            </button>
+            <button
+              type="button"
+              class="action"
+              :disabled="!flow.canHint.value"
+              @click="run(flow.replay)"
+            >
+              手順を見る
+            </button>
+            <button
+              type="button"
+              class="action"
+              :disabled="!flow.canRetry.value"
+              @click="flow.retry()"
+            >
+              やり直す
+            </button>
+            <button
+              type="button"
+              class="action"
+              :disabled="loading"
+              @click="pickerRef?.showModal()"
+            >
+              問題を選ぶ
+            </button>
+          </div>
         </div>
       </template>
 
@@ -293,67 +331,6 @@ onUnmounted(() => {
   height: 100%;
 }
 
-.problem-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-6);
-  padding: var(--size-8);
-}
-
-.problem-no {
-  margin: 0;
-  /* 問題を読み込む前も高さを保つ */
-  min-height: var(--size-24);
-  font-size: var(--size-20);
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.beta {
-  margin-left: var(--size-6);
-  padding: 0 var(--size-6);
-  border-radius: var(--size-8);
-  background: var(--color-fubuki-600);
-  color: var(--color-bg-white);
-  font-size: var(--size-10);
-  vertical-align: middle;
-}
-
-.problem-meta {
-  margin: 0;
-  min-height: var(--size-16);
-  font-size: var(--size-12);
-  color: var(--color-text-secondary);
-}
-
-.statement {
-  margin: var(--size-8) 0 0;
-  /* 問題文は 1 行。段が変わっても高さを変えない */
-  min-height: var(--size-24);
-  font-size: var(--size-16);
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-/* 場所は常に取っておき、判定が長引いたときだけ見せる */
-.thinking {
-  margin: 0;
-  min-height: var(--size-16);
-  font-size: var(--size-12);
-  color: var(--color-text-secondary);
-  visibility: hidden;
-}
-
-.thinking.is-visible {
-  visibility: visible;
-}
-
-.note {
-  margin: var(--size-8) 0 0;
-  font-size: var(--size-10);
-  color: var(--color-text-secondary);
-}
-
 .guide {
   display: flex;
   justify-content: center;
@@ -361,11 +338,35 @@ onUnmounted(() => {
   height: 100%;
 }
 
+.info {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  padding: var(--size-8);
+}
+
+.info.is-large {
+  gap: var(--size-8);
+}
+
+/* 台詞の出入りでボタンが動かないよう、吹き出しの場所を取っておき、ボタンは下端に置く */
+.guide-compact {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .actions {
   display: flex;
   flex-direction: column;
   gap: var(--size-8);
-  padding: var(--size-8);
+}
+
+.is-large .actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--size-6);
 }
 
 .action {
