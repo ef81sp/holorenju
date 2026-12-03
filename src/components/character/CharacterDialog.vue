@@ -25,6 +25,8 @@ interface Props {
   } | null;
   canNavigatePrevious?: boolean;
   canNavigateNext?: boolean;
+  /** 「戻る・進む」を出さない（セリフを送らない画面で使う） */
+  hideNavigation?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -32,6 +34,7 @@ const props = withDefaults(defineProps<Props>(), {
   rightCharacter: null,
   canNavigatePrevious: false,
   canNavigateNext: false,
+  hideNavigation: false,
 });
 
 // Emits
@@ -110,7 +113,10 @@ const messageCharacterInfo = computed(() => {
           >
             {{ messageCharacterInfo?.name }}
           </div>
-          <div class="dialogue-nav-buttons">
+          <div
+            v-if="!hideNavigation"
+            class="dialogue-nav-buttons"
+          >
             <button
               class="nav-button"
               :disabled="!canNavigatePrevious"
