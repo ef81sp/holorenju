@@ -12,8 +12,20 @@ import {
 } from "./earlyMateSession";
 import { judgeDefense } from "./judgeDefense";
 
-const m1 = { move: "G13", kind: "VCT", mate: 9, seq: "F10 E9 H10" } as const;
-const m2 = { move: "G14", kind: "VCT", mate: 11, seq: "F11 E9 H10" } as const;
+const m1 = {
+  move: "G13",
+  kind: "VCT",
+  mate: 9,
+  seq: "F10 E9 H10",
+  line: "F10 E9 H10",
+} as const;
+const m2 = {
+  move: "G14",
+  kind: "VCT",
+  mate: 11,
+  seq: "F11 E9 H10",
+  line: "F11 E9 H10",
+} as const;
 const problem: EarlyMateProblem = {
   id: 1,
   moves: "H8 H9 I9 I8 G10 G7 G11 H7 G12",

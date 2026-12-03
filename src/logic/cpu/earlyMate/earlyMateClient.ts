@@ -4,9 +4,6 @@
  * 判定（`src/logic/earlyMate/attackJudge`）が使う探索の口（`EarlyMateSearcher`）を、
  * worker 越しに実装する。
  *
- * - 局面の勝ち手順（`findWin`）は、局面（棋譜）をキーに覚える。第 2 段に入る前に
- *   先読みしておけば、入ったときにはもう手元にある。覚えるのは見つかった手順だけ
- *   （「無い」は、探索の失敗や打ち切りと区別が付かないので覚えない）
  * - WASM の探索は途中で止められない。問題を変える・やり直すときに探索が走って
  *   いたら、worker ごと止めて作り直す（`reset`）。残すと、次の要求がその後ろで待つ
  *
@@ -39,9 +36,11 @@ export interface EarlyMateClient extends EarlyMateSearcher {
 
 type Line = Position[] | null;
 /** 要求から番号を除いたもの。 */
-type Search =
-  | { earlyMate: "findWin"; history: string }
-  | { earlyMate: "findWinFrom"; history: string; move: Position };
+interface Search {
+  earlyMate: "findWinFrom";
+  history: string;
+  move: Position;
+}
 
 function isLineResponse(
   data: unknown,
@@ -63,8 +62,6 @@ export function createEarlyMateClient(
   let disposed = false;
   /** 応答を待っている要求（番号は使い回さないので、古い worker の応答は当たらない） */
   const pending = new Map<number, (line: Line) => void>();
-  /** 局面ごとの勝ち手順（探索中のものと、見つかったもの） */
-  const wins = new Map<string, Promise<Line>>();
 
   /** 待っている要求をすべて null で終える。 */
   function failPending(): void {
@@ -118,23 +115,6 @@ export function createEarlyMateClient(
       if (!worker && !disposed) {
         startWorker();
       }
-    },
-    findWin(history): Promise<Line> {
-      const known = wins.get(history);
-      if (known) {
-        return known;
-      }
-      const promise = request({ earlyMate: "findWin", history }).then(
-        (line) => {
-          // 見つからなかった（または打ち切られた・失敗した）結果は覚えない
-          if (line === null && wins.get(history) === promise) {
-            wins.delete(history);
-          }
-          return line;
-        },
-      );
-      wins.set(history, promise);
-      return promise;
     },
     findWinFrom(history, move): Promise<Line> {
       return request({ earlyMate: "findWinFrom", history, move });

@@ -18,12 +18,10 @@ const fmt = (line: Position[] | undefined): string[] =>
 /** 探索の口の偽物。呼ばれた回数を数え、決めた手順を返す。 */
 function fakeSearcher(from: Position[] | null = null): {
   searcher: EarlyMateSearcher;
-  findWin: ReturnType<typeof vi.fn>;
   findWinFrom: ReturnType<typeof vi.fn>;
 } {
-  const findWin = vi.fn(() => Promise.resolve<Position[] | null>(null));
   const findWinFrom = vi.fn(() => Promise.resolve(from));
-  return { searcher: { findWin, findWinFrom }, findWin, findWinFrom };
+  return { searcher: { findWinFrom }, findWinFrom };
 }
 
 /** 棋譜の局面（次の手番が攻め側）で move を判定する。 */

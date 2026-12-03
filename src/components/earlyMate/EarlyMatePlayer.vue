@@ -243,7 +243,7 @@ onUnmounted(() => {
               class="action"
               :class="{ 'is-primary': flow.canStartMate.value }"
               :disabled="!flow.canStartMate.value"
-              @click="run(flow.startMate)"
+              @click="flow.startMate()"
             >
               詰ます
             </button>

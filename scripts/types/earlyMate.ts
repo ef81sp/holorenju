@@ -4,7 +4,20 @@
  * 採掘（自前の探索）と Rapfi の測定の結果。選別（scripts/early-mate/selectProblems.ts）
  * だけが使う。出題する問題の型は src/types/earlyMate.ts。
  */
-import type { MateKind, ThreeShape } from "@/types/earlyMate";
+import type {
+  EarlyMateMistake,
+  EarlyMateProblem,
+  MateKind,
+  ThreeShape,
+} from "@/types/earlyMate";
+
+/** 勝ち手順（line）を付ける前の誤着。 */
+export type UnbakedMistake = Omit<EarlyMateMistake, "line">;
+
+/** 勝ち手順（line）を付ける前の問題（選別の出力）。 */
+export type UnbakedProblem = Omit<EarlyMateProblem, "mistakes"> & {
+  mistakes: UnbakedMistake[];
+};
 
 export interface EarlyMateCandidate {
   moves: string;

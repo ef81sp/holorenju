@@ -2,13 +2,13 @@
  * 全問の通し（本番の上限）
  *
  * 出題するすべての誤着について、次を確かめる。
- * - 第 2 段の最初の局面で、検査済みの勝ち手順が出せる
+ * - 第 2 段の最初の局面の勝ち手順（問題データに焼き込んだ line）が検査を通る
  * - その手順の手を打ち続けると、どの手も認められ、詰み（止められない四）まで進む
  * - 手順の途中のどの局面でも、四か三になる別の手を打って認められたら、そこからも
  *   詰みまで進む（認めた後で、相手の四が残ったり詰みが消えたりしない）
  *
- * 出せない問題が出たら、scripts/early-mate/selectProblems.ts の EXCLUDED に足して
- * 問題データを作り直す（pnpm gen:early-mate）。
+ * 途中で詰みまで進まない問題が出たら、scripts/early-mate/selectProblems.ts の
+ * EXCLUDED に足して問題データを作り直す（pnpm gen:early-mate）。
  *
  * 実行: pnpm test:perf src/logic/cpu/earlyMate/allProblems.perf.test.ts
  * （通常の pnpm test には含めない。数分かかる）
@@ -31,12 +31,13 @@ import { type Color, fivePoints, opponentOf } from "../coach/coachBoard";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
-import { findWin, findWinFrom } from "./findWin";
+import { EARLY_MATE_LIMITS } from "./earlyMateLimits";
+import { findWinFrom } from "./findWin";
+import { verifyLine } from "./verifyLine";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 const problems = problemsJson as EarlyMateProblem[];
 
-const winMs: number[] = [];
 const fromMs: number[] = [];
 let seqMoves = 0;
 let seqAccepted = 0;
@@ -50,14 +51,6 @@ function timed<T>(bucket: number[], fn: () => T): T {
 
 /** worker を通さず、実エンジンを直接つないだ探索の口。 */
 const searcher: EarlyMateSearcher = {
-  findWin(history) {
-    const { board, nextColor } = createBoardFromRecord(history);
-    return Promise.resolve(
-      timed(winMs, () =>
-        findWin(board, nextColor as "black" | "white", engine),
-      ),
-    );
-  },
   findWinFrom(history, move) {
     const { board, nextColor } = createBoardFromRecord(history);
     return Promise.resolve(
@@ -140,15 +133,21 @@ const cases = problems.flatMap((problem) =>
 
 describe("全問の通し", () => {
   test.each(cases)(
-    "$name: 勝ち手順が出て、詰みまで進む",
+    "$name: 焼き込んだ勝ち手順が検査を通り、詰みまで進む",
     async ({ problem, mistake }) => {
       const history = `${problem.moves} ${mistake.move}`;
-      const line = await searcher.findWin(history);
-      expect(line, "最初の局面の勝ち手順").not.toBeNull();
-
-      if (!line) {
-        return;
-      }
+      const line = mistake.line.split(" ").map(parseMove);
+      const { board, nextColor } = createBoardFromRecord(history);
+      expect(
+        verifyLine(
+          board,
+          nextColor as Color,
+          line,
+          engine,
+          EARLY_MATE_LIMITS.verifyMs,
+        ),
+        "最初の局面の勝ち手順の検査",
+      ).toBe(true);
       expect(await playOut(history, line)).toEqual({ ok: true });
 
       // 取りこぼしの実態を知るための計測（失敗にはしない）: 採掘時の手順の初手が、
@@ -169,7 +168,7 @@ describe("全問の通し", () => {
     "$name: 途中で別の四・三・ミセ手を打って認められたら、そこからも詰みまで進む",
     async ({ problem, mistake }) => {
       let history = `${problem.moves} ${mistake.move}`;
-      let line = await searcher.findWin(history);
+      let line: Position[] | null = mistake.line.split(" ").map(parseMove);
       const failures: string[] = [];
 
       // 手順（本筋）の各局面で、本筋と違う四・三をすべて試す
@@ -248,7 +247,6 @@ describe("全問の通し", () => {
         (sorted[Math.floor((sorted.length - 1) * ratio)] ?? 0).toFixed(0);
       return `中央値 ${at(0.5)}ms / 95% ${at(0.95)}ms / 最大 ${at(1)}ms（${sorted.length} 回）`;
     };
-    console.log(`局面全体の探索（findWin）: ${stats(winMs)}`);
     console.log(`初手を指定した探索（findWinFrom）: ${stats(fromMs)}`);
     console.log(
       `採掘時の手順の初手が、初手を指定した探索で認められた: ${seqAccepted} / ${seqMoves}`,

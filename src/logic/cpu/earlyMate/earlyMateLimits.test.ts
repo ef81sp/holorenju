@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { counterFourOverrunMs } from "../coach/coachEvalLimits";
-import {
-  EARLY_MATE_LIMITS,
-  worstFindWinFromMs,
-  worstFindWinMs,
-} from "./earlyMateLimits";
+import { EARLY_MATE_LIMITS, worstFindWinFromMs } from "./earlyMateLimits";
 
 describe("序盤即詰み問題の探索の上限", () => {
   it("深さとノード数は採掘時の値（四追い 16・追い詰め 6・50 万ノード）", () => {
@@ -36,10 +32,5 @@ describe("序盤即詰み問題の探索の上限", () => {
     //   + 検査 4 本（追い詰め・両ミセ 2 本・ミセ手からの四追い）×(600 + 1150)
     //   + 受けの差し替え 17,400（予算 1500 + 局面全体の探索 1 回 14,150 + 検査 1750）
     expect(worstFindWinFromMs()).toBe(27_000);
-    // 第 2 段の最初の探索（答え合わせの間に先読みする）:
-    //   四追い 300 + 追い詰め 2×2000 + 両ミセ 2×300 + ミセ手からの四追い 500
-    //   + 検査 5 本 ×(600 + 1150)
-    //   = 14,150。これに受けの差し替え 17,400
-    expect(worstFindWinMs()).toBe(31_550);
   });
 });

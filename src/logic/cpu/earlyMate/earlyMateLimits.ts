@@ -97,13 +97,6 @@ function worstProlongMs(limits: EarlyMateLimits): number {
   );
 }
 
-/** 第 2 段の最初の局面の探索（`findWin` 1 回）の、最悪の待ち時間（ms）。 */
-export function worstFindWinMs(
-  limits: EarlyMateLimits = EARLY_MATE_LIMITS,
-): number {
-  return worstSearchMs(limits) + worstProlongMs(limits);
-}
-
 /** 局面全体の探索 1 回（受けの差し替えを除く）の、最悪の待ち時間（ms）。 */
 function worstSearchMs(limits: EarlyMateLimits): number {
   // 四追い・厳しい側の追い詰め・通常の側の追い詰め。検査が時間を使うのは、

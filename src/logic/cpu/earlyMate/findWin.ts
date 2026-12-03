@@ -9,8 +9,21 @@
  * - 追い詰め: 四と活三を続けて打つ
  * - 両ミセ: 四三の点が 2 つできる手。相手が片方を止めても、もう片方で四三ができる
  * - ミセ手からの四追い: 四三を狙う手に相手が受けた後、四追いで勝つ
+ *
+ * 探索は上限（ノード数・時間）で打ち切るので、上限の内側で手順に当たるかは候補を
+ * 調べる順序で決まり、その順序は盤の向きで変わる。同じ局面なら向きに依らず同じ
+ * 結果になるよう、公開する `findWin` / `findWinFrom` は盤を対称形の標準の向き
+ * （`canonicalKeyWithTransform`）に写して探し、手順を元の向きに戻して返す。
  */
 import type { BoardState, Position } from "@/types/game";
+
+import {
+  canonicalKeyWithTransform,
+  D4_TRANSFORMS,
+  inverseTransformPosition,
+  transformBoard,
+  transformPosition,
+} from "@/logic/boardSymmetry";
 
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
@@ -156,9 +169,29 @@ function prolonged(
     : line;
 }
 
+/** 盤を対称形の標準の向きに写した盤と、座標の行き来。 */
+interface CanonicalFrame {
+  board: BoardState;
+  toFrame: (position: Position) => Position;
+  fromFrame: (position: Position) => Position;
+}
+
+function canonicalFrame(board: BoardState, attacker: Color): CanonicalFrame {
+  const { transformName } = canonicalKeyWithTransform(board, attacker);
+  const transform = D4_TRANSFORMS.find((t) => t.name === transformName);
+  if (!transform) {
+    throw new Error(`未知の変換名: ${transformName}`);
+  }
+  return {
+    board: transformBoard(board, transform.transform),
+    toFrame: (position) => transformPosition(position, transformName),
+    fromFrame: (position) => inverseTransformPosition(position, transformName),
+  };
+}
+
 /**
  * 局面（攻め番）の勝ち手順。検査を通るものが無ければ null。受けは、いちばん長く
- * 粘れる手にする。
+ * 粘れる手にする。盤の向きに依らない（盤を回した局面では、回した手順を返す）。
  */
 export function findWin(
   board: BoardState,
@@ -166,10 +199,12 @@ export function findWin(
   engine: WasmSearchEngine,
   limits: EarlyMateLimits = EARLY_MATE_LIMITS,
 ): Position[] | null {
-  return prolonged(
-    { board, attacker, engine, limits },
-    findWinRaw(board, attacker, engine, limits),
+  const frame = canonicalFrame(board, attacker);
+  const line = prolonged(
+    { board: frame.board, attacker, engine, limits },
+    findWinRaw(frame.board, attacker, engine, limits),
   );
+  return line?.map(frame.fromFrame) ?? null;
 }
 
 /**
@@ -212,7 +247,7 @@ export function findWinRaw(
  * 初手を指定した追い詰めの探索には取りこぼしがある（受けが同時に自分の四追いを
  * 作る場合など）。取りこぼした手は「見つからない」になる。
  *
- * 受けは、いちばん長く粘れる手にする。
+ * 受けは、いちばん長く粘れる手にする。盤の向きに依らない。
  */
 export function findWinFrom(
   board: BoardState,
@@ -220,6 +255,24 @@ export function findWinFrom(
   move: Position,
   engine: WasmSearchEngine,
   limits: EarlyMateLimits = EARLY_MATE_LIMITS,
+): Position[] | null {
+  const frame = canonicalFrame(board, attacker);
+  const line = findWinFromInFrame(
+    frame.board,
+    attacker,
+    frame.toFrame(move),
+    engine,
+    limits,
+  );
+  return line?.map(frame.fromFrame) ?? null;
+}
+
+function findWinFromInFrame(
+  board: BoardState,
+  attacker: Color,
+  move: Position,
+  engine: WasmSearchEngine,
+  limits: EarlyMateLimits,
 ): Position[] | null {
   const context: Context = { board, attacker, engine, limits };
   if (!emptyPoints(board).some((point) => isSamePosition(point, move))) {

@@ -171,9 +171,15 @@ describe("findWin", () => {
     });
   });
 
-  test("検査を通る手順が無い局面では null", () => {
+  test("探索の手順が反撃の四で崩れる向きでも、検査を通る手順を返す", () => {
+    // この局面の元の向きでは、追い詰めの探索が崩れる手順（verifyLine の最初のテスト）
+    // しか返さなかった。標準の向きで探すと、検査を通る別の手順が見つかる
     at(BROKEN_HISTORY, (board, attacker) => {
-      expect(findWin(board, attacker, engine, AMPLE)).toBeNull();
+      const line = findWin(board, attacker, engine, AMPLE);
+      expect(line).not.toBeNull();
+      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
+        true,
+      );
     });
   });
 
@@ -249,5 +255,60 @@ describe("findWinFrom", () => {
         findWinFrom(board, attacker, parseMove("H8"), engine, AMPLE),
       ).toBeNull();
     });
+  });
+});
+
+describe("盤の向きに依らない探索", () => {
+  // 雲月の誤着の局面。標準の向きに写さずに探すと、向きによって手順が見つかったり
+  // 見つからなかったりした。時間切れで結果が揺れないよう、時間の上限は大きく取る
+  const HISTORY = "H8 I9 I8 J9 G10 H11 H10 K8 I10 J10";
+
+  /** 棋譜の全座標を、天元を中心に 90 度回す。 */
+  const rotated = (moves: string): string =>
+    moves
+      .split(" ")
+      .map((move) => {
+        const { row, col } = parseMove(move);
+        return formatMove({ row: col, col: 14 - row });
+      })
+      .join(" ");
+
+  test("回した局面では、回した手順を返す（findWin）", () => {
+    const original = at(HISTORY, (board, attacker) =>
+      findWin(board, attacker, engine, AMPLE),
+    );
+    const turned = at(rotated(HISTORY), (board, attacker) =>
+      findWin(board, attacker, engine, AMPLE),
+    );
+    expect(original).not.toBeNull();
+    expect(fmt(turned)).toBe(rotated(fmt(original)));
+  });
+
+  test("回した局面では、回した手順を返す（findWinFrom）", () => {
+    const [first] = problems
+      .flatMap((p) => p.mistakes.map((m) => ({ p, m })))
+      .slice(0, 1);
+    const history = `${first?.p.moves} ${first?.m.move}`;
+    const line = at(history, (board, attacker) =>
+      findWin(board, attacker, engine, AMPLE),
+    );
+    const [head] = line ?? [];
+    expect(head).toBeDefined();
+    if (!head) {
+      return;
+    }
+    const original = at(history, (board, attacker) =>
+      findWinFrom(board, attacker, head, engine, AMPLE),
+    );
+    const turned = at(rotated(history), (board, attacker) =>
+      findWinFrom(
+        board,
+        attacker,
+        parseMove(rotated(formatMove(head))),
+        engine,
+      ),
+    );
+    expect(original).not.toBeNull();
+    expect(fmt(turned)).toBe(rotated(fmt(original)));
   });
 });

@@ -31,7 +31,9 @@ const problem: EarlyMateProblem = {
   right: ["G10"],
   rightNatsu: [],
   rightMate: { G10: null },
-  mistakes: [{ move: "O1", kind: "VCF", mate: 5, seq: "K8" }],
+  mistakes: [
+    { move: "O1", kind: "VCF", mate: 5, seq: "K8", line: "J8 K8 K10" },
+  ],
   losing: [],
 };
 const other: EarlyMateProblem = { ...problem, id: 2, jushu: "浦月" };
@@ -49,7 +51,6 @@ interface Harness {
   said: GuideLine[];
   records: RecordDelta[];
   cutins: FlowCutin[];
-  findWin: ReturnType<typeof vi.fn>;
   findWinFrom: ReturnType<typeof vi.fn>;
   reset: ReturnType<typeof vi.fn>;
   lastSaid: () => string | null;
@@ -59,15 +60,10 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
   const said: GuideLine[] = [];
   const records: RecordDelta[] = [];
   const cutins: FlowCutin[] = [];
-  const findWin = vi.fn((history: string) =>
-    Promise.resolve<Position[] | null>(
-      history === MATE_START ? WIN_LINE.map(pos) : null,
-    ),
-  );
   const findWinFrom = vi.fn(() => Promise.resolve<Position[] | null>(null));
   const reset = vi.fn();
   const flow = createEarlyMateFlow({
-    searcher: { findWin, findWinFrom, reset },
+    searcher: { findWinFrom, reset },
     say: (line) => said.push(line),
     record: (_problem, delta) => records.push(delta),
     cutin: (type) => cutins.push(type),
@@ -84,7 +80,6 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
     said,
     records,
     cutins,
-    findWin,
     findWinFrom,
     reset,
     lastSaid: () => said[said.length - 1]?.text ?? null,
@@ -124,7 +119,7 @@ describe("earlyMateFlow: カットイン（あっぱれ・ざんねん）", () =
     const h = harness();
     h.flow.start(problem);
     await h.flow.place(pos("G10"));
-    await h.flow.startMate();
+    h.flow.startMate();
     await h.flow.place(parseMove("A15"));
     await h.flow.place(parseMove("J8"));
     expect(h.cutins).toEqual(["win"]);
@@ -136,7 +131,7 @@ describe("earlyMateFlow: カットイン（あっぱれ・ざんねん）", () =
     const h = harness();
     h.flow.start(problem);
     await h.flow.place(pos("G10"));
-    await h.flow.startMate();
+    h.flow.startMate();
     h.flow.hint();
     await h.flow.place(parseMove("K10"));
     expect(h.cutins).toEqual(["win", "win"]);
@@ -146,7 +141,7 @@ describe("earlyMateFlow: カットイン（あっぱれ・ざんねん）", () =
     const h = harness();
     h.flow.start(problem);
     await h.flow.place(pos("G10"));
-    await h.flow.startMate();
+    h.flow.startMate();
     await h.flow.replay();
     expect(h.flow.phase.value).toBe("done");
     expect(h.cutins).toEqual(["win"]);
@@ -191,11 +186,17 @@ describe("earlyMateFlow: 受け（第 1 段）", () => {
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 0 }]);
   });
 
-  it("答えたら、詰みの最初の局面の勝ち手順を先読みする", async () => {
+  it("詰みの最初の局面では探索せず、問題データの勝ち手順を使う", async () => {
     const h = harness();
     h.flow.start(problem);
     await h.flow.place(pos("G10"));
-    expect(h.findWin).toHaveBeenCalledWith(MATE_START);
+    h.flow.startMate();
+    expect(h.flow.stones.value).toHaveLength(MATE_START.split(" ").length);
+    h.flow.hint();
+    expect(hasMark(h.flow.marks.value, "hint", pos(WIN_LINE[0] ?? ""))).toBe(
+      true,
+    );
+    expect(h.findWinFrom).not.toHaveBeenCalled();
   });
 
   it("禁手は答えにしない: 受け待ちのまま、印と台詞だけ出す", async () => {
@@ -220,7 +221,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
   async function toMate(h: Harness): Promise<void> {
     h.flow.start(problem);
     await h.flow.place(pos("G10"));
-    await h.flow.startMate();
+    h.flow.startMate();
   }
 
   it("詰みを始めると、誤着の局面に切り替え、誤着の石に「誤」と書く", async () => {
@@ -239,24 +240,8 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     const h = harness();
     h.flow.start(problem);
     await h.flow.place(pos("O1"));
-    await h.flow.startMate();
+    h.flow.startMate();
     expect(h.lastSaid()).toBe("O1 と受けた局面だよ。黒で詰ませてみよう");
-  });
-
-  it("勝ち手順を出せなければ始めない（答え合わせのまま、始めた回数も数えない）", async () => {
-    const h = harness();
-    h.findWin.mockImplementation(() => Promise.resolve(null));
-    h.flow.start(problem);
-    await h.flow.place(pos("G10"));
-    await h.flow.startMate();
-    expect(h.flow.phase.value).toBe("answered");
-    expect(h.records).toHaveLength(1);
-    expect(h.lastSaid()).toBe("手順を出せなかったよ。次の問題に進もう");
-    // この問題では、もう詰みを始められない（押すたびに探索し直さない）
-    expect(h.flow.canStartMate.value).toBe(false);
-    h.flow.retry();
-    await h.flow.place(pos("G10"));
-    expect(h.flow.canStartMate.value).toBe(true);
   });
 
   it("認められた手を打つと、受けの応手が置かれ、続きを打てる。棒四で終了し、達成を記録する", async () => {
@@ -440,26 +425,6 @@ describe("earlyMateFlow: やり直す・次の問題", () => {
     await h.flow.place(pos("G10"));
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 1 }]);
   });
-
-  it("探索を待っている間に問題を変えたら、古い結果は使わない", async () => {
-    const h = harness();
-    let release: (line: Position[] | null) => void = () => undefined;
-    h.flow.start(problem);
-    await h.flow.place(pos("G10"));
-    h.findWin.mockImplementation(
-      () =>
-        new Promise<Position[] | null>((resolve) => {
-          release = resolve;
-        }),
-    );
-    const starting = h.flow.startMate();
-    h.flow.start(other);
-    release(WIN_LINE.map(pos));
-    await starting;
-    expect(h.flow.problem.value?.id).toBe(2);
-    expect(h.flow.phase.value).toBe("defense");
-    expect(h.flow.canPlace.value).toBe(true);
-  });
 });
 
 describe("earlyMateFlow: 画面を離れる", () => {
@@ -474,27 +439,6 @@ describe("earlyMateFlow: 画面を離れる", () => {
     expect(h.said).toHaveLength(before);
     expect(h.records).toEqual([]);
     expect(h.flow.problem.value?.id).toBe(1);
-  });
-
-  it("探索を待っている間に離れたら、戻ってきた結果は使わない", async () => {
-    const h = harness();
-    let release: (line: Position[] | null) => void = () => undefined;
-    h.flow.start(problem);
-    await h.flow.place(pos("G10"));
-    h.findWin.mockImplementation(
-      () =>
-        new Promise<Position[] | null>((resolve) => {
-          release = resolve;
-        }),
-    );
-    const starting = h.flow.startMate();
-    const before = h.said.length;
-    h.flow.dispose();
-    // 打ち切られた探索は null を返す
-    release(null);
-    await starting;
-    expect(h.said).toHaveLength(before);
-    expect(h.flow.phase.value).toBe("answered");
   });
 });
 

@@ -212,14 +212,6 @@ export function hintLine(move: string): GuideLine {
   return { text: `${move} はどうかな`, emotion: EMOTION.present };
 }
 
-/** 第 2 段を始められない（検査済みの勝ち手順を出せなかった）。 */
-export function noLineLine(): GuideLine {
-  return {
-    text: "手順を出せなかったよ。次の問題に進もう",
-    emotion: EMOTION.think,
-  };
-}
-
 /** 絞り込みに合う問題が無い。 */
 export function noProblemLine(): GuideLine {
   return {

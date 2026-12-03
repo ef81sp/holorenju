@@ -1,28 +1,6 @@
 [
   {
     "id": 1,
-    "moves": "H8 H7 I8 J7 I7 I6 G5 F9 G8",
-    "jushu": "雨月",
-    "shape": "三",
-    "right": ["J8"],
-    "rightNatsu": [],
-    "rightMate": { "J8": 13 },
-    "mistakes": [{ "move": "F8", "kind": "VCF", "mate": 3, "seq": "J8 K8 H6" }],
-    "losing": []
-  },
-  {
-    "id": 2,
-    "moves": "H8 H7 I8 J7 I7 I6 G5 K4 G8",
-    "jushu": "雨月",
-    "shape": "三",
-    "right": ["J8"],
-    "rightNatsu": [],
-    "rightMate": { "J8": 23 },
-    "mistakes": [{ "move": "F8", "kind": "VCF", "mate": 3, "seq": "J8 K8 H6" }],
-    "losing": []
-  },
-  {
-    "id": 3,
     "moves": "H8 H9 I8 J8 J9 K10 I7 I10 G9",
     "jushu": "雨月",
     "shape": "三",
@@ -34,26 +12,52 @@
         "move": "F10",
         "kind": "VCT",
         "mate": 9,
-        "seq": "J6 K5 I6 I5 G6 F6 G8 G10 H7 F5 F9"
+        "seq": "J6 K5 I6 I5 G6 F6 G8 G10 H7 F5 F9",
+        "line": "J6 K5 I6 I9 G6 F6 I4 I5 H6 K6 H7 F5 H5 H4 J3"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 2,
+    "moves": "H8 H9 I8 J9 I9 I10 G11 F7 G8",
+    "jushu": "雨月",
+    "shape": "三",
+    "right": ["J8"],
+    "rightNatsu": [],
+    "rightMate": { "J8": 13 },
+    "mistakes": [
+      {
+        "move": "F8",
+        "kind": "VCF",
+        "mate": 3,
+        "seq": "J8 K8 H10",
+        "line": "J8 K8 H10"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 3,
+    "moves": "H8 H9 I8 J9 I9 I10 G11 K12 G8",
+    "jushu": "雨月",
+    "shape": "三",
+    "right": ["J8"],
+    "rightNatsu": [],
+    "rightMate": { "J8": 23 },
+    "mistakes": [
+      {
+        "move": "F8",
+        "kind": "VCF",
+        "mate": 3,
+        "seq": "J8 K8 H10",
+        "line": "J8 K8 H10"
       }
     ],
     "losing": []
   },
   {
     "id": 4,
-    "moves": "H8 I7 G7 F6 G5 H6 H5 I6 G6",
-    "jushu": "浦月",
-    "shape": "三",
-    "right": ["G8"],
-    "rightNatsu": [],
-    "rightMate": { "G8": 13 },
-    "mistakes": [
-      { "move": "G4", "kind": "VCT", "mate": 5, "seq": "E8 D9 G8 G9 F8" }
-    ],
-    "losing": []
-  },
-  {
-    "id": 5,
     "moves": "H8 I9 I7 G9 J8 F9 H9 G8 H7",
     "jushu": "浦月",
     "shape": "三",
@@ -61,30 +65,37 @@
     "rightNatsu": [],
     "rightMate": { "H6": 13 },
     "mistakes": [
-      { "move": "H10", "kind": "VCF", "mate": 3, "seq": "H6 H5 K9" }
-    ],
-    "losing": []
-  },
-  {
-    "id": 6,
-    "moves": "H8 I7 I8 J7 G6 H5 H6 K8 I6",
-    "jushu": "雲月",
-    "shape": "三",
-    "right": ["F6"],
-    "rightNatsu": [],
-    "rightMate": { "F6": 19 },
-    "mistakes": [
       {
-        "move": "J6",
-        "kind": "VCT",
-        "mate": 9,
-        "seq": "F6 E6 G7 E5 E9 D10 F8 I5 G8"
+        "move": "H10",
+        "kind": "VCF",
+        "mate": 3,
+        "seq": "H6 H5 K9",
+        "line": "H6 H5 G5"
       }
     ],
     "losing": []
   },
   {
-    "id": 7,
+    "id": 5,
+    "moves": "H8 I9 I7 J6 K7 J8 K8 J9 J7",
+    "jushu": "浦月",
+    "shape": "三",
+    "right": ["H7"],
+    "rightNatsu": [],
+    "rightMate": { "H7": 13 },
+    "mistakes": [
+      {
+        "move": "L7",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "H5 G4 H7 G7 H6",
+        "line": "H5 G4 H7 G7 H6"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 6,
     "moves": "H8 I9 I8 G8 G9 F10 H10 F8 H9",
     "jushu": "雲月",
     "shape": "三",
@@ -96,13 +107,14 @@
         "move": "H11",
         "kind": "VCT",
         "mate": 11,
-        "seq": "H7 H6 J9 G6 J7 K6 G10 F11 K10 L11 J10 I10 J8"
+        "seq": "H7 H6 J9 G6 J7 K6 G10 F11 K10 L11 J10 I10 J8",
+        "line": "H7 H6 J7 G10 J9 K10 J6 J5 I7 K5 K7"
       }
     ],
     "losing": []
   },
   {
-    "id": 8,
+    "id": 7,
     "moves": "H8 I9 I8 G8 G9 F10 H7 H10 J9",
     "jushu": "雲月",
     "shape": "三",
@@ -114,13 +126,14 @@
         "move": "K10",
         "kind": "VCT",
         "mate": 9,
-        "seq": "G6 F5 H6 H5 J6 F6 J8 J10 I7 K5 K9"
+        "seq": "G6 F5 H6 H5 J6 F6 J8 J10 I7 K5 K9",
+        "line": "G6 F5 H6 H9 J6 K6 H4 H5 I6 F6 I7 K5 I5 I4 G3"
       }
     ],
     "losing": []
   },
   {
-    "id": 9,
+    "id": 8,
     "moves": "H8 I9 I8 H7 G10 G9 I12 H10 J8",
     "jushu": "雲月",
     "shape": "三",
@@ -132,13 +145,14 @@
         "move": "K8",
         "kind": "VCT",
         "mate": 7,
-        "seq": "F9 J13 F11 E12 F8 G8 F10"
+        "seq": "F9 J13 F11 E12 F8 G8 F10",
+        "line": "F9 E8 F11 E12 F8 G8 F10"
       }
     ],
     "losing": []
   },
   {
-    "id": 10,
+    "id": 9,
     "moves": "H8 I9 I8 H7 G7 I6 E5 F9 G8",
     "jushu": "雲月",
     "shape": "三",
@@ -150,13 +164,14 @@
         "move": "J8",
         "kind": "VCT",
         "mate": 7,
-        "seq": "E8 F8 G9 G6 E6 E9 H9 I10 G10 G11 F11"
+        "seq": "E8 F8 G9 G6 E6 E9 H9 I10 G10 G11 F11",
+        "line": "G9 G6 G11 G10 F10 I7 E9 D8 F8 E8 D10"
       }
     ],
     "losing": []
   },
   {
-    "id": 11,
+    "id": 10,
     "moves": "H8 I9 I8 J8 H10 I7 H9",
     "jushu": "雲月",
     "shape": "三",
@@ -168,13 +183,14 @@
         "move": "H11",
         "kind": "VCT",
         "mate": 11,
-        "seq": "G10 J7 F11 E12 F10 I10 E10 D10 F9 F8 H7 H6 G8"
+        "seq": "G10 J7 F11 E12 F10 I10 E10 D10 F9 F8 H7 H6 G8",
+        "line": "G10 J7 F11 E12 F10 I10 E10 D10 F9 F12 H7 H6 G8"
       }
     ],
     "losing": []
   },
   {
-    "id": 12,
+    "id": 11,
     "moves": "H8 I9 I8 J8 H10 I7 H9 H7 G10",
     "jushu": "雲月",
     "shape": "三",
@@ -186,13 +202,14 @@
         "move": "F11",
         "kind": "VCT",
         "mate": 9,
-        "seq": "H12 H11 F10 I10 D10 E10 G11 E9 G9 G8 G13 G12 E11 D12 F12"
+        "seq": "H12 H11 F10 I10 D10 E10 G11 E9 G9 G8 G13 G12 E11 D12 F12",
+        "line": "H11 H12 I10 F10 F9 E8 J11 K12 J10 K10 J13 I12 J12"
       }
     ],
     "losing": []
   },
   {
-    "id": 13,
+    "id": 12,
     "moves": "H8 I9 I8 J8 H10 I7 H9 H7 J7",
     "jushu": "雲月",
     "shape": "三",
@@ -204,13 +221,14 @@
         "move": "K6",
         "kind": "VCT",
         "mate": 9,
-        "seq": "H11 H12 G10 F11 I10 J10 E8 I12 G8 F8 J11"
+        "seq": "H11 H12 G10 F11 I10 J10 E8 I12 G8 F8 J11",
+        "line": "G10 F11 H11 H12 I10 J10 E8 D7 G8 F8 F7"
       }
     ],
     "losing": []
   },
   {
-    "id": 14,
+    "id": 13,
     "moves": "H8 I9 I8 J8 H10 J7 H7 H6 J9",
     "jushu": "雲月",
     "shape": "三",
@@ -222,119 +240,90 @@
         "move": "G6",
         "kind": "VCT",
         "mate": 5,
-        "seq": "H11 H9 I10 K8 K10 L11 J10"
+        "seq": "H11 H9 I10 K8 K10 L11 J10",
+        "line": "I10 K10 H11 H9 G12"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 14,
+    "moves": "H8 I9 I8 J9 G10 H11 H10 K8 I10",
+    "jushu": "雲月",
+    "shape": "三",
+    "right": ["F10"],
+    "rightNatsu": [],
+    "rightMate": { "F10": 19 },
+    "mistakes": [
+      {
+        "move": "J10",
+        "kind": "VCT",
+        "mate": 9,
+        "seq": "F10 E10 G9 E11 E7 D6 F8 I11 G8",
+        "line": "F10 E10 G9 E11 E7 F8 G7 G6 I7 J6 F7 H7 G8 G11 H9"
       }
     ],
     "losing": []
   },
   {
     "id": 15,
-    "moves": "H8 H7 I7 G6 G5 J6 I5 J5 H6",
+    "moves": "H8 H9 I9 G10 G11 J10 I11 J11 H10",
     "jushu": "花月",
     "shape": "三",
     "right": ["J8"],
     "rightNatsu": [],
     "rightMate": { "J8": null },
     "mistakes": [
-      { "move": "F4", "kind": "VCT", "mate": 5, "seq": "I8 I9 J8 K9 G8" }
+      {
+        "move": "F12",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "I8 I7 J8 K7 G8",
+        "line": "I8 I7 J8 K7 G8"
+      }
     ],
     "losing": []
   },
   {
     "id": 16,
-    "moves": "H8 H7 I7 G6 H6 H5 I5 E8 I4",
+    "moves": "H8 H9 I9 G10 H10 H11 I11 E8 I12",
     "jushu": "花月",
     "shape": "トビ三",
     "right": ["I8"],
     "rightNatsu": [],
     "rightMate": { "I8": 19 },
     "mistakes": [
-      { "move": "I6", "kind": "VCT", "mate": 11, "seq": "J4 K3 H4 K4 F4 G4 G5" }
+      {
+        "move": "I10",
+        "kind": "VCT",
+        "mate": 11,
+        "seq": "J12 K13 H12 K12 F12 G12 G11",
+        "line": "J12 K13 H12 G12 L12 K12 J10 K11 K9"
+      }
     ],
-    "losing": [{ "move": "I3", "mate": null }]
+    "losing": [{ "move": "I13", "mate": null }]
   },
   {
     "id": 17,
-    "moves": "H8 H7 I7 G6 H6 H5 I5 F5 I8",
+    "moves": "H8 H9 I9 G10 H10 H11 I11 F11 I8",
     "jushu": "花月",
     "shape": "トビ三",
-    "right": ["I4"],
+    "right": ["I12"],
     "rightNatsu": [],
-    "rightMate": { "I4": 15 },
+    "rightMate": { "I12": 15 },
     "mistakes": [
-      { "move": "I6", "kind": "VCT", "mate": 7, "seq": "G8 J8 F8 E8 G7" }
+      {
+        "move": "I10",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "G8 J8 F8 E8 G9",
+        "line": "G8 J8 F8 E8 G9"
+      }
     ],
-    "losing": [{ "move": "I9", "mate": null }]
+    "losing": [{ "move": "I7", "mate": null }]
   },
   {
     "id": 18,
-    "moves": "H8 H7 I7 I6 F6 H5 H6 J5",
-    "jushu": "花月",
-    "shape": "三",
-    "right": ["G8"],
-    "rightNatsu": [],
-    "rightMate": { "G8": 19 },
-    "mistakes": [
-      {
-        "move": "K4",
-        "kind": "VCT",
-        "mate": 7,
-        "seq": "G4 F3 G5 F5 G8 F9 K5 I5 G6"
-      }
-    ],
-    "losing": []
-  },
-  {
-    "id": 19,
-    "moves": "H8 H7 I7 I6 F6 H5 H6 J7",
-    "jushu": "花月",
-    "shape": "三",
-    "right": ["K8"],
-    "rightNatsu": [],
-    "rightMate": { "K8": null },
-    "mistakes": [
-      { "move": "G4", "kind": "VCT", "mate": 7, "seq": "J5 K4 F9 G8 J6 J4 J9" }
-    ],
-    "losing": []
-  },
-  {
-    "id": 20,
-    "moves": "H8 H7 I7 I6 H6 H5 J6 G9 J8",
-    "jushu": "花月",
-    "shape": "三",
-    "right": ["K9"],
-    "rightNatsu": [],
-    "rightMate": { "K9": 19 },
-    "mistakes": [
-      {
-        "move": "G5",
-        "kind": "VCT",
-        "mate": 11,
-        "seq": "K8 G8 K9 L10 L8 I8 K5 L4 K7 K6 M9"
-      }
-    ],
-    "losing": []
-  },
-  {
-    "id": 21,
-    "moves": "H8 H7 I7 I6 J7 H5 H6 G6 J8",
-    "jushu": "花月",
-    "shape": "三",
-    "right": ["K9"],
-    "rightNatsu": [],
-    "rightMate": { "K9": 13 },
-    "mistakes": [
-      {
-        "move": "G5",
-        "kind": "VCT",
-        "mate": 7,
-        "seq": "K9 L10 J9 J6 I9 L9 J10 J11 K11"
-      }
-    ],
-    "losing": []
-  },
-  {
-    "id": 22,
     "moves": "H8 H9 I9 G7 I7 J6 I8",
     "jushu": "花月",
     "shape": "三",
@@ -346,7 +335,84 @@
         "move": "I6",
         "kind": "VCT",
         "mate": 9,
-        "seq": "J8 K8 H10 K7 I11 I10 F8 G8 G9"
+        "seq": "J8 K8 H10 K7 I11 I10 F8 G8 G9",
+        "line": "J8 K8 H10 K7 F8 G8 I11 I10 G9"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 19,
+    "moves": "H8 H9 I9 I10 F10 H11 H10 J11",
+    "jushu": "花月",
+    "shape": "三",
+    "right": ["G8"],
+    "rightNatsu": [],
+    "rightMate": { "G8": 19 },
+    "mistakes": [
+      {
+        "move": "K12",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "G12 F13 G11 F11 G8 F7 K11 I11 G10",
+        "line": "G12 F13 G11 F11 G8 F7 K11 I11 G10"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 20,
+    "moves": "H8 H9 I9 I10 F10 H11 H10 J9",
+    "jushu": "花月",
+    "shape": "三",
+    "right": ["K8"],
+    "rightNatsu": [],
+    "rightMate": { "K8": null },
+    "mistakes": [
+      {
+        "move": "G12",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "J11 K12 F7 G8 J10 J12 J7",
+        "line": "J11 K12 F7 G8 J10 J12 J7"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 21,
+    "moves": "H8 H9 I9 I10 H10 H11 J10 G7 J8",
+    "jushu": "花月",
+    "shape": "三",
+    "right": ["K7"],
+    "rightNatsu": [],
+    "rightMate": { "K7": 19 },
+    "mistakes": [
+      {
+        "move": "G11",
+        "kind": "VCT",
+        "mate": 11,
+        "seq": "K8 G8 K7 L6 L8 I8 K11 L12 K9 K10 M7",
+        "line": "K8 L8 J9 J11 J6 J7 K7 L6 K11 L12 K9 K10 K5 K6 I7"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 22,
+    "moves": "H8 H9 I9 I10 J9 H11 H10 G10 J8",
+    "jushu": "花月",
+    "shape": "三",
+    "right": ["K7"],
+    "rightNatsu": [],
+    "rightMate": { "K7": 13 },
+    "mistakes": [
+      {
+        "move": "G11",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "K7 L6 J7 J10 I7 L7 J6 J5 K5",
+        "line": "K7 L6 J7 J10 I7 L7 J6 J5 K5"
       }
     ],
     "losing": []
@@ -364,7 +430,8 @@
         "move": "J8",
         "kind": "VCT",
         "mate": 11,
-        "seq": "F12 E13 G13 G14 E11 D10 G9 G12 F10"
+        "seq": "F12 E13 G13 G14 E11 D10 G9 G12 F10",
+        "line": "F12 E13 G12 G9 H12 E12 F10 I13 D10 E10 G13 G14 E11"
       }
     ],
     "losing": []
@@ -382,7 +449,8 @@
         "move": "G8",
         "kind": "VCT",
         "mate": 7,
-        "seq": "F12 E13 E11 D12 G13 G12 H14"
+        "seq": "F12 E13 E11 D12 G13 G12 H14",
+        "line": "E11 I7 H10 F12 F10 D12 I10"
       }
     ],
     "losing": [{ "move": "G13", "mate": null }]
@@ -400,7 +468,8 @@
         "move": "E11",
         "kind": "VCT",
         "mate": 9,
-        "seq": "J8 K8 I9 K7 I7 J6 I10"
+        "seq": "J8 K8 I9 K7 I7 J6 I10",
+        "line": "J8 G8 I9 G11 I7 J6 I6"
       }
     ],
     "losing": []
@@ -414,12 +483,37 @@
     "rightNatsu": [],
     "rightMate": { "G10": 23 },
     "mistakes": [
-      { "move": "K10", "kind": "VCF", "mate": 3, "seq": "F10 G10 E11" }
+      {
+        "move": "K10",
+        "kind": "VCF",
+        "mate": 3,
+        "seq": "F10 G10 E11",
+        "line": "F10 G10 I7"
+      }
     ],
     "losing": []
   },
   {
     "id": 27,
+    "moves": "H8 H9 H10 H11 G7 G10 G9 F11",
+    "jushu": "寒星",
+    "shape": "三",
+    "right": ["I8"],
+    "rightNatsu": [],
+    "rightMate": { "I8": 31 },
+    "mistakes": [
+      {
+        "move": "E12",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "I12 F9 I11 J11 I8 J7 E11 G11 I10",
+        "line": "I12 F9 I11 J11 I8 J7 E11 G11 I10"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 28,
     "moves": "H8 H9 H10 H11 G8 I8 G10 G7 I10",
     "jushu": "寒星",
     "shape": "三",
@@ -431,13 +525,14 @@
         "move": "J10",
         "kind": "VCT",
         "mate": 11,
-        "seq": "F10 E10 G9 I7 G11 G12 D8 H12 F8 E8 I11"
+        "seq": "F10 E10 G9 I7 G11 G12 D8 H12 F8 E8 I11",
+        "line": "F10 E10 G9 E11 I11 J12 I13 I9 G11 G12 H12"
       }
     ],
     "losing": []
   },
   {
-    "id": 28,
+    "id": 29,
     "moves": "H8 H9 H10 H11 H7 G10 I9 I8",
     "jushu": "寒星",
     "shape": "三",
@@ -449,25 +544,8 @@
         "move": "J7",
         "kind": "VCT",
         "mate": 9,
-        "seq": "F11 E12 G11 I11 D11 E11 G12 G13 G8"
-      }
-    ],
-    "losing": []
-  },
-  {
-    "id": 29,
-    "moves": "H8 I8 J8 K8 G7 J7 I7 K6",
-    "jushu": "寒星",
-    "shape": "三",
-    "right": ["H9"],
-    "rightNatsu": [],
-    "rightMate": { "H9": 31 },
-    "mistakes": [
-      {
-        "move": "L5",
-        "kind": "VCT",
-        "mate": 7,
-        "seq": "L9 I6 K9 K10 H9 G10 K5 K7 J9"
+        "seq": "F11 E12 G11 I11 D11 E11 G12 G13 G8",
+        "line": "F11 E12 G11 E11 G8 G9 J11 I11 I10"
       }
     ],
     "losing": []
@@ -485,7 +563,8 @@
         "move": "E10",
         "kind": "VCT",
         "mate": 9,
-        "seq": "I6 J5 I8 I5 J7 K7 K8 J8 L9"
+        "seq": "I6 J5 I8 I5 J7 K7 K8 J8 L9",
+        "line": "I6 J5 J7 G7 K8 H5 I8 J8 I9"
       }
     ],
     "losing": []
@@ -499,7 +578,13 @@
     "rightNatsu": [],
     "rightMate": { "F6": 21 },
     "mistakes": [
-      { "move": "J10", "kind": "VCT", "mate": 7, "seq": "G6 G5 G9 G10 F10" }
+      {
+        "move": "J10",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "G6 G5 G9 G10 F10",
+        "line": "G5 G6 F10 G9 F6 E5 J8 H6 K7 H10 H7 J7 I8 K8 I6 I5 J5"
+      }
     ],
     "losing": []
   },
@@ -512,7 +597,13 @@
     "rightNatsu": [],
     "rightMate": { "F10": 15 },
     "mistakes": [
-      { "move": "J6", "kind": "VCT", "mate": 5, "seq": "F8 I8 F10 E11 F11" }
+      {
+        "move": "J6",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "F8 I8 F10 E11 F11",
+        "line": "F8 E8 F10 E11 F7"
+      }
     ],
     "losing": []
   },
@@ -525,7 +616,13 @@
     "rightNatsu": [],
     "rightMate": { "H9": 13 },
     "mistakes": [
-      { "move": "H5", "kind": "VCT", "mate": 5, "seq": "K10 L11 H10 H9 J10" }
+      {
+        "move": "H5",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "K10 L11 H10 H9 J10",
+        "line": "K10 L11 H10 H9 J10"
+      }
     ],
     "losing": []
   },
@@ -542,7 +639,8 @@
         "move": "G6",
         "kind": "VCT",
         "mate": 11,
-        "seq": "K10 L11 J10 L10 J12 J13 J8 J11 K8 L8 H11"
+        "seq": "K10 L11 J10 L10 J12 J13 J8 J11 K8 L8 H11",
+        "line": "K10 L11 J10 H10 K8 L7 K9 K7 J8 L8 L10 M10 I7"
       }
     ],
     "losing": []
@@ -560,31 +658,14 @@
         "move": "K10",
         "kind": "VCT",
         "mate": 9,
-        "seq": "G8 J8 E8 F8 H5 H9 G6 F5 F7"
+        "seq": "G8 J8 E8 F8 H5 H9 G6 F5 F7",
+        "line": "G8 J8 E8 F8 H5 H9 G6 F5 F7"
       }
     ],
     "losing": []
   },
   {
     "id": 36,
-    "moves": "H8 H7 J8 I6 I7 H5 H6 G5 J6",
-    "jushu": "金星",
-    "shape": "三",
-    "right": ["K5"],
-    "rightNatsu": [],
-    "rightMate": { "K5": 29 },
-    "mistakes": [
-      {
-        "move": "G9",
-        "kind": "VCT",
-        "mate": 11,
-        "seq": "K8 G8 K9 L10 L8 I8 K5 L4 K7 K6 M9"
-      }
-    ],
-    "losing": []
-  },
-  {
-    "id": 37,
     "moves": "H8 H9 J8 F7 I9 G7 H10 K7 I8",
     "jushu": "金星",
     "shape": "三",
@@ -596,13 +677,14 @@
         "move": "K8",
         "kind": "VCT",
         "mate": 7,
-        "seq": "I10 I7 I11 I12 F8 G8 G9"
+        "seq": "I10 I7 I11 I12 F8 G8 G9",
+        "line": "I10 I11 F10 E10 I7 I6 G9"
       }
     ],
     "losing": []
   },
   {
-    "id": 38,
+    "id": 37,
     "moves": "H8 H9 J8 G8 G7 H7 H6 F9",
     "jushu": "金星",
     "shape": "三",
@@ -614,13 +696,14 @@
         "move": "E10",
         "kind": "VCT",
         "mate": 7,
-        "seq": "I10 F7 I9 E9 J9 G9 I6 J5 I8"
+        "seq": "I10 F7 I9 E9 J9 G9 I6 J5 I8",
+        "line": "I10 F7 I9 J9 E9 G9 I6 J5 I8"
       }
     ],
     "losing": []
   },
   {
-    "id": 39,
+    "id": 38,
     "moves": "H8 H9 J8 G8 I7 H7 I6 I8 J6",
     "jushu": "金星",
     "shape": "三",
@@ -628,12 +711,18 @@
     "rightNatsu": [],
     "rightMate": { "K5": 13 },
     "mistakes": [
-      { "move": "G9", "kind": "VCT", "mate": 7, "seq": "K6 L6 H6 G6 K9" }
+      {
+        "move": "G9",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "K6 L6 H6 G6 K9",
+        "line": "K6 H6 K7 K5 L6 M6 I9"
+      }
     ],
     "losing": []
   },
   {
-    "id": 40,
+    "id": 39,
     "moves": "H8 H9 J8 G8 I7 H7 I6 I8 K9",
     "jushu": "金星",
     "shape": "三",
@@ -641,12 +730,18 @@
     "rightNatsu": [],
     "rightMate": { "H6": null },
     "mistakes": [
-      { "move": "L10", "kind": "VCT", "mate": 5, "seq": "J6 K5 H6 G5 G6" }
+      {
+        "move": "L10",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "J6 K5 H6 G5 G6",
+        "line": "J6 G9 H6 G5 G6"
+      }
     ],
     "losing": []
   },
   {
-    "id": 41,
+    "id": 40,
     "moves": "H8 H9 J8 G8 I9 G10 H10 G11",
     "jushu": "金星",
     "shape": "トビ三",
@@ -654,12 +749,18 @@
     "rightNatsu": [],
     "rightMate": { "G7": null },
     "mistakes": [
-      { "move": "G9", "kind": "VCT", "mate": 9, "seq": "F11 I8 H11 E11 J11" }
+      {
+        "move": "G9",
+        "kind": "VCT",
+        "mate": 9,
+        "seq": "F11 I8 H11 E11 J11",
+        "line": "F11 E12 J7 I8 H11 E11 J11"
+      }
     ],
     "losing": [{ "move": "G12", "mate": null }]
   },
   {
-    "id": 42,
+    "id": 41,
     "moves": "H8 H9 J8 G8 I9 G10 J10 G7",
     "jushu": "金星",
     "shape": "トビ三",
@@ -671,10 +772,30 @@
         "move": "G9",
         "kind": "VCT",
         "mate": 9,
-        "seq": "F7 E6 J7 F11 J11 I10 H7"
+        "seq": "F7 E6 J7 F11 J11 I10 H7",
+        "line": "J7 K6 F7 E6 J11 I10 H7"
       }
     ],
     "losing": [{ "move": "G6", "mate": null }]
+  },
+  {
+    "id": 42,
+    "moves": "H8 H9 J8 I10 I9 H11 H10 G11 J10",
+    "jushu": "金星",
+    "shape": "三",
+    "right": ["K11"],
+    "rightNatsu": [],
+    "rightMate": { "K11": 29 },
+    "mistakes": [
+      {
+        "move": "G7",
+        "kind": "VCT",
+        "mate": 11,
+        "seq": "K8 G8 K7 L6 L8 I8 K11 L12 K9 K10 M7",
+        "line": "K8 L8 J9 J11 J6 J7 K7 L6 K11 L12 K9 K10 K5 K6 I7"
+      }
+    ],
+    "losing": []
   },
   {
     "id": 43,
@@ -689,7 +810,8 @@
         "move": "G7",
         "kind": "VCT",
         "mate": 11,
-        "seq": "J11 J12 I10 K10 G11 F12 K11 L12 H11 I11 J9 J7 G12"
+        "seq": "J11 J12 I10 K10 G11 F12 K11 L12 H11 I11 J9 J7 G12",
+        "line": "J11 J9 I10 K10 F10 G10 G11 F12 K11 L12 I11 H11 I13 I12 H12"
       }
     ],
     "losing": []
@@ -707,7 +829,8 @@
         "move": "K8",
         "kind": "VCT",
         "mate": 11,
-        "seq": "J9 G6 J7 J6 H9 K6 J11 J10 G8 F8 I10"
+        "seq": "J9 G6 J7 J6 H9 K6 J11 J10 G8 F8 I10",
+        "line": "J9 K10 H5 H6 J7 J6 G7 F7 G6 F5 G8 F8 G4 G5 I6 F3 F9"
       }
     ],
     "losing": []
@@ -725,7 +848,8 @@
         "move": "K10",
         "kind": "VCT",
         "mate": 9,
-        "seq": "H6 H5 J6 J10 G6 F5 I6"
+        "seq": "H6 H5 J6 J10 G6 F5 I6",
+        "line": "H5 H4 J7 J10 K8 L8 I6"
       }
     ],
     "losing": []
@@ -743,7 +867,8 @@
         "move": "J8",
         "kind": "VCT",
         "mate": 9,
-        "seq": "E8 F8 G6 F5 F7 H5 H9 E6 H11 H10 I10 J11 J9 K10 G12"
+        "seq": "E8 F8 G6 F5 F7 H5 H9 E6 H11 H10 I10 J11 J9 K10 G12",
+        "line": "E8 F8 G6 F5 F7 H5 H9 E6 H11 H10 I10 J11 J9 K10 G12"
       }
     ],
     "losing": []
@@ -761,7 +886,8 @@
         "move": "F5",
         "kind": "VCT",
         "mate": 9,
-        "seq": "G7 G5 I7 J7 G9 G10 F10"
+        "seq": "G7 G5 I7 J7 G9 G10 F10",
+        "line": "G7 G9 J7 F7 J9 K10 J8 K8 J10"
       }
     ],
     "losing": []
@@ -779,7 +905,8 @@
         "move": "I11",
         "kind": "VCT",
         "mate": 11,
-        "seq": "J10 G7 H10 K10 F10 G10 I7 I6 G9"
+        "seq": "J10 G7 H10 K10 F10 G10 I7 I6 G9",
+        "line": "J10 K11 G8 J8 G10 F10 G7 F6 G9"
       }
     ],
     "losing": []
@@ -797,7 +924,8 @@
         "move": "F10",
         "kind": "VCT",
         "mate": 11,
-        "seq": "J6 K5 J5 J4 H7 K7 G8 F9 G7 F7 G10"
+        "seq": "J6 K5 J5 J4 H7 K7 G8 F9 G7 F7 G10",
+        "line": "K9 H6 H7 G7 L7 K7 L10 M11 L9 L6 I6 H5 J6 K5 J5 J4 K4"
       }
     ],
     "losing": []
@@ -815,25 +943,27 @@
         "move": "G6",
         "kind": "VCT",
         "mate": 9,
-        "seq": "G10 G11 F11 I8 I9 F9 K9"
+        "seq": "G10 G11 F11 I8 I9 F9 K9",
+        "line": "F9 I9 G10 G11 I8 J7 F8 F11 E9 D9 H6"
       }
     ],
     "losing": []
   },
   {
     "id": 51,
-    "moves": "H8 I8 I6 G7 J6 J7 H5 H7 I7",
+    "moves": "H8 H9 J9 I7 J10 I10 K8 I8 I9",
     "jushu": "残月",
     "shape": "三",
-    "right": ["K5"],
+    "right": ["K11"],
     "rightNatsu": [],
-    "rightMate": { "K5": null },
+    "rightMate": { "K11": null },
     "mistakes": [
       {
-        "move": "G9",
+        "move": "G7",
         "kind": "VCT",
         "mate": 9,
-        "seq": "K5 L4 K6 L6 I5 G5 G6 H6 I4 I3 F7"
+        "seq": "K11 L12 J11 J12 K9 K7 J7 J8 L9 M9 I6",
+        "line": "K11 L12 J11 J8 K9 K12 J12 J13 M9 L9 L10"
       }
     ],
     "losing": []
@@ -851,13 +981,33 @@
         "move": "I6",
         "kind": "VCT",
         "mate": 9,
-        "seq": "I11 I10 G9 J12 H10 E7 F9 E9 F7 F10 F5"
+        "seq": "I11 I10 G9 J12 H10 E7 F9 E9 F7 F10 F5",
+        "line": "I11 I10 G9 J12 H10 E7 F9 E9 F7 F10 F5"
       }
     ],
     "losing": []
   },
   {
     "id": 53,
+    "moves": "H8 I9 G7 G11 J8 H12 I8",
+    "jushu": "斜月",
+    "shape": "三",
+    "right": ["G8"],
+    "rightNatsu": [],
+    "rightMate": { "G8": 17 },
+    "mistakes": [
+      {
+        "move": "K8",
+        "kind": "VCT",
+        "mate": 11,
+        "seq": "G8 F8 G6 G9 J9 K10 J7 J10 H7 F5 I7",
+        "line": "G8 F8 G6 G9 J9 H7 J7 J10 K6 H9 G5 G4 J6 J5 H6 I6 I7"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 54,
     "moves": "H8 I9 G7 G8 H6 I5 G5 H9 I7",
     "jushu": "斜月",
     "shape": "三",
@@ -869,13 +1019,14 @@
         "move": "J8",
         "kind": "VCT",
         "mate": 11,
-        "seq": "F4 E3 F7 E7 F6 F8 E5 D4 F5 F3 D5"
+        "seq": "F4 E3 F7 E7 F6 F8 E5 D4 F5 F3 D5",
+        "line": "F4 E3 F7 E7 F6 F8 E5 D4 F5 F3 D5"
       }
     ],
     "losing": []
   },
   {
-    "id": 54,
+    "id": 55,
     "moves": "H8 I9 G7 G8 H6 I5 G5 I6 I7",
     "jushu": "斜月",
     "shape": "三",
@@ -883,12 +1034,18 @@
     "rightNatsu": [],
     "rightMate": { "J8": null },
     "mistakes": [
-      { "move": "F4", "kind": "VCT", "mate": 7, "seq": "J6 K5 J7 F7 J8 K9 J9" }
+      {
+        "move": "F4",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "J6 K5 J7 F7 J8 K9 J9",
+        "line": "J6 K5 J7 F7 J8 K9 J9"
+      }
     ],
     "losing": []
   },
   {
-    "id": 55,
+    "id": 56,
     "moves": "H8 I9 G7 G8 I7 J6 G5 J9 H7",
     "jushu": "斜月",
     "shape": "三",
@@ -896,50 +1053,50 @@
     "rightNatsu": [],
     "rightMate": { "J7": 23 },
     "mistakes": [
-      { "move": "F7", "kind": "VCT", "mate": 11, "seq": "H5 H9 H6 H4 J8" }
-    ],
-    "losing": []
-  },
-  {
-    "id": 56,
-    "moves": "H8 I9 G7 I7 H7 I6 I8 G6 J8",
-    "jushu": "斜月",
-    "shape": "三",
-    "right": ["G8"],
-    "rightNatsu": [],
-    "rightMate": { "G8": 33 },
-    "mistakes": [
-      { "move": "K8", "kind": "VCT", "mate": 5, "seq": "H6 H5 F8 G8 E9" }
+      {
+        "move": "F7",
+        "kind": "VCT",
+        "mate": 11,
+        "seq": "H5 H9 H6 H4 J8",
+        "line": "H5 H9 H6 H4 J8"
+      }
     ],
     "losing": []
   },
   {
     "id": 57,
-    "moves": "H8 I9 G7 I7 H9 H10 J8 I10 I8",
+    "moves": "H8 I9 G7 G9 G8 F9 H9 F7 H10",
     "jushu": "斜月",
     "shape": "三",
-    "right": ["G8"],
+    "right": ["H7"],
     "rightNatsu": [],
-    "rightMate": { "G8": 21 },
+    "rightMate": { "H7": 33 },
     "mistakes": [
-      { "move": "K8", "kind": "VCT", "mate": 5, "seq": "G10 J7 G8 F8 G9" }
+      {
+        "move": "H11",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "F8 E8 H6 H7 I5",
+        "line": "F8 I8 H6 H7 I5"
+      }
     ],
     "losing": []
   },
   {
     "id": 58,
-    "moves": "H8 I9 G7 K7 H10 L8 H9",
+    "moves": "H8 I9 G7 G9 I8 J8 H10 J9 H9",
     "jushu": "斜月",
     "shape": "三",
     "right": ["H7"],
     "rightNatsu": [],
-    "rightMate": { "H7": 17 },
+    "rightMate": { "H7": 21 },
     "mistakes": [
       {
         "move": "H11",
         "kind": "VCT",
-        "mate": 11,
-        "seq": "H7 H6 F7 I7 I10 J11 G10 J10 G8 E6 G9"
+        "mate": 5,
+        "seq": "J7 G10 H7 H6 I7",
+        "line": "J7 G10 H7 H6 I7"
       }
     ],
     "losing": []
@@ -957,7 +1114,8 @@
         "move": "E7",
         "kind": "VCT",
         "mate": 11,
-        "seq": "F6 E5 F8 F5 F10 F9 I7 J7 G9"
+        "seq": "F6 E5 F8 F5 F10 F9 I7 J7 G9",
+        "line": "F6 I9 E5 D4 F5 F8 F4 F3 G5 D5 I7 J7 H6"
       }
     ],
     "losing": []
@@ -975,7 +1133,8 @@
         "move": "E5",
         "kind": "VCT",
         "mate": 9,
-        "seq": "D7 E7 F5 F4 E6 G4 C6 B6 F9 F8 E8"
+        "seq": "D7 E7 F5 F4 E6 G4 C6 B6 F9 F8 E8",
+        "line": "E7 D7 F8 F5 E9 H6 C9 B10 F9 F10 D9"
       }
     ],
     "losing": []
@@ -993,7 +1152,8 @@
         "move": "J10",
         "kind": "VCT",
         "mate": 9,
-        "seq": "E7 D7 F6 E5 F8 F5 H6 I5 H4 H5 G5"
+        "seq": "E7 D7 F6 E5 F8 F5 H6 I5 H4 H5 G5",
+        "line": "F6 E5 E7 D7 F8 F9 H4 I3 H6 H5 I5"
       }
     ],
     "losing": []
@@ -1011,31 +1171,14 @@
         "move": "J6",
         "kind": "VCT",
         "mate": 5,
-        "seq": "F10 E11 F8 F11 E7 G7 H10"
+        "seq": "F10 E11 F8 F11 E7 G7 H10",
+        "line": "F8 F10 E7 G7 H10"
       }
     ],
     "losing": []
   },
   {
     "id": 63,
-    "moves": "H8 H9 F7 G7 G6 J7 H6 H5 I6",
-    "jushu": "新月",
-    "shape": "三",
-    "right": ["F6"],
-    "rightNatsu": [],
-    "rightMate": { "F6": null },
-    "mistakes": [
-      {
-        "move": "J6",
-        "kind": "VCT",
-        "mate": 9,
-        "seq": "F6 E6 F8 F5 G8 I8 F9 F10 H7"
-      }
-    ],
-    "losing": []
-  },
-  {
-    "id": 64,
     "moves": "H8 H9 J7 G8 I10 G10 I7 G9",
     "jushu": "新月",
     "shape": "三",
@@ -1043,12 +1186,18 @@
     "rightNatsu": [],
     "rightMate": { "G7": null },
     "mistakes": [
-      { "move": "G11", "kind": "VCT", "mate": 5, "seq": "F9 I9 G6" }
+      {
+        "move": "G11",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "F9 I9 G6",
+        "line": "F9 E9 G6 G7 J9"
+      }
     ],
     "losing": []
   },
   {
-    "id": 65,
+    "id": 64,
     "moves": "H8 H9 J7 G8 I10 G10 I9 F11 I8",
     "jushu": "新月",
     "shape": "三",
@@ -1056,12 +1205,18 @@
     "rightNatsu": [],
     "rightMate": { "I7": 17 },
     "mistakes": [
-      { "move": "I11", "kind": "VCT", "mate": 7, "seq": "G7 F6 I7 I6 H7" }
+      {
+        "move": "I11",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "G7 F6 I7 I6 H7",
+        "line": "G7 J10 I7 I6 H7"
+      }
     ],
     "losing": []
   },
   {
-    "id": 66,
+    "id": 65,
     "moves": "H8 H9 J7 G8 I10 G10 I9 F8 G7",
     "jushu": "新月",
     "shape": "三",
@@ -1073,7 +1228,27 @@
         "move": "F6",
         "kind": "VCT",
         "mate": 7,
-        "seq": "J10 K11 J8 J11 K7 L6 I7 H7 I8"
+        "seq": "J10 K11 J8 J11 K7 L6 I7 H7 I8",
+        "line": "I8 I7 J10 K11 J8 J6 L8 K8 I11 I12 K9"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 66,
+    "moves": "H8 H9 J7 I7 I6 F7 H6 H5 G6",
+    "jushu": "新月",
+    "shape": "三",
+    "right": ["J6"],
+    "rightNatsu": [],
+    "rightMate": { "J6": null },
+    "mistakes": [
+      {
+        "move": "F6",
+        "kind": "VCT",
+        "mate": 9,
+        "seq": "J6 K6 J8 J5 I8 G8 J9 J10 H7",
+        "line": "J6 K6 J8 J5 I8 G8 J9 J10 H7"
       }
     ],
     "losing": []
@@ -1091,43 +1266,46 @@
         "move": "L7",
         "kind": "VCT",
         "mate": 11,
-        "seq": "H7 G7 H9 H6 F10 E11 G10 F11 H10 H11 E10"
+        "seq": "H7 G7 H9 H6 F10 E11 G10 F11 H10 H11 E10",
+        "line": "H7 G7 H9 H10 J6 K5 K6 G10 H6 H5 I6"
       }
     ],
     "losing": []
   },
   {
     "id": 68,
-    "moves": "H8 G8 J8 H7 G7 F6 H6 F5 F8",
+    "moves": "H8 H9 H6 G8 G9 F10 E7 G10 F8",
     "jushu": "瑞星",
     "shape": "三",
-    "right": ["I5"],
+    "right": ["H10"],
     "rightNatsu": [],
-    "rightMate": { "I5": null },
+    "rightMate": { "H10": null },
     "mistakes": [
       {
-        "move": "E9",
+        "move": "D6",
         "kind": "VCT",
         "mate": 9,
-        "seq": "I7 G5 J6 K5 I6 K6 I5 J4 I8"
+        "seq": "G7 E9 F6 E5 H7 I7 H4 H5 G5",
+        "line": "G7 E9 F6 E5 H7 I7 H4 H5 G5"
       }
     ],
     "losing": []
   },
   {
     "id": 69,
-    "moves": "H8 G8 J8 H7 G7 F6 I5 F7 H6",
+    "moves": "H8 H9 H6 G8 G9 F10 F8 E10 H10",
     "jushu": "瑞星",
     "shape": "三",
-    "right": ["F8"],
+    "right": ["E7"],
     "rightNatsu": [],
-    "rightMate": { "F8": null },
+    "rightMate": { "E7": null },
     "mistakes": [
       {
-        "move": "J4",
+        "move": "I11",
         "kind": "VCT",
         "mate": 9,
-        "seq": "I7 G5 J6 K5 I8 I9 L8 K8 K7"
+        "seq": "G7 E9 F6 E5 F7 F5 E7 D6 H7",
+        "line": "G7 E9 F6 E5 F7 F9 E7 D6 H7"
       }
     ],
     "losing": []
@@ -1145,7 +1323,8 @@
         "move": "I6",
         "kind": "VCT",
         "mate": 11,
-        "seq": "I10 I11 J7 K6 H7 K7 F7 G7 G8"
+        "seq": "I10 I11 J7 K6 H7 K7 F7 G7 G8",
+        "line": "I10 I11 J7 K6 H7 G7 J9 K10 L7 K7 K8"
       }
     ],
     "losing": []
@@ -1163,38 +1342,46 @@
         "move": "K6",
         "kind": "VCT",
         "mate": 9,
-        "seq": "I7 I6 H7 K7 I11 I10 F7 G7 F11"
+        "seq": "I7 I6 H7 K7 I11 I10 F7 G7 F11",
+        "line": "I7 I6 H7 K7 F7 G7 I10 I11 G8"
       }
     ],
     "losing": []
   },
   {
     "id": 72,
-    "moves": "H8 I9 F7 I7 F6 G6 H5 I8",
+    "moves": "H8 I9 G6 G9 F6 F7 E8 H9",
     "jushu": "名月",
     "shape": "三",
-    "right": ["I6"],
+    "right": ["F9"],
     "rightNatsu": [],
-    "rightMate": { "I6": null },
+    "rightMate": { "F9": null },
     "mistakes": [
-      { "move": "I10", "kind": "VCT", "mate": 5, "seq": "I6 I5 H7 J9 E4" }
+      {
+        "move": "J9",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "F9 E9 G8 I10 D5",
+        "line": "F9 E9 G8 I10 D5"
+      }
     ],
     "losing": []
   },
   {
     "id": 73,
-    "moves": "H8 I9 F7 J9 H7 J8 I7 J7 J6",
+    "moves": "H8 I9 G6 I10 G8 H10 G9 G10 F10",
     "jushu": "名月",
     "shape": "三",
-    "right": ["G9"],
+    "right": ["I7"],
     "rightNatsu": [],
-    "rightMate": { "G9": null },
+    "rightMate": { "I7": null },
     "mistakes": [
       {
-        "move": "K5",
+        "move": "E11",
         "kind": "VCT",
         "mate": 9,
-        "seq": "H10 H11 G9 F10 E7 G7 F8"
+        "seq": "J8 K8 I7 J6 G5 G7 H6",
+        "line": "J8 K8 I7 J6 G5 G7 H6"
       }
     ],
     "losing": []
@@ -1212,7 +1399,8 @@
         "move": "E11",
         "kind": "VCT",
         "mate": 11,
-        "seq": "I7 J6 F8 I8 F7 F11 E8 D8 D9"
+        "seq": "I7 J6 F8 I8 F7 F11 E8 D8 D9",
+        "line": "I7 J6 F8 E8 F9 F11 H7 E10 I8 J8 J9"
       }
     ],
     "losing": []
@@ -1226,7 +1414,13 @@
     "rightNatsu": [],
     "rightMate": { "F7": null },
     "mistakes": [
-      { "move": "J11", "kind": "VCT", "mate": 5, "seq": "H6 H10 E6 F7 F6" }
+      {
+        "move": "J11",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "H6 H10 E6 F7 F6",
+        "line": "H6 H10 E6 F7 F6"
+      }
     ],
     "losing": []
   },
@@ -1243,57 +1437,14 @@
         "move": "G11",
         "kind": "VCT",
         "mate": 9,
-        "seq": "J10 J7 J12 J11 I11 G9 I10 K10 I12"
+        "seq": "J10 J7 J12 J11 I11 G9 I10 K10 I12",
+        "line": "J10 J11 I10 K10 F10 G10 H11 G12 L7 K8 J6"
       }
     ],
     "losing": []
   },
   {
     "id": 77,
-    "moves": "H8 G7 J8 G5 I7 H5 H6 G4",
-    "jushu": "明星",
-    "shape": "トビ三",
-    "right": ["G8"],
-    "rightNatsu": [],
-    "rightMate": { "G8": null },
-    "mistakes": [
-      { "move": "G6", "kind": "VCT", "mate": 9, "seq": "F5 I5 J7 K8 F3" }
-    ],
-    "losing": [{ "move": "G3", "mate": null }]
-  },
-  {
-    "id": 78,
-    "moves": "H8 G7 J8 I7 H6 I5 J6 G5 H7",
-    "jushu": "明星",
-    "shape": "三",
-    "right": ["H5"],
-    "rightNatsu": [],
-    "rightMate": { "H5": null },
-    "mistakes": [
-      {
-        "move": "H9",
-        "kind": "VCT",
-        "mate": 7,
-        "seq": "H5 H4 J7 J5 I8 K8 J9 J10 K10"
-      }
-    ],
-    "losing": []
-  },
-  {
-    "id": 79,
-    "moves": "H8 G7 J8 I7 H6 I5 J6 H5 I8",
-    "jushu": "明星",
-    "shape": "三",
-    "right": ["G8"],
-    "rightNatsu": [],
-    "rightMate": { "G8": null },
-    "mistakes": [
-      { "move": "K8", "kind": "VCT", "mate": 7, "seq": "I6 K6 J9 J10 G6 F6 H7" }
-    ],
-    "losing": []
-  },
-  {
-    "id": 80,
     "moves": "H8 I9 H6 G9 G8 F8 H7 H9",
     "jushu": "明星",
     "shape": "三",
@@ -1305,13 +1456,14 @@
         "move": "J9",
         "kind": "VCT",
         "mate": 11,
-        "seq": "I11 J12 I8 I12 F11 E12 F9 E9 F10"
+        "seq": "I11 J12 I8 I12 F11 E12 F9 E9 F10",
+        "line": "I11 J12 I8 I12 F11 E12 F9 E9 F10"
       }
     ],
     "losing": []
   },
   {
-    "id": 81,
+    "id": 78,
     "moves": "H8 I9 H6 G9 J9 H10 H7 H5 I8",
     "jushu": "明星",
     "shape": "三",
@@ -1323,13 +1475,14 @@
         "move": "K10",
         "kind": "VCT",
         "mate": 7,
-        "seq": "J8 K8 J6 J10 G6 F5 I6"
+        "seq": "J8 K8 J6 J10 G6 F5 I6",
+        "line": "J8 K8 J6 J5 G6 F5 I6"
       }
     ],
     "losing": []
   },
   {
-    "id": 82,
+    "id": 79,
     "moves": "H8 I9 H6 G9 J9 H10 J7 J8",
     "jushu": "明星",
     "shape": "三",
@@ -1341,10 +1494,68 @@
         "move": "K7",
         "kind": "VCT",
         "mate": 7,
-        "seq": "I11 F8 I10 I8 G10 J10 G11 F12 G12"
+        "seq": "I11 F8 I10 I8 G10 J10 G11 F12 G12",
+        "line": "I11 J12 I10 I12 G10 J10 G11 F12 G8"
       }
     ],
     "losing": []
+  },
+  {
+    "id": 80,
+    "moves": "H8 I9 H6 I7 J8 K7 J6 K8 H7",
+    "jushu": "明星",
+    "shape": "三",
+    "right": ["H9"],
+    "rightNatsu": [],
+    "rightMate": { "H9": null },
+    "mistakes": [
+      {
+        "move": "H5",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "J7 J5 G6 F6 J9 J10 I8",
+        "line": "J7 J5 G6 F6 J9 J10 I8"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 81,
+    "moves": "H8 I9 H6 I7 J8 K7 J6 K9 I8",
+    "jushu": "明星",
+    "shape": "三",
+    "right": ["K8"],
+    "rightNatsu": [],
+    "rightMate": { "K8": null },
+    "mistakes": [
+      {
+        "move": "G8",
+        "kind": "VCT",
+        "mate": 7,
+        "seq": "K8 L8 I6 K6 H7 H5 G6 F6 F5",
+        "line": "K8 L8 I6 K6 J9 J10 J7 J5 L9"
+      }
+    ],
+    "losing": []
+  },
+  {
+    "id": 82,
+    "moves": "H8 I9 H6 K9 I7 K8 J8 L9",
+    "jushu": "明星",
+    "shape": "トビ三",
+    "right": ["H9"],
+    "rightNatsu": [],
+    "rightMate": { "H9": null },
+    "mistakes": [
+      {
+        "move": "J9",
+        "kind": "VCT",
+        "mate": 9,
+        "seq": "K10 K7 I6 H5 M10",
+        "line": "K10 K11 K6 K7 I6 H5 M10"
+      }
+    ],
+    "losing": [{ "move": "M9", "mate": null }]
   },
   {
     "id": 83,
@@ -1359,7 +1570,8 @@
         "move": "J9",
         "kind": "VCT",
         "mate": 11,
-        "seq": "I10 F7 I11 I8 F9 E9 E10 D11 I6"
+        "seq": "I10 F7 I11 I8 F9 E9 E10 D11 I6",
+        "line": "F9 E9 I10 J11 I8 I7 G10 F11 I12 I11 H11"
       }
     ],
     "losing": []
@@ -1377,7 +1589,8 @@
         "move": "H10",
         "kind": "VCT",
         "mate": 9,
-        "seq": "G8 J5 E8 D8 F7 E6 H5 H6 G6"
+        "seq": "G8 J5 E8 D8 F7 E6 H5 H6 G6",
+        "line": "G8 F9 E6 D5 H6 H5 G6 F6 K4 J5 K6 J6 K5"
       }
     ],
     "losing": []
@@ -1391,7 +1604,13 @@
     "rightNatsu": [],
     "rightMate": { "G6": 15 },
     "mistakes": [
-      { "move": "K6", "kind": "VCT", "mate": 5, "seq": "H7 H5 G6 F6 I8" }
+      {
+        "move": "K6",
+        "kind": "VCT",
+        "mate": 5,
+        "seq": "H7 H5 G6 F6 I8",
+        "line": "H7 H9 G6 F6 I8"
+      }
     ],
     "losing": []
   },
@@ -1408,7 +1627,8 @@
         "move": "J9",
         "kind": "VCT",
         "mate": 11,
-        "seq": "F9 E9 F11 F12 F7 F10 G10 I8 G8 G7 I10"
+        "seq": "F9 E9 F11 F12 F7 F10 G10 I8 G8 G7 I10",
+        "line": "F9 E9 F11 F7 G10 E12 G8 G11 J7 I8 G7"
       }
     ],
     "losing": []
@@ -1426,7 +1646,8 @@
         "move": "L6",
         "kind": "VCT",
         "mate": 11,
-        "seq": "I5 H4 K5 K4 H5 G5 K8 K9 J7"
+        "seq": "I5 H4 K5 K4 H5 G5 K8 K9 J7",
+        "line": "H4 G3 K4 K8 H6 G6 H7 H5 J5"
       }
     ],
     "losing": []
@@ -1444,7 +1665,8 @@
         "move": "F12",
         "kind": "VCT",
         "mate": 7,
-        "seq": "H9 J9 E9 F9 I11 J12 E7"
+        "seq": "H9 J9 E9 F9 I11 J12 E7",
+        "line": "H9 J9 E9 F9 I11 J12 E7"
       }
     ],
     "losing": []

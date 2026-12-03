@@ -23,20 +23,28 @@
  * 自前の探索の手順（候補の seq）の長さは採否に使わない。あれは 1 本の筋の長さで、
  * 受けが最も粘った場合の手数ではない（Rapfi より短く出る誤着が 4 割ある）。
  *
- * 使い方: pnpm gen:early-mate（その後 pnpm check-fix で JSON を整形する）
+ * 使い方: pnpm gen:early-mate（その後 pnpm check-fix で JSON を整形する）。
+ * 採用する問題が変わったら、先に pnpm gen:early-mate-lines で勝ち手順を焼き込む。
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import type { EarlyMateLosingMove } from "@/types/earlyMate";
+
 import type {
-  EarlyMateLosingMove,
-  EarlyMateMistake,
-  EarlyMateProblem,
-} from "@/types/earlyMate";
+  EarlyMateCandidate,
+  UnbakedMistake,
+  UnbakedProblem,
+} from "../types/earlyMate.ts";
 
-import type { EarlyMateCandidate } from "../types/earlyMate.ts";
-
+import { attachLines, type BakedLines } from "./bakedLines.ts";
+import { orientProblem } from "./orientProblem.ts";
 import { unnaturalMoves } from "./unnaturalMove.ts";
+
+/** 焼き込んだ勝ち手順（bakeLines.ts が書き、ここで問題に付ける）。 */
+export const LINES_PATH = fileURLToPath(
+  new URL("../data/early-mate-lines.json", import.meta.url),
+);
 
 /**
  * Rapfi の詰み手数（五ができるまで）から、止められない四（棒四・四四）ができるまでの
@@ -99,7 +107,7 @@ function isLoose({ before, after }: LineEntry): boolean {
 }
 
 type Verdict =
-  | { kind: "adopted"; problem: Omit<EarlyMateProblem, "id">; noMate: boolean }
+  | { kind: "adopted"; problem: Omit<UnbakedProblem, "id">; noMate: boolean }
   | { kind: "rightNotSlower" }
   | { kind: "mistakeTooSlow" }
   | { kind: "rightAlsoSoku" }
@@ -124,7 +132,7 @@ function judge(c: EarlyMateCandidate): Verdict {
   if (c.right.length === 0 || c.mistakes.length === 0) {
     throw new Error(`正着と誤着が 1 手ずつ以上要る: ${c.moves}`);
   }
-  const mistakes: EarlyMateMistake[] = c.mistakes
+  const mistakes: UnbakedMistake[] = c.mistakes
     .map((m) => {
       const mate = shortest(m.rapfiMates);
       if (mate === null) {
@@ -200,13 +208,17 @@ function judge(c: EarlyMateCandidate): Verdict {
   };
 }
 
-/** 候補から問題を作る。珠形名、棋譜の順に並べ、1 から問番号を振る。 */
+/**
+ * 候補から問題を作る。盤の向きを珠形図の標準に揃え（orientProblem.ts）、
+ * 珠形名、棋譜の順に並べ、1 から問番号を振る。誤着の勝ち手順（line）は付けない
+ * （bakedLines.ts の attachLines で付ける）。
+ */
 export function selectProblems(
   candidates: EarlyMateCandidate[],
-): EarlyMateProblem[] {
+): UnbakedProblem[] {
   return candidates
     .map(judge)
-    .flatMap((v) => (v.kind === "adopted" ? [v.problem] : []))
+    .flatMap((v) => (v.kind === "adopted" ? [orientProblem(v.problem)] : []))
     .toSorted(
       (a, b) =>
         a.jushu.localeCompare(b.jushu, "ja") || a.moves.localeCompare(b.moves),
@@ -272,7 +284,11 @@ function main(): void {
   const candidates = JSON.parse(
     readFileSync(inPath, "utf8"),
   ) as EarlyMateCandidate[];
-  writeFileSync(outPath, `${JSON.stringify(selectProblems(candidates))}\n`);
+  const lines = JSON.parse(readFileSync(LINES_PATH, "utf8")) as BakedLines;
+  writeFileSync(
+    outPath,
+    `${JSON.stringify(attachLines(selectProblems(candidates), lines))}\n`,
+  );
   console.log(summarizeSelection(candidates));
 }
 

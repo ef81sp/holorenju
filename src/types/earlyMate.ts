@@ -28,9 +28,15 @@ export interface EarlyMateMistake {
   mate: number;
   /**
    * 採掘時の詰み手順（空白区切り）。攻め手から始まり、攻め側の決め手（止められない四
-   * など）で終わる。1 本の筋なので、長さは詰み手数と一致しない
+   * など）で終わる。1 本の筋なので、長さは詰み手数と一致しない。検査は通していない
    */
   seq: string;
+  /**
+   * 誤着の後の局面（第 2 段の最初の局面）の勝ち手順（空白区切り）。問題データを作る
+   * ときに上限なしで探し、検査（verifyLine）を通したもの。攻め手から始まり、
+   * 止められない四で終わる。画面は最初の局面ではこれを使い、探索しない
+   */
+  line: string;
 }
 
 /** 出題はしないが、打つと負ける止め手。 */
@@ -66,8 +72,6 @@ export interface EarlyMateProblem {
  * （src/logic/cpu/earlyMate/earlyMateClient）が実装する。
  */
 export interface EarlyMateSearcher {
-  /** 局面（攻め番）の勝ち手順。無ければ null */
-  findWin(history: string): Promise<Position[] | null>;
   /** `move` から始まる勝ち手順。無ければ null */
   findWinFrom(history: string, move: Position): Promise<Position[] | null>;
 }
@@ -77,12 +81,10 @@ export interface EarlyMateSearcher {
  * （worker は状態を持たない）。
  *
  * - warmup: WASM を読み込むだけ
- * - findWin: 局面（攻め番）の勝ち手順
  * - findWinFrom: move から始まる勝ち手順
  */
 export type EarlyMateWorkerRequest =
   | { earlyMate: "warmup" }
-  | { earlyMate: "findWin"; requestId: number; history: string }
   | {
       earlyMate: "findWinFrom";
       requestId: number;

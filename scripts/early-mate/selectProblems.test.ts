@@ -3,13 +3,20 @@ import { describe, expect, it } from "vitest";
 
 import type { EarlyMateProblem } from "@/types/earlyMate";
 
-import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
+import { getJushuPositions } from "@/logic/cpu/opening";
+import {
+  createBoardFromRecord,
+  formatMove,
+  parseMove,
+} from "@/logic/gameRecordParser";
 
 import type { EarlyMateCandidate } from "../types/earlyMate.ts";
 
+import { attachLines, type BakedLines } from "./bakedLines";
 import {
   DIFF_MIN,
   EXCLUDED,
+  LINES_PATH,
   selectProblems,
   SOKU_MAX,
   summarizeSelection,
@@ -232,6 +239,19 @@ describe("selectProblems", () => {
     });
   });
 
+  it("盤の向きを珠形図の標準（白 2 が H9 か I9）に揃える", () => {
+    // 既定の候補を左右に鏡映したもの（花月の黒 3 が G9）
+    const mirrored: EarlyMateCandidate = {
+      ...candidate({
+        moves: "H8 H9 G9 G8 I10 I7 I11 H7 I12",
+        seq: "J10 K9 H10 G10 J12 K13 J11 J9 K11",
+      }),
+    };
+    mirrored.right = mirrored.right.map((r) => ({ ...r, move: "I9" }));
+    mirrored.mistakes = mirrored.mistakes.map((m) => ({ ...m, move: "I13" }));
+    expect(selectProblems([mirrored])).toEqual(selectProblems([candidate()]));
+  });
+
   it("珠形名、棋譜の順に並べ、1 から問番号を振る", () => {
     const out = selectProblems([
       candidate({ jushu: "雨月", moves: "H8 H9 I8 G7 J8 K8 G9" }),
@@ -260,8 +280,9 @@ describe("同梱する問題データ", () => {
     ),
   ) as EarlyMateProblem[];
 
-  it("候補データから作り直した結果と一致する", () => {
-    expect(shipped).toEqual(selectProblems(candidates));
+  it("候補データと焼き込んだ手順から作り直した結果と一致する", () => {
+    const lines = JSON.parse(readFileSync(LINES_PATH, "utf8")) as BakedLines;
+    expect(shipped).toEqual(attachLines(selectProblems(candidates), lines));
   });
 
   it("採否の内訳", () => {
@@ -340,6 +361,30 @@ describe("同梱する問題データ", () => {
     for (const p of shipped) {
       for (const m of p.mistakes) {
         expect(m.seq.split(" ").length % 2, `${p.moves} ${m.move}`).toBe(1);
+      }
+    }
+  });
+
+  it("不変条件: 3 手目までが珠形図の標準の向き（白 2 は H9 か I9）", () => {
+    for (const p of shipped) {
+      const standard = getJushuPositions(p.jushu, true)?.map(formatMove);
+      expect(p.moves.split(" ").slice(0, 3), p.moves).toEqual(standard);
+      expect(["H9", "I9"]).toContain(standard?.[1]);
+    }
+  });
+
+  it("不変条件: 焼き込んだ勝ち手順は、誤着の後の局面の空点に順に置け、攻め手で終わる", () => {
+    for (const p of shipped) {
+      for (const m of p.mistakes) {
+        const moves = m.line.split(" ");
+        expect(moves.length % 2, `${p.moves} ${m.move}`).toBe(1);
+        const { board } = createBoardFromRecord(`${p.moves} ${m.move}`);
+        // 手順の手は、順に空点へ置ける
+        for (const move of moves) {
+          const { row, col } = parseMove(move);
+          expect(board[row]?.[col], `${p.moves} ${m.move}: ${move}`).toBeNull();
+          board[row]![col] = "black";
+        }
       }
     }
   });

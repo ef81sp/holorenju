@@ -34,7 +34,6 @@ import {
   mateDoneLine,
   matePrompt,
   nextMistakeLine,
-  noLineLine,
   noProblemLine,
   replyLine,
   statementOf,
@@ -158,7 +157,7 @@ export interface EarlyMateFlow {
   /** 絞り込みに合う問題から、いまの問題を除いて 1 問選んで始める。無ければ false */
   next: () => boolean;
   place: (position: Position) => Promise<void>;
-  startMate: () => Promise<void>;
+  startMate: () => void;
   hint: () => void;
   /** いまの局面から、勝ち手順を詰み（棒四・四四）まで再生する */
   replay: () => Promise<void>;
@@ -205,8 +204,6 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   /** 手順を再生している */
   const replaying = ref(false);
   const thinking = ref(false);
-  /** この問題では詰みを始められない（勝ち手順を出せなかった） */
-  const mateUnavailable = ref(false);
   /** 待ちの前後で比べる。変わっていたら、待ちの結果は捨てる */
   let generation = 0;
   let disposed = false;
@@ -253,7 +250,6 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     () =>
       phase.value === "answered" &&
       idle.value &&
-      !mateUnavailable.value &&
       session.value !== null &&
       currentMistake(session.value) !== null,
   );
@@ -291,7 +287,6 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     special.value = null;
     marks.value = [];
     line.value = [];
-    mateUnavailable.value = false;
     say(defensePrompt());
   }
 
@@ -374,24 +369,11 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     }
   }
 
-  async function startMate(): Promise<void> {
+  /** 第 2 段を始める。最初の局面の勝ち手順は、問題データに焼き込んだもの（探索しない）。 */
+  function startMate(): void {
     const current = session.value;
     const mistake = current && currentMistake(current);
     if (!current || !mistake || !canStartMate.value) {
-      return;
-    }
-    const mine = generation;
-    const startHistory = `${current.problem.moves} ${mistake.move}`;
-    const found = await whileThinking(() =>
-      deps.searcher.findWin(startHistory),
-    );
-    if (mine !== generation) {
-      return;
-    }
-    busy.value = false;
-    if (!found || found.length === 0) {
-      mateUnavailable.value = true;
-      say(noLineLine());
       return;
     }
     const { answer } = current;
@@ -399,13 +381,13 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
       answer?.verdict.kind === "mistake" &&
       answer.verdict.mistake.move === mistake.move;
     dispatch({ type: "startMate" });
-    history.value = startHistory;
+    history.value = `${current.problem.moves} ${mistake.move}`;
     special.value = {
       index: current.problem.moves.split(" ").length,
       label: "誤",
     };
     marks.value = [];
-    line.value = found;
+    line.value = mistake.line.split(" ").map(parseMove);
     say(matePrompt(current.problem, mistake, picked));
   }
 
@@ -447,15 +429,10 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
         .filter((mistake) => mistake.move !== move)
         .map((mistake) => markAt("mistake", parseMove(mistake.move))),
     ];
-    // 詰みの最初の局面の勝ち手順を、答え合わせの間に先読みしておく
-    const first = session.value && currentMistake(session.value);
-    if (first) {
-      background(deps.searcher.findWin(`${asked.moves} ${first.move}`));
-    }
     if (deps.autoMate() && session.value && isJustAnswered(session.value)) {
       await wait(delays.autoMate);
       if (mine === generation && canStartMate.value) {
-        await startMate();
+        startMate();
       }
     }
   }
@@ -514,11 +491,8 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
           deps.cutin("win");
         }
         const following = session.value && currentMistake(session.value);
-        // 誤着が残っていれば、次の誤着の詰みを先読みして案内する
+        // 誤着が残っていれば、次の誤着の詰みを案内する
         if (session.value?.phase === "answered" && following) {
-          background(
-            deps.searcher.findWin(`${current.problem.moves} ${following.move}`),
-          );
           say(nextMistakeLine(following));
         } else {
           say(mateDoneLine(judgement.kind === "mate" ? judgement.by : "five"));

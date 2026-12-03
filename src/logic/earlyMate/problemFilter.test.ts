@@ -17,7 +17,15 @@ function problem(
     right: ["G9"],
     rightNatsu: [],
     rightMate: { G9: null },
-    mistakes: [{ move: "G13", kind: "VCT", mate: 11, seq: "F10 E9 H10" }],
+    mistakes: [
+      {
+        move: "G13",
+        kind: "VCT",
+        mate: 11,
+        seq: "F10 E9 H10",
+        line: "F10 E9 H10",
+      },
+    ],
     losing: [],
     ...over,
   };
@@ -32,7 +40,9 @@ describe("filterProblems", () => {
     problem(2, { jushu: "浦月", moves: "H8 I9 I7 G8" }),
     problem(3, {
       shape: "トビ三",
-      mistakes: [{ move: "G13", kind: "VCF", mate: 5, seq: "F10" }],
+      mistakes: [
+        { move: "G13", kind: "VCF", mate: 5, seq: "F10", line: "F10" },
+      ],
     }),
   ];
 
@@ -66,10 +76,26 @@ describe("filterProblems", () => {
 
   it("詰みの長さの境界: 7 手は短い、9 手は長い", () => {
     const seven = problem(4, {
-      mistakes: [{ move: "G13", kind: "VCT", mate: 7, seq: "F10 E9 H10" }],
+      mistakes: [
+        {
+          move: "G13",
+          kind: "VCT",
+          mate: 7,
+          seq: "F10 E9 H10",
+          line: "F10 E9 H10",
+        },
+      ],
     });
     const nine = problem(5, {
-      mistakes: [{ move: "G13", kind: "VCT", mate: 9, seq: "F10 E9 H10" }],
+      mistakes: [
+        {
+          move: "G13",
+          kind: "VCT",
+          mate: 9,
+          seq: "F10 E9 H10",
+          line: "F10 E9 H10",
+        },
+      ],
     });
     expect(
       ids(filterProblems([seven, nine], { ...NO_FILTER, mate: "short" }, none)),
