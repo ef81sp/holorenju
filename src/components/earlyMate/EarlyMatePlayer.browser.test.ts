@@ -18,7 +18,7 @@ import { problemCode } from "@/logic/earlyMate/problemCode";
 import { useAppStore } from "@/stores/appStore";
 import { EARLY_MATE_PROGRESS_KEY } from "@/stores/earlyMateProgressStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
-
+import "@/style.css";
 import EarlyMatePlayer from "./EarlyMatePlayer.vue";
 
 const problems = problemsJson as unknown as EarlyMateProblem[];
@@ -151,6 +151,31 @@ describe("EarlyMatePlayer", () => {
       .poll(() => document.querySelector(".problem-no")?.textContent)
       .toContain("問 4");
     await expect.poll(() => location.hash).toBe(`#earlyMate?p=${fourth}`);
+  });
+
+  it("「問題を選ぶ」を開くと、いまの問題まで一覧だけを送り、絞り込みは隠さない（横向きのスマホ）", async () => {
+    await page.viewport(800, 360);
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const last = problems[problems.length - 1];
+    location.hash = `#earlyMate?p=${problemCode(last?.moves ?? "")}`;
+    useAppStore(pinia).tryRestoreFromBrowser();
+    render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+    await expect
+      .poll(() => document.querySelector(".problem-no")?.textContent)
+      .toContain(`問 ${last?.id}`);
+
+    await page.getByRole("button", { name: "問題を選ぶ" }).click();
+    const dialog = document.querySelector<HTMLElement>(".picker-dialog");
+    const list = document.querySelector<HTMLElement>(".picker-dialog .list");
+    await expect.poll(() => list?.scrollTop ?? 0).toBeGreaterThan(0);
+    // ダイアログそのもの（と中身の枠）は送らない
+    expect(dialog?.scrollTop).toBe(0);
+    expect(
+      document.querySelector<HTMLElement>(".picker-dialog .dialog-content")
+        ?.scrollTop,
+    ).toBe(0);
+    await page.viewport(960, 540);
   });
 
   it("盤面拡大のときは、見出しとフブキの台詞を右の欄に出す", async () => {
