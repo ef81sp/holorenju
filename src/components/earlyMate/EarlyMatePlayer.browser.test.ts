@@ -14,6 +14,7 @@ import type { EarlyMateProblem } from "@/types/earlyMate";
 import problemsJson from "@/assets/early-mate-problems.json";
 import { preloadForbiddenWasm } from "@/logic/cpu/wasm/forbiddenAdapter";
 import { preloadThreatWasm } from "@/logic/cpu/wasm/threatAdapter";
+import { useAppStore } from "@/stores/appStore";
 import { EARLY_MATE_PROGRESS_KEY } from "@/stores/earlyMateProgressStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 
@@ -124,6 +125,28 @@ describe("EarlyMatePlayer", () => {
     await placeByKeys(mistake?.move ?? "");
     await expect.poll(() => shown).toHaveLength(1);
     expect(shown).toEqual(["ざんねん"]);
+    // カットインを閉じておく（開いたままだと、次のテストの操作をふさぐ）
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => document.querySelector(":popover-open")).toBeNull();
+  });
+
+  it("URL の問題番号の問題を出し、次の問題に進むと URL の番号も変える", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const app = useAppStore(pinia);
+    location.hash = "#earlyMate?q=3";
+    app.tryRestoreFromBrowser();
+    render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+
+    await expect
+      .poll(() => document.querySelector(".problem-no")?.textContent)
+      .toContain("問 3");
+    expect(location.hash).toBe("#earlyMate?q=3");
+    await page.getByRole("button", { name: "次の問題" }).click();
+    await expect
+      .poll(() => document.querySelector(".problem-no")?.textContent)
+      .toContain("問 4");
+    await expect.poll(() => location.hash).toBe("#earlyMate?q=4");
   });
 
   it("盤面拡大のときは、見出しとフブキの台詞を右の欄に出す", async () => {

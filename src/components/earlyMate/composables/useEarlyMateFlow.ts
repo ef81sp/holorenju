@@ -5,7 +5,7 @@
  * 記録（earlyMateProgressStore）、設定をつなぎ、問題データを読み込み、画面を離れる
  * ときの後始末をする。
  */
-import { onMounted, onUnmounted, ref, type Ref } from "vue";
+import { onMounted, onUnmounted, ref, watch, type Ref } from "vue";
 
 import type { WorkerLike } from "@/logic/cpu/workerLike";
 import type {
@@ -22,6 +22,7 @@ import {
   loadingLine,
 } from "@/logic/earlyMate/earlyMateDialogues";
 import { parseText } from "@/logic/textParser";
+import { useAppStore } from "@/stores/appStore";
 import { useDialogStore } from "@/stores/dialogStore";
 import { useEarlyMateProgressStore } from "@/stores/earlyMateProgressStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
@@ -84,6 +85,7 @@ export interface UseEarlyMateFlowReturn {
 export function useEarlyMateFlow(
   showCutin: (type: FlowCutin) => void,
 ): UseEarlyMateFlowReturn {
+  const appStore = useAppStore();
   const dialogStore = useDialogStore();
   const progressStore = useEarlyMateProgressStore();
   const preferencesStore = usePreferencesStore();
@@ -132,8 +134,24 @@ export function useEarlyMateFlow(
     }
     flow.setProblems(list);
     loading.value = false;
-    flow.next();
+    // URL の問題番号（パーマリンク）があればその問題、無ければ 1 問目から
+    const linked = list.find((p) => p.id === appStore.earlyMateProblemId);
+    if (linked) {
+      flow.start(linked);
+    } else {
+      flow.next();
+    }
   });
+
+  // 出している問題の番号を URL に載せる
+  watch(
+    () => flow.problem.value?.id,
+    (id) => {
+      if (id !== undefined) {
+        appStore.setEarlyMateProblem(id);
+      }
+    },
+  );
 
   onUnmounted(() => {
     unmounted = true;

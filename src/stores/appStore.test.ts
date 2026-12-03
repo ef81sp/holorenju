@@ -737,6 +737,44 @@ describe("appStore", () => {
       expect(store.selectedMode).toBeNull();
     });
 
+    it("出している問題の番号を、履歴を積まずに URL に載せる（#earlyMate?q=12）", () => {
+      const store = useAppStore();
+      store.openEarlyMate();
+      const pushes = mockPushState.mock.calls.length;
+      store.setEarlyMateProblem(12);
+      expect(store.earlyMateProblemId).toBe(12);
+      expect(mockPushState.mock.calls).toHaveLength(pushes);
+      const lastCall =
+        mockReplaceState.mock.calls[mockReplaceState.mock.calls.length - 1];
+      expect(lastCall?.[2]).toBe("#earlyMate?q=12");
+    });
+
+    it("問題画面を開き直すと、前の問題の番号は持ち越さない", () => {
+      const store = useAppStore();
+      store.openEarlyMate();
+      store.setEarlyMateProblem(12);
+      store.goToProblemList();
+      store.openEarlyMate();
+      expect(store.earlyMateProblemId).toBeNull();
+    });
+
+    it("#earlyMate?q=12 を開くと、問題の番号を復元する", () => {
+      location.hash = "#earlyMate?q=12";
+      const store = useAppStore();
+      expect(store.tryRestoreFromBrowser()).toBe(true);
+      expect(store.scene).toBe("earlyMate");
+      expect(store.earlyMateProblemId).toBe(12);
+    });
+
+    it("問題の番号が数でなければ、番号なしで開く", () => {
+      for (const q of ["abc", "0", "-3", "1.5"]) {
+        location.hash = `#earlyMate?q=${q}`;
+        const store = useAppStore();
+        expect(store.tryRestoreFromBrowser()).toBe(true);
+        expect(store.earlyMateProblemId).toBeNull();
+      }
+    });
+
     it("問題画面からメニューに戻れる", () => {
       const store = useAppStore();
       store.openEarlyMate();
