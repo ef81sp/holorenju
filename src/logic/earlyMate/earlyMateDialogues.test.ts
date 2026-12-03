@@ -116,9 +116,7 @@ describe("matePrompt（第 2 段の出題）", () => {
 
 describe("attackFeedback（第 2 段で認めなかった手）", () => {
   it("理由ごとの台詞", () => {
-    expect(attackFeedback("notFound").text).toBe(
-      "その手だと詰みを確かめられないよ",
-    );
+    expect(attackFeedback("notFound").text).toBe("その手だと詰まないよ");
     expect(attackFeedback("fourNotBlocked").text).toBe(
       "相手の四を止めないと負けちゃうよ",
     );

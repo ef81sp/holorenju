@@ -162,7 +162,7 @@ export function attackFeedback(
   switch (kind) {
     case "notFound":
       return {
-        text: "その手だと詰みを確かめられないよ",
+        text: "その手だと詰まないよ",
         emotion: EMOTION.think,
       };
     case "fourNotBlocked":
