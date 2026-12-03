@@ -42,8 +42,8 @@ export interface EarlyMateCandidate {
   otherLosing: string[];
   /**
    * 出題局面までの棋譜の各手（4 手目以降）の、Rapfi の測定。詰み手数は五ができるまでで、
-   * 打つ側から見て正は勝ち、負は負け、詰みなしは null。1 秒ずつ測り、舐めプ・ぬるい受けの
-   * 基準に当たった手は 5 秒で測り直した値。測っていない候補は undefined。
+   * 打つ側から見て正は勝ち、負は負け、詰みなしは null。各手 5 秒で測った値（各手 5 秒の
+   * 全手測定と全項目が一致することを 2026-12-03 に照合済み）。測っていない候補は undefined。
    */
   rapfiLine?: {
     /** 何手目か（1 始まり） */
@@ -54,5 +54,9 @@ export interface EarlyMateCandidate {
     before: number | null;
     /** 打った後の、打つ側の詰み手数 */
     after: number | null;
+    /** 打つ前の、打つ側の評価（詰みは ±(30000 − 手数)。rapfiMeasure.ts の rapfiValue） */
+    beforeEval?: number;
+    /** 打った後の、打つ側の評価 */
+    afterEval?: number;
   }[];
 }

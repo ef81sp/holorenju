@@ -41,6 +41,7 @@ import type {
 
 import { attachLines, type BakedLines } from "./bakedLines.ts";
 import { orientProblem } from "./orientProblem.ts";
+import { type LineEntry, winRateLoss } from "./rapfiMeasure.ts";
 import { unnaturalMoves } from "./unnaturalMove.ts";
 
 /** 焼き込んだ勝ち手順（bakeLines.ts が書き、ここで問題に付ける）。 */
@@ -80,10 +81,15 @@ export const EXCLUDED: { moves: string; reason: string }[] = [
   },
 ];
 
-type LineEntry = NonNullable<EarlyMateCandidate["rapfiLine"]>[number];
+/**
+ * 実戦的か（条件 4）の幅: 出題局面までの各手の評価の損（勝率の差、rapfiMeasure.ts の
+ * winRateLoss）がこの値を超えたら出題しない。null の間は判定しない
+ * （docs/plans/early-mate-more-problems-2026-12-03.md。幅は試行で決める）。
+ */
+export const REALISTIC_MARGIN: number | null = null;
 
 /** Rapfi の詰み手数（五まで）が、即詰み（止められない四まで SOKU_MAX 手以内）か。 */
-function isSoku(rapfiMate: number): boolean {
+export function isSoku(rapfiMate: number): boolean {
   return rapfiMate - MOVES_AFTER_UNSTOPPABLE_FOUR <= SOKU_MAX;
 }
 
@@ -92,7 +98,7 @@ function isSoku(rapfiMate: number): boolean {
  * 最善より遅い勝ちになる（最善なら打った後は before - 1 手。勝ち側の手数は偶奇が
  * 決まっているので、遅れは 2 手単位）。
  */
-function isSlack({ before, after }: LineEntry): boolean {
+export function isSlack({ before, after }: LineEntry): boolean {
   return (
     before !== null &&
     before > 0 &&
@@ -105,7 +111,7 @@ function isSlack({ before, after }: LineEntry): boolean {
  * 相手に即詰みを許した手（ぬるい受け）。打つ前は勝ちか、詰みなしか、
  * 打った後より 2 手以上遅い負けだった。
  */
-function isLoose({ before, after }: LineEntry): boolean {
+export function isLoose({ before, after }: LineEntry): boolean {
   return (
     after !== null &&
     after < 0 &&
@@ -123,6 +129,7 @@ type Verdict =
   | { kind: "unnatural" }
   | { kind: "slack" }
   | { kind: "loose" }
+  | { kind: "unrealistic" }
   | { kind: "excluded" };
 
 /**
@@ -136,7 +143,7 @@ function shortest(mates: (number | null)[]): number | null {
     : null;
 }
 
-function judge(c: EarlyMateCandidate): Verdict {
+function judge(c: EarlyMateCandidate, margin: number | null): Verdict {
   if (c.right.length === 0 || c.mistakes.length === 0) {
     throw new Error(`正着と誤着が 1 手ずつ以上要る: ${c.moves}`);
   }
@@ -184,6 +191,12 @@ function judge(c: EarlyMateCandidate): Verdict {
   if (c.rapfiLine.some(isLoose)) {
     return { kind: "loose" };
   }
+  if (
+    margin !== null &&
+    c.rapfiLine.some((entry) => winRateLoss(entry) > margin)
+  ) {
+    return { kind: "unrealistic" };
+  }
 
   const okRights = rights.filter(
     (r) =>
@@ -224,9 +237,10 @@ function judge(c: EarlyMateCandidate): Verdict {
  */
 export function selectProblems(
   candidates: EarlyMateCandidate[],
+  margin: number | null = REALISTIC_MARGIN,
 ): UnbakedProblem[] {
   return candidates
-    .map(judge)
+    .map((c) => judge(c, margin))
     .flatMap((v) => (v.kind === "adopted" ? [orientProblem(v.problem)] : []))
     .toSorted(
       (a, b) =>
@@ -258,6 +272,8 @@ export interface SelectionSummary {
   rejectedSlack: number;
   /** 除外: 棋譜に、相手に即詰みを許した手（ぬるい受け）を含む */
   rejectedLoose: number;
+  /** 除外: 棋譜に、最善から評価の損が大きい手を含む（実戦的でない） */
+  rejectedUnrealistic: number;
   /** 除外: 採用条件は満たすが出題できない（EXCLUDED） */
   rejectedExcluded: number;
 }
@@ -265,8 +281,9 @@ export interface SelectionSummary {
 /** 採否の内訳。 */
 export function summarizeSelection(
   candidates: EarlyMateCandidate[],
+  margin: number | null = REALISTIC_MARGIN,
 ): SelectionSummary {
-  const verdicts = candidates.map(judge);
+  const verdicts = candidates.map((c) => judge(c, margin));
   const count = (f: (v: Verdict) => boolean): number =>
     verdicts.filter(f).length;
   return {
@@ -281,6 +298,7 @@ export function summarizeSelection(
     rejectedUnnatural: count((v) => v.kind === "unnatural"),
     rejectedSlack: count((v) => v.kind === "slack"),
     rejectedLoose: count((v) => v.kind === "loose"),
+    rejectedUnrealistic: count((v) => v.kind === "unrealistic"),
     rejectedExcluded: count((v) => v.kind === "excluded"),
   };
 }

@@ -232,6 +232,88 @@ describe("selectProblems", () => {
       expect(selectProblems([withLine(-14, -13)])).toHaveLength(1);
     });
 
+    it("評価の損（勝率の差）が幅を超える手があれば、実戦的でないので採用しない", () => {
+      const withEval = (
+        beforeEval: number,
+        afterEval: number,
+      ): EarlyMateCandidate =>
+        candidate({
+          rapfiLine: [
+            {
+              ply: 7,
+              best: "J8",
+              before: null,
+              after: null,
+              beforeEval,
+              afterEval,
+            },
+          ],
+        });
+      // 互角から評価 400 落とす手は、勝率で約 0.38 の損
+      expect(selectProblems([withEval(0, -400)], 0.2)).toEqual([]);
+      expect(selectProblems([withEval(0, -40)], 0.2)).toHaveLength(1);
+      // 幅を決めていない間（null）は判定しない
+      expect(selectProblems([withEval(0, -400)], null)).toHaveLength(1);
+    });
+
+    it("損が幅ちょうどなら採用する", () => {
+      const entry = { ply: 7, best: "J8", before: null, after: null };
+      const loss = 1 / (1 + Math.exp(2));
+      expect(
+        selectProblems(
+          [
+            candidate({
+              rapfiLine: [{ ...entry, beforeEval: 0, afterEval: -400 }],
+            }),
+          ],
+          0.5 - loss,
+        ),
+      ).toHaveLength(1);
+    });
+
+    it("ぬるい受けにも当たる手は、ぬるい受けとして数える。幅を渡すと実戦的でない手を数える", () => {
+      const loose = candidate({
+        rapfiLine: [
+          {
+            ply: 7,
+            best: "J8",
+            before: null,
+            after: -13,
+            beforeEval: 0,
+            afterEval: -29987,
+          },
+        ],
+      });
+      const unrealistic = candidate({
+        rapfiLine: [
+          {
+            ply: 7,
+            best: "J8",
+            before: null,
+            after: null,
+            beforeEval: 0,
+            afterEval: -400,
+          },
+        ],
+      });
+      const summary = summarizeSelection([loose, unrealistic], 0.2);
+      expect(summary.rejectedLoose).toBe(1);
+      expect(summary.rejectedUnrealistic).toBe(1);
+    });
+
+    it("幅を当てるとき、評価を測っていない手があれば誤りとして止める", () => {
+      expect(() =>
+        selectProblems(
+          [
+            candidate({
+              rapfiLine: [{ ply: 7, best: "J8", before: null, after: null }],
+            }),
+          ],
+          0.2,
+        ),
+      ).toThrow("7 手目");
+    });
+
     it("測っていない候補は誤りとして止める", () => {
       expect(() =>
         selectProblems([candidate({ rapfiLine: undefined })]),
@@ -313,7 +395,8 @@ describe("同梱する問題データ", () => {
         summary.rejectedExcluded +
         summary.rejectedUnnatural +
         summary.rejectedSlack +
-        summary.rejectedLoose,
+        summary.rejectedLoose +
+        summary.rejectedUnrealistic,
     ).toBe(290);
     expect(summary.rejectedExcluded).toBe(EXCLUDED.length);
     expect(summary).toMatchInlineSnapshot(`
@@ -330,6 +413,7 @@ describe("同梱する問題データ", () => {
         "rejectedRightNotSlower": 40,
         "rejectedSlack": 18,
         "rejectedUnnatural": 37,
+        "rejectedUnrealistic": 0,
       }
     `);
   });
