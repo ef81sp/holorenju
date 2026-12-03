@@ -3,12 +3,20 @@ import { describe, expect, it } from "vitest";
 
 import type { EarlyMateProblem } from "@/types/earlyMate";
 
-import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
+import { getJushuPositions } from "@/logic/cpu/opening";
+import {
+  createBoardFromRecord,
+  formatMove,
+  parseMove,
+} from "@/logic/gameRecordParser";
 
 import type { EarlyMateCandidate } from "../types/earlyMate.ts";
 
+import { attachLines, type BakedLines } from "./bakedLines";
 import {
   DIFF_MIN,
+  EXCLUDED,
+  LINES_PATH,
   selectProblems,
   SOKU_MAX,
   summarizeSelection,
@@ -20,6 +28,7 @@ function candidate(
     moves?: string;
     jushu?: string;
     rightMates?: (number | null)[];
+    rapfiLine?: EarlyMateCandidate["rapfiLine"];
     mistakeMates?: (number | null)[];
     seq?: string;
     otherLosing?: string[];
@@ -41,6 +50,7 @@ function candidate(
       },
     ],
     otherLosing: over.otherLosing ?? [],
+    rapfiLine: "rapfiLine" in over ? over.rapfiLine : [],
   };
 }
 
@@ -53,7 +63,8 @@ describe("selectProblems", () => {
       {
         move: "G13",
         kind: "VCT",
-        mate: 11,
+        // Rapfi の 11 手（五まで）は、止められない四までで 9 手
+        mate: 9,
         seq: "F10 E9 H10 I10 F12 E13 F11 F9 E11",
       },
     ]);
@@ -62,13 +73,14 @@ describe("selectProblems", () => {
   it("正着の詰みが誤着よりちょうど DIFF_MIN 手長ければ採用し、詰み手数を持たせる", () => {
     const [p] = selectProblems([candidate({ rightMates: [19, 17] })]);
     expect(DIFF_MIN).toBe(6);
-    expect(p?.rightMate).toEqual({ G9: 17 });
+    // Rapfi の 17 手 → 15 手。誤着は 9 手なので、差はちょうど 6
+    expect(p?.rightMate).toEqual({ G9: 15 });
   });
 
   it("正着の詰みは測定のうち最短を採る（片方だけ詰みが出た場合も詰みありとする）", () => {
     expect(
       selectProblems([candidate({ rightMates: [null, 17] })])[0]?.rightMate,
-    ).toEqual({ G9: 17 });
+    ).toEqual({ G9: 15 });
   });
 
   it("差が DIFF_MIN 手に満たなければ採用しない", () => {
@@ -81,20 +93,21 @@ describe("selectProblems", () => {
   });
 
   it("誤着の詰みが SOKU_MAX 手を超えるなら採用しない", () => {
-    expect(SOKU_MAX).toBe(13);
+    // 止められない四までで 11 手（五までで数えた 13 手と同じ線引き）
+    expect(SOKU_MAX).toBe(11);
     expect(selectProblems([candidate({ mistakeMates: [15, 15] })])).toEqual([]);
   });
 
   it("誤着の詰みがちょうど SOKU_MAX 手なら採用する", () => {
     const [p] = selectProblems([candidate({ mistakeMates: [13, 15] })]);
-    expect(p?.mistakes[0]?.mate).toBe(13);
+    expect(p?.mistakes[0]?.mate).toBe(11);
   });
 
   it("誤着の詰み手数は Rapfi の測定の最短を採る（自前の手順の長さは使わない）", () => {
-    // 自前の手順は 9 手（受けが 1 本の筋に従った場合で 11 手）だが、
-    // 受けが最も粘った場合の手数ではないので、採否には使わない
+    // 自前の手順は 9 手（止められない四まで）だが、受けが最も粘った場合の手数では
+    // ないので、採否には使わない。Rapfi の 13 手（五まで）から 2 を引いた 11 手を採る
     const [p] = selectProblems([candidate({ mistakeMates: [13, 13] })]);
-    expect(p?.mistakes[0]?.mate).toBe(13);
+    expect(p?.mistakes[0]?.mate).toBe(11);
     expect(selectProblems([candidate({ mistakeMates: [15, 17] })])).toEqual([]);
   });
 
@@ -105,7 +118,7 @@ describe("selectProblems", () => {
   });
 
   it("正着の詰みが SOKU_MAX 手以内（正着も即詰み）なら、差があっても採用しない", () => {
-    // 誤着 5 手、正着 13 手（差 8）
+    // Rapfi の値で誤着 5 手・正着 13 手（止められない四までなら 3 手と 11 手。差 8）
     const both = candidate({ mistakeMates: [5, 5], rightMates: [13, 13] });
     expect(selectProblems([both])).toEqual([]);
     // 正着が 15 手なら採用
@@ -136,10 +149,10 @@ describe("selectProblems", () => {
       },
     ]);
     expect(p?.mistakes.map((m) => [m.move, m.mate])).toEqual([
-      ["G13", 5],
-      ["G15", 11],
+      ["G13", 3],
+      ["G15", 9],
     ]);
-    expect(p?.losing).toEqual([{ move: "G14", mate: 15 }]);
+    expect(p?.losing).toEqual([{ move: "G14", mate: 13 }]);
   });
 
   it("正着が複数あるとき、最も長く粘れる手を基準にし、届かない正着は losing に回す", () => {
@@ -153,11 +166,11 @@ describe("selectProblems", () => {
         ],
       },
     ]);
-    // 誤着は 11 手。G8 は 19 手（差 8）で正着、G9 は 15 手（差 4）で負ける止め手
+    // 誤着は 9 手。G8 は 17 手（差 8）で正着、G9 は 13 手（差 4）で負ける止め手
     expect(p?.right).toEqual(["G8"]);
     expect(p?.rightNatsu).toEqual(["G8"]);
-    expect(p?.rightMate).toEqual({ G8: 19 });
-    expect(p?.losing).toEqual([{ move: "G9", mate: 15 }]);
+    expect(p?.rightMate).toEqual({ G8: 17 });
+    expect(p?.losing).toEqual([{ move: "G9", mate: 13 }]);
   });
 
   it("正着か誤着が無い候補は誤りとして止める", () => {
@@ -170,7 +183,91 @@ describe("selectProblems", () => {
     expect(p?.losing).toEqual([{ move: "G14", mate: null }]);
   });
 
-  it("珠形名、棋譜の順に並べ、1 から問番号を振る", () => {
+  it("EXCLUDED の局面は、採用条件を満たしても採用しない", () => {
+    const [excluded] = EXCLUDED;
+    expect(excluded).toBeDefined();
+    expect(selectProblems([candidate({ moves: excluded?.moves })])).toEqual([]);
+  });
+
+  it("実戦では打たない手を含む局面は、採用条件を満たしても採用しない", () => {
+    // 6 手目 F12 が、どの石からも 3 路以上離れている（unnaturalMove.ts）
+    expect(
+      selectProblems([candidate({ moves: "H8 I9 H7 G9 I8 F12 H6 H5 J9" })]),
+    ).toEqual([]);
+  });
+
+  describe("Rapfi の各手の測定による除外", () => {
+    const withLine = (
+      before: number | null,
+      after: number | null,
+    ): EarlyMateCandidate =>
+      candidate({ rapfiLine: [{ ply: 7, best: "J8", before, after }] });
+
+    it("即詰みを打たず、勝ちを手放した手（舐めプ）があれば採用しない", () => {
+      expect(selectProblems([withLine(13, null)])).toEqual([]);
+      expect(selectProblems([withLine(13, -20)])).toEqual([]);
+    });
+
+    it("即詰みを打たず、勝ちを 2 手以上遅らせた手（舐めプ）があれば採用しない", () => {
+      // 最善を打てば、打った後は 12 手
+      expect(selectProblems([withLine(13, 14)])).toEqual([]);
+      expect(selectProblems([withLine(13, 12)])).toHaveLength(1);
+    });
+
+    it("逃した勝ちが即詰みでなければ採用する", () => {
+      // Rapfi の 15 手（五まで）は、止められない四までで 13 手
+      expect(selectProblems([withLine(15, null)])).toHaveLength(1);
+    });
+
+    it("相手に即詰みを許した手（ぬるい受け）があれば採用しない", () => {
+      expect(selectProblems([withLine(null, -13)])).toEqual([]);
+      expect(selectProblems([withLine(-20, -13)])).toEqual([]);
+      // 最善の受けなら、打った後は 15 手で負ける
+      expect(selectProblems([withLine(-16, -13)])).toEqual([]);
+      expect(selectProblems([withLine(25, -9)])).toEqual([]);
+    });
+
+    it("許した勝ちが即詰みでないか、打つ前から同じ速さで負けていれば採用する", () => {
+      expect(selectProblems([withLine(null, -15)])).toHaveLength(1);
+      expect(selectProblems([withLine(-14, -13)])).toHaveLength(1);
+    });
+
+    it("測っていない候補は誤りとして止める", () => {
+      expect(() =>
+        selectProblems([candidate({ rapfiLine: undefined })]),
+      ).toThrow("Rapfi");
+    });
+  });
+
+  it("盤の向きを珠形図の標準（白 2 が H9 か I9）に揃える", () => {
+    // 既定の候補を左右に鏡映したもの（花月の黒 3 が G9）
+    const mirrored: EarlyMateCandidate = {
+      ...candidate({
+        moves: "H8 H9 G9 G8 I10 I7 I11 H7 I12",
+        seq: "J10 K9 H10 G10 J12 K13 J11 J9 K11",
+      }),
+    };
+    mirrored.right = mirrored.right.map((r) => ({ ...r, move: "I9" }));
+    mirrored.mistakes = mirrored.mistakes.map((m) => ({ ...m, move: "I13" }));
+    expect(selectProblems([mirrored])).toEqual(selectProblems([candidate()]));
+  });
+
+  it("誤着の詰みの短い順に並べ、1 から問番号を振る", () => {
+    const out = selectProblems([
+      // 珠形名・棋譜の順では、この並びのまま
+      candidate({
+        moves: "H8 H9 I9 G7 G10 I8 G11 H7 G12",
+        mistakeMates: [13, 13],
+      }),
+      candidate({ mistakeMates: [9, 9] }),
+    ]);
+    expect(out.map((p) => [p.id, p.mistakes[0]?.mate])).toEqual([
+      [1, 7],
+      [2, 11],
+    ]);
+  });
+
+  it("詰みの長さが同じなら、珠形名、棋譜の順に並べる", () => {
     const out = selectProblems([
       candidate({ jushu: "雨月", moves: "H8 H9 I8 G7 J8 K8 G9" }),
       candidate({ jushu: "花月", moves: "H8 H9 I9 I8 G10 G7 G11 H7 G12" }),
@@ -198,8 +295,9 @@ describe("同梱する問題データ", () => {
     ),
   ) as EarlyMateProblem[];
 
-  it("候補データから作り直した結果と一致する", () => {
-    expect(shipped).toEqual(selectProblems(candidates));
+  it("候補データと焼き込んだ手順から作り直した結果と一致する", () => {
+    const lines = JSON.parse(readFileSync(LINES_PATH, "utf8")) as BakedLines;
+    expect(shipped).toEqual(attachLines(selectProblems(candidates), lines));
   });
 
   it("採否の内訳", () => {
@@ -211,18 +309,27 @@ describe("同梱する問題データ", () => {
         summary.rejectedRightNotSlower +
         summary.rejectedMistakeTooSlow +
         summary.rejectedRightAlsoSoku +
-        summary.rejectedDiffTooSmall,
+        summary.rejectedDiffTooSmall +
+        summary.rejectedExcluded +
+        summary.rejectedUnnatural +
+        summary.rejectedSlack +
+        summary.rejectedLoose,
     ).toBe(290);
+    expect(summary.rejectedExcluded).toBe(EXCLUDED.length);
     expect(summary).toMatchInlineSnapshot(`
       {
-        "adopted": 147,
-        "adoptedByDiff": 92,
-        "adoptedNoMate": 55,
+        "adopted": 87,
+        "adoptedByDiff": 51,
+        "adoptedNoMate": 36,
         "candidates": 290,
         "rejectedDiffTooSmall": 26,
+        "rejectedExcluded": 2,
+        "rejectedLoose": 3,
         "rejectedMistakeTooSlow": 46,
         "rejectedRightAlsoSoku": 31,
         "rejectedRightNotSlower": 40,
+        "rejectedSlack": 18,
+        "rejectedUnnatural": 37,
       }
     `);
   });
@@ -269,6 +376,30 @@ describe("同梱する問題データ", () => {
     for (const p of shipped) {
       for (const m of p.mistakes) {
         expect(m.seq.split(" ").length % 2, `${p.moves} ${m.move}`).toBe(1);
+      }
+    }
+  });
+
+  it("不変条件: 3 手目までが珠形図の標準の向き（白 2 は H9 か I9）", () => {
+    for (const p of shipped) {
+      const standard = getJushuPositions(p.jushu, true)?.map(formatMove);
+      expect(p.moves.split(" ").slice(0, 3), p.moves).toEqual(standard);
+      expect(["H9", "I9"]).toContain(standard?.[1]);
+    }
+  });
+
+  it("不変条件: 焼き込んだ勝ち手順は、誤着の後の局面の空点に順に置け、攻め手で終わる", () => {
+    for (const p of shipped) {
+      for (const m of p.mistakes) {
+        const moves = m.line.split(" ");
+        expect(moves.length % 2, `${p.moves} ${m.move}`).toBe(1);
+        const { board } = createBoardFromRecord(`${p.moves} ${m.move}`);
+        // 手順の手は、順に空点へ置ける
+        for (const move of moves) {
+          const { row, col } = parseMove(move);
+          expect(board[row]?.[col], `${p.moves} ${m.move}: ${move}`).toBeNull();
+          board[row]![col] = "black";
+        }
       }
     }
   });

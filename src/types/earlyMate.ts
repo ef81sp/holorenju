@@ -4,11 +4,14 @@
  * 用語:
  * - 誤着: 相手の活三を止めたが、打った後に相手の即詰みが生じる手
  * - 正着: 相手の活三を止め、即詰みを避ける手
- * - 詰み手数: その手を打った後、相手が五を作るまでの手数（相手と自分の手を両方数える
- *   奇数。13 = 相手の 7 手目）。Rapfi が見つけた詰みの手数で、受けが最善を尽くしても
- *   この手数以内に詰む、という上限
- * - 即詰み: 詰み手数が 13 以下
+ * - 詰み: 相手が止められない四（棒四・四四）を作ること。五ができるところまでは数えない
+ * - 詰み手数: その手を打った後、相手が止められない四を作るまでの手数（相手と自分の手を
+ *   両方数える奇数。11 = 相手の 6 手目）。Rapfi が見つけた詰み（五まで）の手数から 2 を
+ *   引いたもので、受けが最善を尽くしてもこの手数以内に詰む、という上限
+ * - 即詰み: 詰み手数が 11 以下
  */
+
+import type { Position } from "./game";
 
 /** 止める対象の形。 */
 export type ThreeShape = "三" | "トビ三";
@@ -25,9 +28,15 @@ export interface EarlyMateMistake {
   mate: number;
   /**
    * 採掘時の詰み手順（空白区切り）。攻め手から始まり、攻め側の決め手（止められない四
-   * など）で終わる。1 本の筋なので、長さは詰み手数と一致しない
+   * など）で終わる。1 本の筋なので、長さは詰み手数と一致しない。検査は通していない
    */
   seq: string;
+  /**
+   * 誤着の後の局面（第 2 段の最初の局面）の勝ち手順（空白区切り）。問題データを作る
+   * ときに上限なしで探し、検査（verifyLine）を通したもの。攻め手から始まり、
+   * 止められない四で終わる。画面は最初の局面ではこれを使い、探索しない
+   */
+  line: string;
 }
 
 /** 出題はしないが、打つと負ける止め手。 */
@@ -56,3 +65,34 @@ export interface EarlyMateProblem {
   /** 出題しないが負ける止め手 */
   losing: EarlyMateLosingMove[];
 }
+
+/**
+ * 第 2 段の探索の口。返す手順は、検査（相手の反撃の四で崩れないか）を通ったものだけ。
+ * 判定（src/logic/earlyMate/attackJudge）が使い、画面では worker 越しの窓口
+ * （src/logic/cpu/earlyMate/earlyMateClient）が実装する。
+ */
+export interface EarlyMateSearcher {
+  /** `move` から始まる勝ち手順。無ければ null */
+  findWinFrom(history: string, move: Position): Promise<Position[] | null>;
+}
+
+/**
+ * 探索の worker（earlyMate.worker）への要求。局面は棋譜の文字列で渡す
+ * （worker は状態を持たない）。
+ *
+ * - warmup: WASM を読み込むだけ
+ * - findWinFrom: move から始まる勝ち手順
+ */
+export type EarlyMateWorkerRequest =
+  | { earlyMate: "warmup" }
+  | {
+      earlyMate: "findWinFrom";
+      requestId: number;
+      history: string;
+      move: Position;
+    };
+
+/** worker の応答。line は検査済みの勝ち手順（無ければ、または失敗したら null）。 */
+export type EarlyMateWorkerResponse =
+  | { mode: "earlyMateWarmup" }
+  | { mode: "earlyMateLine"; requestId: number; line: Position[] | null };

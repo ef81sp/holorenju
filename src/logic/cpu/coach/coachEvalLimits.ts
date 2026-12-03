@@ -220,6 +220,26 @@ export const COACH_COUNTER_FOUR_PLAYED_LIMITS: PlayedForcedWinLimits = {
 };
 
 /**
+ * 反撃の四の検査（`isBrokenByCounterFour`）が、渡した予算を超えて走りうる時間（ms）。
+ *
+ * 検査は、反撃の四 1 つを調べ始める前にしか締切を見ない。最後の 1 つは、内側の
+ * 探索の上限いっぱいまで走りうる。予算を変えて検査を使う側（序盤即詰み問題）も、
+ * 待ち時間の見積もりにこれを使う。
+ */
+export function counterFourOverrunMs(): number {
+  const { vcf, miseVcf, vctTotalBudgetMs } = COACH_COUNTER_FOUR_LIMITS;
+  const played = COACH_COUNTER_FOUR_PLAYED_LIMITS;
+  return (
+    (vcf.timeLimit ?? Infinity) +
+    (miseVcf.timeLimit ?? Infinity) +
+    (vctTotalBudgetMs ?? Infinity) +
+    (played.vcf.timeLimit ?? Infinity) +
+    (played.vct.timeLimit ?? Infinity) +
+    (played.vctFirstMoveCheck.timeLimit ?? Infinity)
+  );
+}
+
+/**
  * 先読みの追加: 相手が打った手が、相手の詰みの初手かの確認（`findOpponentLineFrom`）。
  *
  * 相手の詰みを検出していたのに、相手が別の手を打ったときだけ走る。見つからなければ
@@ -406,20 +426,7 @@ export function worstCaseMs(): number {
   const step5 = COACH_DEFENSE_BUDGET_MS;
   const tree = COACH_WIN_TREE_LIMITS.timeLimit ?? Infinity;
   // 反撃の四の検査は、最後の 1 探索が上限いっぱいまで走りうる。
-  const {
-    vcf: cfVcf,
-    miseVcf: cfMise,
-    vctTotalBudgetMs: cfVct,
-  } = COACH_COUNTER_FOUR_LIMITS;
-  const cfPlayed = COACH_COUNTER_FOUR_PLAYED_LIMITS;
-  const counterFour =
-    COACH_COUNTER_FOUR_BUDGET_MS +
-    (cfVcf.timeLimit ?? Infinity) +
-    (cfMise.timeLimit ?? Infinity) +
-    (cfVct ?? Infinity) +
-    (cfPlayed.vcf.timeLimit ?? Infinity) +
-    (cfPlayed.vct.timeLimit ?? Infinity) +
-    (cfPlayed.vctFirstMoveCheck.timeLimit ?? Infinity);
+  const counterFour = COACH_COUNTER_FOUR_BUDGET_MS + counterFourOverrunMs();
   // 相手が打った手の確認（先読みの最初に走る）。反撃の四の検査は、ここでも最後の
   // 1 探索が上限いっぱいまで走りうる（予算だけ `counterFourMs` に替わる）。
   const reply = COACH_REPLY_LINE_LIMITS;

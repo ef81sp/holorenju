@@ -1,7 +1,7 @@
 /**
- * 問題の絞り込みとランダム出題
+ * 問題の絞り込みと、次に出す問題の選択
  *
- * 純粋関数。記録は取り出す関数を、乱数は生成する関数を引数で受ける。
+ * 純粋関数。記録は取り出す関数を引数で受ける。
  */
 import type { EarlyMateProblem } from "@/types/earlyMate";
 
@@ -9,7 +9,7 @@ import { defenseSideOf, shortestMateOf } from "./earlyMateProblem";
 import { type EarlyMateRecord, isUntried } from "./earlyMateRecord";
 
 /** 詰みの長さの区分: いちばん短い誤着の詰み手数がこの値以下なら「短い」。 */
-export const SHORT_MATE_MAX = 9;
+export const SHORT_MATE_MAX = 7;
 
 export type ProgressFilter =
   | "all"
@@ -83,15 +83,29 @@ export function filterProblems(
 }
 
 /**
- * いまの問題を除いた中から 1 問選ぶ。候補が無ければ null。
+ * 次に出す問題を選ぶ。問番号がいまの問題の次に大きい問題で、最後の次は最初に戻る。
+ * いまの問題が無ければ最初の問題。候補が無ければ null。
  *
- * @param random [0, 1) の乱数を返す関数
+ * @param pool 問番号の順に並んだ候補
  */
-export function pickRandom(
+export function pickNext(
   pool: EarlyMateProblem[],
   currentId: number | null,
-  random: () => number,
 ): EarlyMateProblem | null {
-  const rest = pool.filter((p) => p.id !== currentId);
-  return rest[Math.floor(random() * rest.length)] ?? null;
+  const after =
+    currentId === null ? undefined : pool.find((p) => p.id > currentId);
+  return after ?? pool[0] ?? null;
+}
+
+/** 問題のある珠形を、珠形名の順に問題数つきで返す（「問題を選ぶ」の選択肢）。 */
+export function jushuCounts(
+  pool: EarlyMateProblem[],
+): { name: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const problem of pool) {
+    counts.set(problem.jushu, (counts.get(problem.jushu) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ja"));
 }

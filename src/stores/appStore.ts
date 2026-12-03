@@ -62,7 +62,11 @@ export type Scene =
   | "scenarioPlay"
   | "cpuSetup"
   | "cpuPlay"
-  | "cpuReview";
+  | "cpuReview"
+  /** 問題の種類の選択（メニューの「問題」）。学習の中の「問題モード」とは別 */
+  | "problemList"
+  /** 序盤即詰み問題 */
+  | "earlyMate";
 
 const VALID_SCENES = new Set<string>([
   "menu",
@@ -72,6 +76,8 @@ const VALID_SCENES = new Set<string>([
   "cpuSetup",
   "cpuPlay",
   "cpuReview",
+  "problemList",
+  "earlyMate",
 ]);
 
 /** ゲーム画面はランタイム状態が消えるため親画面にフォールバック */
@@ -96,6 +102,8 @@ export interface AppState {
   cpuFixedDirection: boolean | null;
   reviewRecordId: string | null;
   reviewImported: boolean;
+  /** 序盤即詰み問題で出している問題の符号（URL の p。problemCode.ts） */
+  earlyMateProblemCode: string | null;
 }
 
 interface AppStoreState extends AppState {
@@ -116,6 +124,7 @@ export const useAppStore = defineStore("app", {
     cpuFixedDirection: null,
     reviewRecordId: null,
     reviewImported: false,
+    earlyMateProblemCode: null,
   }),
 
   actions: {
@@ -130,6 +139,44 @@ export const useAppStore = defineStore("app", {
       }
 
       this.pushHistory();
+    },
+
+    /**
+     * 問題の種類の選択画面を開く（メニューの「問題」）。学習・対戦のどちらのモードでも
+     * ないので、モードは持たない。
+     */
+    openProblemList() {
+      this.transitionDirection = "forward";
+      this.selectedMode = null;
+      this.scene = "problemList";
+      this.pushHistory();
+    },
+
+    /** 問題の画面から、種類の選択画面に戻る。 */
+    goToProblemList() {
+      this.transitionDirection = "back";
+      this.scene = "problemList";
+      this.pushHistory();
+    },
+
+    /**
+     * 序盤即詰み問題を開く（種類の選択画面から）。
+     * 出す問題は画面側が決め、`setEarlyMateProblem` で URL に載せる。
+     */
+    openEarlyMate() {
+      this.transitionDirection = "forward";
+      this.selectedMode = null;
+      this.scene = "earlyMate";
+      this.earlyMateProblemCode = null;
+      this.pushHistory();
+    },
+
+    /** 出している問題の符号を URL に載せる（問題ごとに履歴は積まない）。 */
+    setEarlyMateProblem(code: string) {
+      this.earlyMateProblemCode = code;
+      if (this.scene === "earlyMate") {
+        this.replaceHistory();
+      }
     },
 
     selectDifficulty(difficulty: ScenarioDifficulty) {
@@ -269,6 +316,9 @@ export const useAppStore = defineStore("app", {
       if (state.reviewImported !== undefined) {
         this.reviewImported = state.reviewImported;
       }
+      if (state.earlyMateProblemCode !== undefined) {
+        this.earlyMateProblemCode = state.earlyMateProblemCode;
+      }
     },
 
     restoreCpuState(state: Partial<AppState>) {
@@ -323,6 +373,11 @@ export const useAppStore = defineStore("app", {
           }
           break;
         }
+        case "earlyMate":
+          if (this.earlyMateProblemCode !== null) {
+            u.searchParams.set("p", this.earlyMateProblemCode);
+          }
+          break;
         default:
           break;
       }
@@ -344,6 +399,7 @@ export const useAppStore = defineStore("app", {
         cpuFixedDirection: this.cpuFixedDirection,
         reviewRecordId: this.reviewRecordId,
         reviewImported: this.reviewImported,
+        earlyMateProblemCode: this.earlyMateProblemCode,
       };
     },
 
@@ -462,6 +518,12 @@ export const useAppStore = defineStore("app", {
             state.reviewRecordId = params.get("r") ?? null;
             state.reviewImported = false;
           }
+          break;
+        }
+        case "earlyMate": {
+          // 符号の形（英小文字と数字の 7 文字）だけを受け付ける（それ以外は符号なしで開く）
+          const code = params.get("p") ?? "";
+          state.earlyMateProblemCode = /^[0-9a-z]{7}$/.test(code) ? code : null;
           break;
         }
         default:
