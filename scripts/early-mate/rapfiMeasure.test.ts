@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   MATE_VALUE,
+  measurePosition,
+  type RapfiAnswer,
   rapfiValue,
   toLineEntry,
   winRateLoss,
@@ -107,5 +109,47 @@ describe("winRateLoss", () => {
 
   it("評価を測っていない手は誤りとして止める", () => {
     expect(() => winRateLoss({ ply: 5 })).toThrow("5 手目");
+  });
+});
+
+describe("measurePosition", () => {
+  it("評価が返れば、そのまま使う", async () => {
+    const analyze = vi.fn(() =>
+      Promise.resolve({ best: "G9", evalStm: 120, mate: null, evalSeen: true }),
+    );
+    expect(await measurePosition(analyze, "H8 H9 I9")).toEqual({
+      best: "G9",
+      evalStm: 120,
+      mate: null,
+    });
+  });
+
+  it("受けが 1 つに決まる局面（相手の四）は評価が返らないので、受けた後の局面の評価を 1 手戻して使う", async () => {
+    const analyze = vi.fn((moves: string) =>
+      Promise.resolve(
+        moves === "A B"
+          ? { best: "C", evalStm: 0, mate: null, evalSeen: false }
+          : { best: "D", evalStm: -300, mate: null, evalSeen: true },
+      ),
+    );
+    expect(await measurePosition(analyze, "A B")).toEqual({
+      best: "C",
+      evalStm: 300,
+      mate: null,
+    });
+    expect(analyze).toHaveBeenLastCalledWith("A B C");
+  });
+
+  it("受けた後の局面に詰みがあれば、手数を 1 足して符号を返す", async () => {
+    const reply = (mate: number): ((moves: string) => Promise<RapfiAnswer>) =>
+      vi.fn((moves: string) =>
+        Promise.resolve(
+          moves === "A"
+            ? { best: "C", evalStm: 0, mate: null, evalSeen: false }
+            : { best: "D", evalStm: 0, mate, evalSeen: true },
+        ),
+      );
+    expect((await measurePosition(reply(12), "A")).mate).toBe(-13);
+    expect((await measurePosition(reply(-12), "A")).mate).toBe(13);
   });
 });

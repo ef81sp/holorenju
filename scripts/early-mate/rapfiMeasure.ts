@@ -69,3 +69,45 @@ export function winRateLoss({
   }
   return winRate(beforeEval) - winRate(afterEval);
 }
+
+/** Rapfi に局面（棋譜）を聞いた結果 */
+export interface RapfiAnswer extends RapfiReading {
+  /** 最善手（無ければ null） */
+  best: string | null;
+  /** 思考中に評価を受け取ったか。false で詰みも無ければ、評価は使えない */
+  evalSeen: boolean;
+}
+
+/** 受けが決まる局面をたどる上限（四追いの続く長さより十分大きく） */
+const MAX_FORCED_PLIES = 20;
+
+/**
+ * 局面を測る。相手の四を止めるしかない局面では Rapfi が評価を返さず受けだけを打つので、
+ * 受けた後の局面を測り、1 手戻して使う（評価は符号を返し、詰みは手数を 1 足して符号を返す）。
+ */
+export async function measurePosition(
+  analyze: (moves: string) => Promise<RapfiAnswer>,
+  moves: string,
+  depth = 0,
+): Promise<RapfiReading & { best: string | null }> {
+  const answer = await analyze(moves);
+  if (answer.mate !== null || answer.evalSeen) {
+    return { best: answer.best, evalStm: answer.evalStm, mate: answer.mate };
+  }
+  if (answer.best === null || depth >= MAX_FORCED_PLIES) {
+    throw new Error(`評価の返らない局面: ${moves}`);
+  }
+  const after = await measurePosition(
+    analyze,
+    `${moves} ${answer.best}`,
+    depth + 1,
+  );
+  return {
+    best: answer.best,
+    evalStm: -after.evalStm,
+    mate:
+      after.mate === null
+        ? null
+        : -Math.sign(after.mate) * (Math.abs(after.mate) + 1),
+  };
+}
