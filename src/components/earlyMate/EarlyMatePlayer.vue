@@ -49,8 +49,10 @@ const preferencesStore = usePreferencesStore();
 const cutinRef = ref<InstanceType<typeof CutinOverlay> | null>(null);
 const cutinType = ref<CutinType>("win");
 const { isCutinVisible, showCutin } = useCutinDisplay(cutinRef);
-const { flow, loading, loadFailed } = useEarlyMateFlow((type) => {
+const { flow, loading, loadFailed } = useEarlyMateFlow(async (type) => {
   cutinType.value = type;
+  // 種類の切り替えが描画されてから出す（先に出すと、前の種類が一瞬見える）
+  await nextTick();
   showCutin(type);
 });
 

@@ -100,6 +100,32 @@ describe("EarlyMatePlayer", () => {
     ]);
   }, 60_000);
 
+  it("受けを誤ったら、開いた瞬間から「ざんねん」を出す（「あっぱれ」を挟まない）", async () => {
+    const [mistake] = first?.mistakes ?? [];
+    render(EarlyMatePlayer, {
+      global: { plugins: [createPinia(), VueKonva] },
+    });
+    await expect
+      .poll(() => document.querySelector(".statement")?.textContent)
+      .toContain("正しく受けよ。");
+
+    // カットインが開く瞬間に、出ている画像を控える
+    const shown: string[] = [];
+    document.addEventListener(
+      "beforetoggle",
+      (event) => {
+        const target = event.target as HTMLElement;
+        if ((event as ToggleEvent).newState === "open") {
+          shown.push(target.querySelector("img")?.alt ?? "");
+        }
+      },
+      { capture: true },
+    );
+    await placeByKeys(mistake?.move ?? "");
+    await expect.poll(() => shown).toHaveLength(1);
+    expect(shown).toEqual(["ざんねん"]);
+  });
+
   it("盤面拡大のときは、見出しとフブキの台詞を右の欄に出す", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
