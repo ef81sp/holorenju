@@ -51,7 +51,7 @@
 
 - 2026-12-03 ボスの実機確認で判明。局面 `H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9`（黒番）で、黒 G6 を `findWinFrom` が勝ちと認める（手順 G6 G5 F6 D4 D6）。実際は白 G9（G 列の三を止めつつ E9 F9 G9 \_ I9 の四）→ 黒 H9 の後、白に詰みがある（Rapfi: 白の 13 手。C9 の四から）。この局面の勝ち手は G9（Rapfi: 黒の 9 手）。
 - 原因: `zig/src/vct.zig` の `blockThreatContinues`。止めた石の四を攻め側が止めた後、止めた石が三しか持たないとき、受け側の四追いを調べるのは根に近いノードだけ（`opponentBlocksThreePursuitWithShallowVCF`）。深いノードでは調べずに攻め側の手番が続くとみなす。TS 側 `vctValidation.ts` の `blockThreatContinues` と二重実装。
-- 再現テストは `findWin.wasm.test.ts` に書いたが、直すまでコミットしない（作業ツリーにだけ置く）。
+- 再現テストは `findWin.wasm.test.ts` に `test.fails` で置いた（直したら `test` にする）。
 - 該当の問題（旧問 18）は `EXCLUDED` で省いた。
 
 ## 確認していないこと
