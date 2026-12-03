@@ -5,6 +5,7 @@ import type { EarlyMateProblem } from "@/types/earlyMate";
 import {
   attackSideOf,
   defenseSideOf,
+  jushuTypeOf,
   shortestMateOf,
 } from "./earlyMateProblem";
 
@@ -17,8 +18,20 @@ const problem: EarlyMateProblem = {
   rightNatsu: [],
   rightMate: { G9: null },
   mistakes: [
-    { move: "G13", kind: "VCT", mate: 9, seq: "F10 E9 H10" },
-    { move: "G14", kind: "VCT", mate: 11, seq: "F11 E9 H10" },
+    {
+      move: "G13",
+      kind: "VCT",
+      mate: 9,
+      seq: "F10 E9 H10",
+      line: "F10 E9 H10",
+    },
+    {
+      move: "G14",
+      kind: "VCT",
+      mate: 11,
+      seq: "F11 E9 H10",
+      line: "F11 E9 H10",
+    },
   ],
   losing: [],
 };
@@ -34,5 +47,12 @@ describe("問題から導ける属性", () => {
 
   it("いちばん短い誤着の詰み手数", () => {
     expect(shortestMateOf(problem)).toBe(9);
+  });
+
+  it("珠形の直接・間接", () => {
+    expect(jushuTypeOf("花月")).toBe("直接");
+    expect(jushuTypeOf("寒星")).toBe("直接");
+    expect(jushuTypeOf("浦月")).toBe("間接");
+    expect(jushuTypeOf("銀月")).toBe("間接");
   });
 });

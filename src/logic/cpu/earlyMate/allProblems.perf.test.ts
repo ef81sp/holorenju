@@ -2,13 +2,13 @@
  * 全問の通し（本番の上限）
  *
  * 出題するすべての誤着について、次を確かめる。
- * - 第 2 段の最初の局面で、検査済みの勝ち手順が出せる
- * - その手順の手を打ち続けると、どの手も認められ、五（または受けなし）まで進む
+ * - 第 2 段の最初の局面の勝ち手順（問題データに焼き込んだ line）が検査を通る
+ * - その手順の手を打ち続けると、どの手も認められ、詰み（止められない四）まで進む
  * - 手順の途中のどの局面でも、四か三になる別の手を打って認められたら、そこからも
- *   五まで進む（認めた後で、相手の四が残ったり詰みが消えたりしない）
+ *   詰みまで進む（認めた後で、相手の四が残ったり詰みが消えたりしない）
  *
- * 出せない問題が出たら、scripts/early-mate/selectProblems.ts の EXCLUDED に足して
- * 問題データを作り直す（pnpm gen:early-mate）。
+ * 途中で詰みまで進まない問題が出たら、scripts/early-mate/selectProblems.ts の
+ * EXCLUDED に足して問題データを作り直す（pnpm gen:early-mate）。
  *
  * 実行: pnpm test:perf src/logic/cpu/earlyMate/allProblems.perf.test.ts
  * （通常の pnpm test には含めない。数分かかる）
@@ -19,7 +19,7 @@ import type { EarlyMateProblem, EarlyMateSearcher } from "@/types/earlyMate";
 import type { BoardState, Position } from "@/types/game";
 
 import problemsJson from "@/assets/early-mate-problems.json";
-import { judgeAttack } from "@/logic/earlyMate/attackJudge";
+import { isAttackCandidate, judgeAttack } from "@/logic/earlyMate/attackJudge";
 import {
   createBoardFromRecord,
   formatMove,
@@ -31,13 +31,13 @@ import { type Color, fivePoints, opponentOf } from "../coach/coachBoard";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
-import { classifyThreat } from "../wasm/threatAdapter";
-import { findWin, findWinFrom } from "./findWin";
+import { EARLY_MATE_LIMITS } from "./earlyMateLimits";
+import { findWinFrom } from "./findWin";
+import { verifyLine } from "./verifyLine";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 const problems = problemsJson as EarlyMateProblem[];
 
-const winMs: number[] = [];
 const fromMs: number[] = [];
 let seqMoves = 0;
 let seqAccepted = 0;
@@ -51,14 +51,6 @@ function timed<T>(bucket: number[], fn: () => T): T {
 
 /** worker を通さず、実エンジンを直接つないだ探索の口。 */
 const searcher: EarlyMateSearcher = {
-  findWin(history) {
-    const { board, nextColor } = createBoardFromRecord(history);
-    return Promise.resolve(
-      timed(winMs, () =>
-        findWin(board, nextColor as "black" | "white", engine),
-      ),
-    );
-  },
   findWinFrom(history, move) {
     const { board, nextColor } = createBoardFromRecord(history);
     return Promise.resolve(
@@ -69,14 +61,14 @@ const searcher: EarlyMateSearcher = {
   },
 };
 
-/** 局面と手順から、手順の手を打ち続けて五（または受けなし）まで進める。 */
+/** 局面と手順から、手順の手を打ち続けて詰み（止められない四）まで進める。 */
 async function playOut(
   start: string,
   startLine: Position[],
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   let history = start;
   let line = startLine;
-  // 詰み手数の上限（13 手）を大きく超えたら打ち切る
+  // 詰み手数の上限（11 手）を大きく超えたら打ち切る
   for (let turn = 0; turn < 20; turn++) {
     const { board, nextColor } = createBoardFromRecord(history);
     const attacker = nextColor as Color;
@@ -102,10 +94,10 @@ async function playOut(
     history = `${history} ${formatMove(move)} ${formatMove(judgement.reply)}`;
     line = judgement.nextLine;
   }
-  return { ok: false, reason: `五まで進まない: ${history}` };
+  return { ok: false, reason: `詰みまで進まない: ${history}` };
 }
 
-/** 四か三になる、打てる手（五になる手は除く）。 */
+/** 四・三・ミセ手になる、打てる手（五になる手は除く）。 */
 function threatMoves(board: BoardState, attacker: Color): Position[] {
   const moves: Position[] = [];
   for (const [row, cells] of board.entries()) {
@@ -118,10 +110,9 @@ function threatMoves(board: BoardState, attacker: Color): Position[] {
       }
       const move = { row, col };
       cells[col] = attacker;
-      const threat = classifyThreat(board, row, col, attacker);
       const five = checkWin(board, move, attacker);
       cells[col] = null;
-      if (!five && (threat.createsFour || threat.createsOpenThree)) {
+      if (!five && isAttackCandidate(board, attacker, move)) {
         moves.push(move);
       }
     }
@@ -142,15 +133,21 @@ const cases = problems.flatMap((problem) =>
 
 describe("全問の通し", () => {
   test.each(cases)(
-    "$name: 勝ち手順が出て、五まで進む",
+    "$name: 焼き込んだ勝ち手順が検査を通り、詰みまで進む",
     async ({ problem, mistake }) => {
       const history = `${problem.moves} ${mistake.move}`;
-      const line = await searcher.findWin(history);
-      expect(line, "最初の局面の勝ち手順").not.toBeNull();
-
-      if (!line) {
-        return;
-      }
+      const line = mistake.line.split(" ").map(parseMove);
+      const { board, nextColor } = createBoardFromRecord(history);
+      expect(
+        verifyLine(
+          board,
+          nextColor as Color,
+          line,
+          engine,
+          EARLY_MATE_LIMITS.verifyMs,
+        ),
+        "最初の局面の勝ち手順の検査",
+      ).toBe(true);
       expect(await playOut(history, line)).toEqual({ ok: true });
 
       // 取りこぼしの実態を知るための計測（失敗にはしない）: 採掘時の手順の初手が、
@@ -168,10 +165,10 @@ describe("全問の通し", () => {
   );
 
   test.each(cases)(
-    "$name: 途中で別の四・三を打って認められたら、そこからも五まで進む",
+    "$name: 途中で別の四・三・ミセ手を打って認められたら、そこからも詰みまで進む",
     async ({ problem, mistake }) => {
       let history = `${problem.moves} ${mistake.move}`;
-      let line = await searcher.findWin(history);
+      let line: Position[] | null = mistake.line.split(" ").map(parseMove);
       const failures: string[] = [];
 
       // 手順（本筋）の各局面で、本筋と違う四・三をすべて試す
@@ -250,15 +247,14 @@ describe("全問の通し", () => {
         (sorted[Math.floor((sorted.length - 1) * ratio)] ?? 0).toFixed(0);
       return `中央値 ${at(0.5)}ms / 95% ${at(0.95)}ms / 最大 ${at(1)}ms（${sorted.length} 回）`;
     };
-    console.log(`局面全体の探索（findWin）: ${stats(winMs)}`);
     console.log(`初手を指定した探索（findWinFrom）: ${stats(fromMs)}`);
     console.log(
       `採掘時の手順の初手が、初手を指定した探索で認められた: ${seqAccepted} / ${seqMoves}`,
     );
     console.log(
-      `途中の局面で試した別の四・三: ${altJudged} 手、うち認めた ${altAccepted} 手`,
+      `途中の局面で試した別の四・三・ミセ手: ${altJudged} 手、うち認めた ${altAccepted} 手`,
     );
-    // 取りこぼしが増えたら気付けるようにする（実測は 146 手中 140 手）
+    // 取りこぼしが増えたら気付けるようにする（146 問の時点の実測は 146 手中 140 手）
     expect(seqAccepted).toBeGreaterThanOrEqual(seqMoves - 10);
   });
 });

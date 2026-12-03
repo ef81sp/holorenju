@@ -348,6 +348,26 @@ defineExpose({
           </div>
         </section>
 
+        <!-- 序盤即詰み問題 -->
+        <section class="settings-section">
+          <h3 class="section-title">問題</h3>
+          <div class="settings-group">
+            <label class="setting-row">
+              <span class="setting-text">
+                <span class="setting-label">受けの後、続けて詰みを打つ</span>
+                <span class="setting-description">
+                  受けに答えたら、誤った受けを詰ませる段へ自動で進みます
+                </span>
+              </span>
+              <input
+                v-model="preferencesStore.earlyMateAutoMate"
+                type="checkbox"
+                class="checkbox"
+              />
+            </label>
+          </div>
+        </section>
+
         <!-- 振り返り設定 -->
         <section class="settings-section">
           <h3 class="section-title">振り返り</h3>
