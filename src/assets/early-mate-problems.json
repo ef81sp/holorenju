@@ -324,25 +324,6 @@
   },
   {
     "id": 18,
-    "moves": "H8 I9 I8 H7 G7 I6 E5 F9 G8",
-    "jushu": "雲月",
-    "shape": "三",
-    "right": ["F8"],
-    "rightNatsu": [],
-    "rightMate": { "F8": 13 },
-    "mistakes": [
-      {
-        "move": "J8",
-        "kind": "VCT",
-        "mate": 7,
-        "seq": "E8 F8 G9 G6 E6 E9 H9 I10 G10 G11 F11",
-        "line": "G9 G6 G11 G10 F10 I7 E9 D8 F8 E8 D10"
-      }
-    ],
-    "losing": []
-  },
-  {
-    "id": 19,
     "moves": "H8 H9 I9 G10 H10 H11 I11 F11 I8",
     "jushu": "花月",
     "shape": "トビ三",
@@ -361,7 +342,7 @@
     "losing": [{ "move": "I7", "mate": null }]
   },
   {
-    "id": 20,
+    "id": 19,
     "moves": "H8 H9 I9 I10 F10 H11 H10 J11",
     "jushu": "花月",
     "shape": "三",
@@ -380,7 +361,7 @@
     "losing": []
   },
   {
-    "id": 21,
+    "id": 20,
     "moves": "H8 H9 I9 I10 F10 H11 H10 J9",
     "jushu": "花月",
     "shape": "三",
@@ -399,7 +380,7 @@
     "losing": []
   },
   {
-    "id": 22,
+    "id": 21,
     "moves": "H8 H9 I9 I10 J9 H11 H10 G10 J8",
     "jushu": "花月",
     "shape": "三",
@@ -418,7 +399,7 @@
     "losing": []
   },
   {
-    "id": 23,
+    "id": 22,
     "moves": "H8 H9 I9 I8 G9 F11 G10 G7 G11",
     "jushu": "花月",
     "shape": "三",
@@ -437,7 +418,7 @@
     "losing": [{ "move": "G13", "mate": null }]
   },
   {
-    "id": 24,
+    "id": 23,
     "moves": "H8 H9 H10 H11 G7 G10 G9 F11",
     "jushu": "寒星",
     "shape": "三",
@@ -456,7 +437,7 @@
     "losing": []
   },
   {
-    "id": 25,
+    "id": 24,
     "moves": "H8 H9 I7 F7 I9 I10 G8 F8 G7",
     "jushu": "丘月",
     "shape": "三",
@@ -475,7 +456,7 @@
     "losing": []
   },
   {
-    "id": 26,
+    "id": 25,
     "moves": "H8 H9 J8 F7 I9 G7 H10 K7 I8",
     "jushu": "金星",
     "shape": "三",
@@ -494,7 +475,7 @@
     "losing": []
   },
   {
-    "id": 27,
+    "id": 26,
     "moves": "H8 H9 J8 G8 G7 H7 H6 F9",
     "jushu": "金星",
     "shape": "三",
@@ -513,7 +494,7 @@
     "losing": []
   },
   {
-    "id": 28,
+    "id": 27,
     "moves": "H8 H9 J8 G8 I7 H7 I6 I8 J6",
     "jushu": "金星",
     "shape": "三",
@@ -532,7 +513,7 @@
     "losing": []
   },
   {
-    "id": 29,
+    "id": 28,
     "moves": "H8 I9 G7 G8 H6 I5 G5 I6 I7",
     "jushu": "斜月",
     "shape": "三",
@@ -551,7 +532,7 @@
     "losing": []
   },
   {
-    "id": 30,
+    "id": 29,
     "moves": "H8 H9 J7 G8 I10 G10 I9 F11 I8",
     "jushu": "新月",
     "shape": "三",
@@ -570,7 +551,7 @@
     "losing": []
   },
   {
-    "id": 31,
+    "id": 30,
     "moves": "H8 H9 J7 G8 I10 G10 I9 F8 G7",
     "jushu": "新月",
     "shape": "三",
@@ -589,7 +570,7 @@
     "losing": []
   },
   {
-    "id": 32,
+    "id": 31,
     "moves": "H8 I9 H6 G9 J9 H10 H7 H5 I8",
     "jushu": "明星",
     "shape": "三",
@@ -608,7 +589,7 @@
     "losing": []
   },
   {
-    "id": 33,
+    "id": 32,
     "moves": "H8 I9 H6 G9 J9 H10 J7 J8",
     "jushu": "明星",
     "shape": "三",
@@ -627,7 +608,7 @@
     "losing": []
   },
   {
-    "id": 34,
+    "id": 33,
     "moves": "H8 I9 H6 I7 J8 K7 J6 K8 H7",
     "jushu": "明星",
     "shape": "三",
@@ -646,7 +627,7 @@
     "losing": []
   },
   {
-    "id": 35,
+    "id": 34,
     "moves": "H8 I9 H6 I7 J8 K7 J6 K9 I8",
     "jushu": "明星",
     "shape": "三",
@@ -665,7 +646,7 @@
     "losing": []
   },
   {
-    "id": 36,
+    "id": 35,
     "moves": "H8 I9 F6 G11 I7 G9 G8 H10",
     "jushu": "彗星",
     "shape": "三",
@@ -684,7 +665,7 @@
     "losing": []
   },
   {
-    "id": 37,
+    "id": 36,
     "moves": "H8 H9 I8 J8 J9 K10 I7 I10 G9",
     "jushu": "雨月",
     "shape": "三",
@@ -703,7 +684,7 @@
     "losing": []
   },
   {
-    "id": 38,
+    "id": 37,
     "moves": "H8 I9 I8 G8 G9 F10 H7 H10 J9",
     "jushu": "雲月",
     "shape": "三",
@@ -722,7 +703,7 @@
     "losing": []
   },
   {
-    "id": 39,
+    "id": 38,
     "moves": "H8 I9 I8 J8 H10 I7 H9 H7 G10",
     "jushu": "雲月",
     "shape": "三",
@@ -741,7 +722,7 @@
     "losing": []
   },
   {
-    "id": 40,
+    "id": 39,
     "moves": "H8 I9 I8 J8 H10 I7 H9 H7 J7",
     "jushu": "雲月",
     "shape": "三",
@@ -760,7 +741,7 @@
     "losing": []
   },
   {
-    "id": 41,
+    "id": 40,
     "moves": "H8 I9 I8 J9 G10 H11 H10 K8 I10",
     "jushu": "雲月",
     "shape": "三",
@@ -779,7 +760,7 @@
     "losing": []
   },
   {
-    "id": 42,
+    "id": 41,
     "moves": "H8 H9 I9 G7 I7 J6 I8",
     "jushu": "花月",
     "shape": "三",
@@ -798,7 +779,7 @@
     "losing": []
   },
   {
-    "id": 43,
+    "id": 42,
     "moves": "H8 H9 H10 G10 G9 F11 I8 F8 F10",
     "jushu": "寒星",
     "shape": "三",
@@ -817,7 +798,7 @@
     "losing": []
   },
   {
-    "id": 44,
+    "id": 43,
     "moves": "H8 H9 H10 H11 H7 G10 I9 I8",
     "jushu": "寒星",
     "shape": "三",
@@ -836,7 +817,7 @@
     "losing": []
   },
   {
-    "id": 45,
+    "id": 44,
     "moves": "H8 H9 I7 F7 G8 F8 F9 G9 H7",
     "jushu": "丘月",
     "shape": "三",
@@ -855,7 +836,7 @@
     "losing": []
   },
   {
-    "id": 46,
+    "id": 45,
     "moves": "H8 I9 J9 K8 H7 I10 I8",
     "jushu": "峡月",
     "shape": "三",
@@ -874,7 +855,7 @@
     "losing": []
   },
   {
-    "id": 47,
+    "id": 46,
     "moves": "H8 H9 J8 G8 I9 G10 H10 G11",
     "jushu": "金星",
     "shape": "トビ三",
@@ -893,7 +874,7 @@
     "losing": [{ "move": "G12", "mate": null }]
   },
   {
-    "id": 48,
+    "id": 47,
     "moves": "H8 H9 J8 G8 I9 G10 J10 G7",
     "jushu": "金星",
     "shape": "トビ三",
@@ -912,7 +893,7 @@
     "losing": [{ "move": "G6", "mate": null }]
   },
   {
-    "id": 49,
+    "id": 48,
     "moves": "H8 I9 H7 G9 I8 H10 J8 G8 J9",
     "jushu": "銀月",
     "shape": "三",
@@ -931,7 +912,7 @@
     "losing": []
   },
   {
-    "id": 50,
+    "id": 49,
     "moves": "H8 I9 H7 H6 G8 I6 I8",
     "jushu": "銀月",
     "shape": "三",
@@ -950,7 +931,7 @@
     "losing": []
   },
   {
-    "id": 51,
+    "id": 50,
     "moves": "H8 I9 H7 H6 G8 I6 I8 F8 G6",
     "jushu": "銀月",
     "shape": "三",
@@ -969,7 +950,7 @@
     "losing": []
   },
   {
-    "id": 52,
+    "id": 51,
     "moves": "H8 H9 I6 G8 I10 G7 G12 G9",
     "jushu": "山月",
     "shape": "三",
@@ -988,7 +969,7 @@
     "losing": []
   },
   {
-    "id": 53,
+    "id": 52,
     "moves": "H8 H9 J9 I7 J10 I10 K8 I8 I9",
     "jushu": "残月",
     "shape": "三",
@@ -1007,7 +988,7 @@
     "losing": []
   },
   {
-    "id": 54,
+    "id": 53,
     "moves": "H8 I9 G7 F8 H6 I7 G5 I8",
     "jushu": "斜月",
     "shape": "三",
@@ -1026,7 +1007,7 @@
     "losing": []
   },
   {
-    "id": 55,
+    "id": 54,
     "moves": "H8 H9 H7 G8 F7 I8 G7 I7 F6",
     "jushu": "松月",
     "shape": "三",
@@ -1045,7 +1026,7 @@
     "losing": []
   },
   {
-    "id": 56,
+    "id": 55,
     "moves": "H8 H9 H7 G8 F7 I8 G7 I7 I9",
     "jushu": "松月",
     "shape": "三",
@@ -1064,7 +1045,7 @@
     "losing": []
   },
   {
-    "id": 57,
+    "id": 56,
     "moves": "H8 H9 J7 I7 I6 F7 H6 H5 G6",
     "jushu": "新月",
     "shape": "三",
@@ -1083,7 +1064,7 @@
     "losing": []
   },
   {
-    "id": 58,
+    "id": 57,
     "moves": "H8 H9 H6 G8 G9 F10 E7 G10 F8",
     "jushu": "瑞星",
     "shape": "三",
@@ -1102,7 +1083,7 @@
     "losing": []
   },
   {
-    "id": 59,
+    "id": 58,
     "moves": "H8 H9 H6 G8 G9 F10 F8 E10 H10",
     "jushu": "瑞星",
     "shape": "三",
@@ -1121,7 +1102,7 @@
     "losing": []
   },
   {
-    "id": 60,
+    "id": 59,
     "moves": "H8 H9 J10 I9 G9 I8 J8 J7",
     "jushu": "疎星",
     "shape": "三",
@@ -1140,7 +1121,7 @@
     "losing": []
   },
   {
-    "id": 61,
+    "id": 60,
     "moves": "H8 I9 G6 I10 G8 H10 G9 G10 F10",
     "jushu": "名月",
     "shape": "三",
@@ -1159,7 +1140,7 @@
     "losing": []
   },
   {
-    "id": 62,
+    "id": 61,
     "moves": "H8 I9 G6 J9 H9 H10 H5 J8",
     "jushu": "名月",
     "shape": "三",
@@ -1178,7 +1159,7 @@
     "losing": []
   },
   {
-    "id": 63,
+    "id": 62,
     "moves": "H8 I9 H6 K9 I7 K8 J8 L9",
     "jushu": "明星",
     "shape": "トビ三",
@@ -1197,7 +1178,7 @@
     "losing": [{ "move": "M9", "mate": null }]
   },
   {
-    "id": 64,
+    "id": 63,
     "moves": "H8 I9 I6 J8 K7 K9 H9 J10 H7",
     "jushu": "嵐月",
     "shape": "三",
@@ -1216,7 +1197,7 @@
     "losing": []
   },
   {
-    "id": 65,
+    "id": 64,
     "moves": "H8 I9 I8 G8 G9 F10 H10 F8 H9",
     "jushu": "雲月",
     "shape": "三",
@@ -1235,7 +1216,7 @@
     "losing": []
   },
   {
-    "id": 66,
+    "id": 65,
     "moves": "H8 I9 I8 J8 H10 I7 H9",
     "jushu": "雲月",
     "shape": "三",
@@ -1254,7 +1235,7 @@
     "losing": []
   },
   {
-    "id": 67,
+    "id": 66,
     "moves": "H8 H9 I9 G10 H10 H11 I11 E8 I12",
     "jushu": "花月",
     "shape": "トビ三",
@@ -1273,7 +1254,7 @@
     "losing": [{ "move": "I13", "mate": null }]
   },
   {
-    "id": 68,
+    "id": 67,
     "moves": "H8 H9 I9 I10 H10 H11 J10 G7 J8",
     "jushu": "花月",
     "shape": "三",
@@ -1292,7 +1273,7 @@
     "losing": []
   },
   {
-    "id": 69,
+    "id": 68,
     "moves": "H8 H9 I9 I8 G10 G7 H10 I10 G11",
     "jushu": "花月",
     "shape": "三",
@@ -1311,7 +1292,7 @@
     "losing": []
   },
   {
-    "id": 70,
+    "id": 69,
     "moves": "H8 H9 H10 H11 G8 I8 G10 G7 I10",
     "jushu": "寒星",
     "shape": "三",
@@ -1330,7 +1311,7 @@
     "losing": []
   },
   {
-    "id": 71,
+    "id": 70,
     "moves": "H8 I9 J9 G8 H7 H9 I10 J7 I8",
     "jushu": "峡月",
     "shape": "三",
@@ -1349,7 +1330,7 @@
     "losing": []
   },
   {
-    "id": 72,
+    "id": 71,
     "moves": "H8 H9 J8 I10 I9 H11 H10 G11 J10",
     "jushu": "金星",
     "shape": "三",
@@ -1368,7 +1349,7 @@
     "losing": []
   },
   {
-    "id": 73,
+    "id": 72,
     "moves": "H8 H9 J8 I8 I9 G8 H10 K7 J10",
     "jushu": "金星",
     "shape": "三",
@@ -1387,7 +1368,7 @@
     "losing": []
   },
   {
-    "id": 74,
+    "id": 73,
     "moves": "H8 I9 H7 G9 I8 H10 J8",
     "jushu": "銀月",
     "shape": "三",
@@ -1406,7 +1387,7 @@
     "losing": []
   },
   {
-    "id": 75,
+    "id": 74,
     "moves": "H8 H9 I10 J7 I8 K8 I9",
     "jushu": "渓月",
     "shape": "三",
@@ -1425,7 +1406,7 @@
     "losing": []
   },
   {
-    "id": 76,
+    "id": 75,
     "moves": "H8 I9 J8 I8 I7 H9 J7 J9 G9",
     "jushu": "恒星",
     "shape": "三",
@@ -1444,7 +1425,7 @@
     "losing": []
   },
   {
-    "id": 77,
+    "id": 76,
     "moves": "H8 I9 G7 G11 J8 H12 I8",
     "jushu": "斜月",
     "shape": "三",
@@ -1463,7 +1444,7 @@
     "losing": []
   },
   {
-    "id": 78,
+    "id": 77,
     "moves": "H8 I9 G7 G8 H6 I5 G5 H9 I7",
     "jushu": "斜月",
     "shape": "三",
@@ -1482,7 +1463,7 @@
     "losing": []
   },
   {
-    "id": 79,
+    "id": 78,
     "moves": "H8 I9 G7 G8 I7 J6 G5 J9 H7",
     "jushu": "斜月",
     "shape": "三",
@@ -1501,7 +1482,7 @@
     "losing": []
   },
   {
-    "id": 80,
+    "id": 79,
     "moves": "H8 H9 H7 G8 F7 I8 G7",
     "jushu": "松月",
     "shape": "三",
@@ -1520,7 +1501,7 @@
     "losing": []
   },
   {
-    "id": 81,
+    "id": 80,
     "moves": "H8 I9 J7 J8 I7 J9 K7",
     "jushu": "水月",
     "shape": "三",
@@ -1539,7 +1520,7 @@
     "losing": []
   },
   {
-    "id": 82,
+    "id": 81,
     "moves": "H8 H9 J10 I9 G9 I8 J8 I7",
     "jushu": "疎星",
     "shape": "三",
@@ -1558,7 +1539,7 @@
     "losing": []
   },
   {
-    "id": 83,
+    "id": 82,
     "moves": "H8 I9 G6 I10 G9 H10 G8 G7 F10",
     "jushu": "名月",
     "shape": "三",
@@ -1577,7 +1558,7 @@
     "losing": []
   },
   {
-    "id": 84,
+    "id": 83,
     "moves": "H8 I9 H6 G9 G8 F8 H7 H9",
     "jushu": "明星",
     "shape": "三",
@@ -1596,7 +1577,7 @@
     "losing": []
   },
   {
-    "id": 85,
+    "id": 84,
     "moves": "H8 H9 J6 G8 F10 G9 G7 I9",
     "jushu": "遊星",
     "shape": "三",
@@ -1615,7 +1596,7 @@
     "losing": []
   },
   {
-    "id": 86,
+    "id": 85,
     "moves": "H8 I9 J6 G9 I6 F8 H10 H9",
     "jushu": "流星",
     "shape": "三",
@@ -1634,7 +1615,7 @@
     "losing": []
   },
   {
-    "id": 87,
+    "id": 86,
     "moves": "H8 I9 J6 I7 K7 I8 I6 J9 K6",
     "jushu": "流星",
     "shape": "三",
