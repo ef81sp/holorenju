@@ -5,7 +5,9 @@ import type { EarlyMateProblem } from "@/types/earlyMate";
 import {
   attackFeedback,
   defenseFeedback,
+  mateDoneLine,
   matePrompt,
+  replyLine,
   statementOf,
 } from "./earlyMateDialogues";
 import { judgeDefense } from "./judgeDefense";
@@ -19,7 +21,15 @@ const problem: EarlyMateProblem = {
   right: ["G9"],
   rightNatsu: [],
   rightMate: { G9: null },
-  mistakes: [{ move: "G13", kind: "VCT", mate: 9, seq: "F10 E9 H10" }],
+  mistakes: [
+    {
+      move: "G13",
+      kind: "VCT",
+      mate: 9,
+      seq: "F10 E9 H10",
+      line: "F10 E9 H10",
+    },
+  ],
   losing: [{ move: "G14", mate: null }],
 };
 const withMate: EarlyMateProblem = { ...problem, rightMate: { G9: 19 } };
@@ -107,12 +117,31 @@ describe("matePrompt（第 2 段の出題）", () => {
 describe("attackFeedback（第 2 段で認めなかった手）", () => {
   it("理由ごとの台詞", () => {
     expect(attackFeedback("notFound").text).toBe(
-      "その手だと詰みを確かめられないよ",
+      "その手だと詰み筋が見えないよ",
     );
     expect(attackFeedback("fourNotBlocked").text).toBe(
       "相手の四を止めないと負けちゃうよ",
     );
     expect(attackFeedback("forbidden").text).toBe("そこは禁手で打てないよ");
+  });
+});
+
+describe("第 2 段の進行の台詞", () => {
+  it("認めた手に相手が受けたら、受けた点を言う", () => {
+    expect(replyLine("H9").text).toBe("相手は H9 と受けたよ。続けて攻めよう");
+  });
+
+  it("詰みの終わりは、何ができたかを言う（棒四・四四・禁手で止められない）", () => {
+    expect(mateDoneLine("straightFour").text).toBe(
+      "棒四ができたね。これで詰みだよ",
+    );
+    expect(mateDoneLine("doubleFour").text).toBe(
+      "四四ができたね。これで詰みだよ",
+    );
+    expect(mateDoneLine("forbiddenBlock").text).toBe(
+      "相手は禁手で止められないね。これで詰みだよ",
+    );
+    expect(mateDoneLine("five").text).toBe("五ができたね。これで詰みだよ");
   });
 });
 

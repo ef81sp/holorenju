@@ -18,6 +18,7 @@ import {
 } from "@/logic/earlyMate/earlyMateProblem";
 import type { EarlyMateRecord } from "@/logic/earlyMate/earlyMateRecord";
 import {
+  jushuCounts,
   type ProblemFilter,
   type ProgressFilter,
   SHORT_MATE_MAX,
@@ -39,13 +40,7 @@ const listRef = ref<HTMLElement | null>(null);
 useLightDismiss(dialogRef);
 
 /** 珠形の選択肢（問題のある珠形だけ。問題数つき）。 */
-const jushuOptions = computed(() => {
-  const counts = new Map<string, number>();
-  for (const problem of all) {
-    counts.set(problem.jushu, (counts.get(problem.jushu) ?? 0) + 1);
-  }
-  return [...counts].map(([name, count]) => ({ name, count }));
-});
+const jushuOptions = computed(() => jushuCounts(all));
 
 const SIDE_NAME = { black: "黒番", white: "白番" } as const;
 const SHAPES: ThreeShape[] = ["三", "トビ三"];

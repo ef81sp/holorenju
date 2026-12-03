@@ -12,7 +12,6 @@ import { ref } from "vue";
 
 import type { EarlyMateProblem } from "@/types/earlyMate";
 
-import { canonicalKey } from "@/logic/boardSymmetry";
 import {
   addRecord,
   EMPTY_RECORD,
@@ -20,7 +19,7 @@ import {
   isUntried,
   type RecordDelta,
 } from "@/logic/earlyMate/earlyMateRecord";
-import { createBoardFromRecord } from "@/logic/gameRecordParser";
+import { positionKeyOf } from "@/logic/earlyMate/problemCode";
 
 export const EARLY_MATE_PROGRESS_KEY = "holorenju_early_mate_progress";
 
@@ -69,8 +68,7 @@ export const useEarlyMateProgressStore = defineStore(
       if (known !== undefined) {
         return known;
       }
-      const { board, nextColor } = createBoardFromRecord(problem.moves);
-      const key = canonicalKey(board, nextColor as "black" | "white");
+      const key = positionKeyOf(problem.moves);
       keys.set(problem.moves, key);
       return key;
     }

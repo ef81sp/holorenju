@@ -18,8 +18,20 @@ const problem: EarlyMateProblem = {
   rightNatsu: [],
   rightMate: { G9: null },
   mistakes: [
-    { move: "G13", kind: "VCT", mate: 9, seq: "F10 E9 H10" },
-    { move: "G14", kind: "VCT", mate: 11, seq: "F11 E9 H10" },
+    {
+      move: "G13",
+      kind: "VCT",
+      mate: 9,
+      seq: "F10 E9 H10",
+      line: "F10 E9 H10",
+    },
+    {
+      move: "G14",
+      kind: "VCT",
+      mate: 11,
+      seq: "F11 E9 H10",
+      line: "F11 E9 H10",
+    },
   ],
   losing: [],
 };

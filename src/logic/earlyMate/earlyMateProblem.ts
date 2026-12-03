@@ -16,7 +16,9 @@ export function attackSideOf(problem: EarlyMateProblem): "black" | "white" {
 }
 
 /** いちばん短い誤着の詰み手数。 */
-export function shortestMateOf(problem: EarlyMateProblem): number {
+export function shortestMateOf(problem: {
+  mistakes: readonly { mate: number }[];
+}): number {
   return Math.min(...problem.mistakes.map((m) => m.mate));
 }
 

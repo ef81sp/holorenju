@@ -12,6 +12,7 @@ import CpuSetupPage from "./cpu/CpuSetupPage.vue";
 import CpuGamePlayer from "./cpu/CpuGamePlayer.vue";
 import CpuReviewPlayer from "./cpu/CpuReviewPlayer.vue";
 import EarlyMatePlayer from "./earlyMate/EarlyMatePlayer.vue";
+import ProblemListPage from "./pages/ProblemListPage.vue";
 
 const appStore = useAppStore();
 const confirmDialogRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
@@ -169,6 +170,7 @@ onUnmounted(() => {
       <CpuSetupPage v-else-if="currentScene === 'cpuSetup'" />
       <CpuGamePlayer v-else-if="currentScene === 'cpuPlay'" />
       <CpuReviewPlayer v-else-if="currentScene === 'cpuReview'" />
+      <ProblemListPage v-else-if="currentScene === 'problemList'" />
       <EarlyMatePlayer v-else-if="currentScene === 'earlyMate'" />
     </Transition>
   </main>

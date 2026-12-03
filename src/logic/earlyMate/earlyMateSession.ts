@@ -5,7 +5,8 @@
  * 設定は知らない。遷移と同時に、記録に足す分（`record`）を返す。
  *
  * 記録するのは、問題を開いてから最初の回答・最初の詰みだけ。「やり直す」の後は
- * 記録しない（答えを見た後の回答を正解に数えないため）。
+ * 記録しない（答えを見た後の回答を正解に数えないため）。詰ませた詰みを出し直した
+ * 後（`retryMate`）も同じ。
  *
  * 呼び出し側の決まり:
  * - `startMate` は、詰みの最初の局面の勝ち手順が手元に届いてから送る。手順を
@@ -51,7 +52,9 @@ export type SessionEvent =
   /** 詰ませた（五ができた、または受けが無くなった） */
   | { type: "mateDone" }
   /** この問題を受け待ちから出し直す（答える前は何も起きない） */
-  | { type: "retry" };
+  | { type: "retry" }
+  /** いま詰ませた誤着の詰みを、最初から出し直す（詰ませる前は何も起きない） */
+  | { type: "retryMate" };
 
 export interface StepResult {
   session: EarlyMateSession;
@@ -79,6 +82,17 @@ export function createSession(problem: EarlyMateProblem): EarlyMateSession {
  */
 export function isJustAnswered(session: EarlyMateSession): boolean {
   return session.phase === "answered" && session.mateIndex === 0;
+}
+
+/**
+ * 詰ませた直後か（答え合わせ・終了で、1 つ以上詰ませている）。
+ * このとき盤は、いま詰ませた詰みの局面のまま。`retryMate` を受け付けるのはこのときだけ。
+ */
+export function hasJustMated(session: EarlyMateSession): boolean {
+  return (
+    (session.phase === "answered" || session.phase === "done") &&
+    session.mateIndex > 0
+  );
 }
 
 /** いま（または次に）詰ませる誤着。出し切っていれば null。 */
@@ -164,6 +178,21 @@ export function step(
       }
       return {
         session: { ...createSession(session.problem), recordable: false },
+        record: null,
+      };
+    case "retryMate":
+      if (!hasJustMated(session)) {
+        return unchanged(session);
+      }
+      // 一度詰ませた詰みなので、もう一度詰ませても達成には数えない
+      return {
+        session: {
+          ...session,
+          phase: "mate",
+          mateIndex: session.mateIndex - 1,
+          helped: false,
+          recordable: false,
+        },
         record: null,
       };
     default: {
