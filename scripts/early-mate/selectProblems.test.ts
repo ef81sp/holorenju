@@ -22,12 +22,18 @@ import {
   summarizeSelection,
 } from "./selectProblems";
 
+/** 幅などの既定を外から渡すための別名（内側の describe で selectProblems を包むときに使う） */
+const selectAll = selectProblems;
+
 /** 正着 1 手・誤着 1 手の候補を作る。 */
+
 function candidate(
   over: {
     moves?: string;
     jushu?: string;
     rightMates?: (number | null)[];
+    /** 正着（同じ局面の別の手順を、ほぼ同じ形として省かせないため） */
+    rightMove?: string;
     rapfiLine?: EarlyMateCandidate["rapfiLine"];
     mistakeMates?: (number | null)[];
     seq?: string;
@@ -39,7 +45,11 @@ function candidate(
     jushu: over.jushu ?? "花月",
     shape: "三",
     right: [
-      { move: "G9", natsu: false, rapfiMates: over.rightMates ?? [null, null] },
+      {
+        move: over.rightMove ?? "G9",
+        natsu: false,
+        rapfiMates: over.rightMates ?? [null, null],
+      },
     ],
     mistakes: [
       {
@@ -202,6 +212,11 @@ describe("selectProblems", () => {
       after: number | null,
     ): EarlyMateCandidate =>
       candidate({ rapfiLine: [{ ply: 7, best: "J8", before, after }] });
+    // 評価を持たない項目で舐めプ・ぬるい受けだけを見るので、幅は当てない
+    const selectProblems = (
+      candidates: EarlyMateCandidate[],
+      margin: number | null = null,
+    ): ReturnType<typeof selectAll> => selectAll(candidates, margin);
 
     it("即詰みを打たず、勝ちを手放した手（舐めプ）があれば採用しない", () => {
       expect(selectProblems([withLine(13, null)])).toEqual([]);
@@ -340,6 +355,7 @@ describe("selectProblems", () => {
       candidate({
         moves: "H8 H9 I9 G7 G10 I8 G11 H7 G12",
         mistakeMates: [13, 13],
+        rightMove: "F12",
       }),
       candidate({ mistakeMates: [9, 9] }),
     ]);
@@ -353,7 +369,11 @@ describe("selectProblems", () => {
     const out = selectProblems([
       candidate({ jushu: "雨月", moves: "H8 H9 I8 G7 J8 K8 G9" }),
       candidate({ jushu: "花月", moves: "H8 H9 I9 I8 G10 G7 G11 H7 G12" }),
-      candidate({ jushu: "花月", moves: "H8 H9 I9 G7 G10 I8 G11 H7 G12" }),
+      candidate({
+        jushu: "花月",
+        moves: "H8 H9 I9 G7 G10 I8 G11 H7 G12",
+        rightMove: "F12",
+      }),
     ]);
     expect(out.map((p) => [p.id, p.jushu, p.moves])).toEqual([
       [1, "雨月", "H8 H9 I8 G7 J8 K8 G9"],
@@ -384,8 +404,8 @@ describe("同梱する問題データ", () => {
 
   it("採否の内訳", () => {
     const summary = summarizeSelection(candidates);
-    expect(summary.candidates).toBe(290);
-    expect(summary.adopted).toBe(shipped.length);
+    expect(summary.candidates).toBe(candidates.length);
+    expect(summary.picked).toBe(shipped.length);
     expect(
       summary.adopted +
         summary.rejectedRightNotSlower +
@@ -397,23 +417,24 @@ describe("同梱する問題データ", () => {
         summary.rejectedSlack +
         summary.rejectedLoose +
         summary.rejectedUnrealistic,
-    ).toBe(290);
+    ).toBe(candidates.length);
     expect(summary.rejectedExcluded).toBe(EXCLUDED.length);
     expect(summary).toMatchInlineSnapshot(`
       {
-        "adopted": 86,
-        "adoptedByDiff": 50,
-        "adoptedNoMate": 36,
-        "candidates": 290,
-        "rejectedDiffTooSmall": 26,
-        "rejectedExcluded": 3,
+        "adopted": 318,
+        "adoptedByDiff": 265,
+        "adoptedNoMate": 53,
+        "candidates": 1241,
+        "picked": 200,
+        "rejectedDiffTooSmall": 173,
+        "rejectedExcluded": 10,
         "rejectedLoose": 3,
-        "rejectedMistakeTooSlow": 46,
-        "rejectedRightAlsoSoku": 31,
-        "rejectedRightNotSlower": 40,
-        "rejectedSlack": 18,
+        "rejectedMistakeTooSlow": 160,
+        "rejectedRightAlsoSoku": 161,
+        "rejectedRightNotSlower": 173,
+        "rejectedSlack": 24,
         "rejectedUnnatural": 37,
-        "rejectedUnrealistic": 0,
+        "rejectedUnrealistic": 182,
       }
     `);
   });

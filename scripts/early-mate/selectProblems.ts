@@ -41,6 +41,7 @@ import type {
 
 import { attachLines, type BakedLines } from "./bakedLines.ts";
 import { orientProblem } from "./orientProblem.ts";
+import { type PickLimits, pickProblems } from "./pickProblems.ts";
 import { type LineEntry, winRateLoss } from "./rapfiMeasure.ts";
 import { unnaturalMoves } from "./unnaturalMove.ts";
 
@@ -85,6 +86,41 @@ export const EXCLUDED: { moves: string; reason: string }[] = [
     reason:
       "誤着 J8 の後、黒 E8 F8 E6 E9 の次の G6 を探索が勝ちと認めるが、白 G9（止めて四）→ 黒 H9 の後に白の詰みがある（Rapfi: 白の 13 手）。探索が直るまで省く（2026-12-03 ボス指示）",
   },
+  {
+    moves: "H8 I9 J7 G9 H7 H9 J9 K7 J8",
+    reason:
+      "誤着 J10 の後、探索が検査を通る勝ち手順を出せない（焼き込めない。2026-12-03）",
+  },
+  {
+    moves: "H8 I9 I7 I8 G8 I11 G9 F10 G10",
+    reason:
+      "誤着 G11 の後、探索が検査を通る勝ち手順を出せない（焼き込めない。2026-12-03）",
+  },
+  {
+    moves: "H8 H9 I9 K11 I8 G8 J11 I11 I7",
+    reason:
+      "誤着 I10 の後、探索が検査を通る勝ち手順を出せない（焼き込めない。2026-12-03）",
+  },
+  {
+    moves: "H8 H9 I10 I11 J9 J8 K10 I8 J10",
+    reason:
+      "誤着 H10 の後、探索が検査を通る勝ち手順を出せない（焼き込めない。2026-12-03）",
+  },
+  {
+    moves: "H8 H9 I6 I8 J7 J9 G9 K7 F10",
+    reason:
+      "誤着 E11 の後、探索が検査を通る勝ち手順を出せない（焼き込めない。2026-12-03）",
+  },
+  {
+    moves: "H8 I9 I7 I8 G8 I11 H7 G10 G7",
+    reason:
+      "誤着 F7 の後、焼き込んだ手順が画面の時間上限（verifyMs）の内側では検査を通らない（2026-12-03）",
+  },
+  {
+    moves: "H8 I9 I7 G9 J7 H9 J9 G8 H7",
+    reason:
+      "誤着 K7 の後、焼き込んだ手順が画面の時間上限（verifyMs）の内側では検査を通らない（2026-12-03）",
+  },
 ];
 
 /**
@@ -92,7 +128,13 @@ export const EXCLUDED: { moves: string; reason: string }[] = [
  * winRateLoss）がこの値を超えたら出題しない。null の間は判定しない
  * （docs/plans/early-mate-more-problems-2026-12-03.md。幅は試行で決める）。
  */
-export const REALISTIC_MARGIN: number | null = null;
+export const REALISTIC_MARGIN: number | null = 0.15;
+
+/**
+ * 出題する問題の選び方（pickProblems.ts）。3 手詰めは 14 問まで、珠形ごとに 15 問まで
+ * （2026-12-03 ボス指示。合わせて 200 問。焼き込めない 5 局面と、画面の時間上限で検査を通らない 2 局面を省いた分、3 手詰めの上限を 11 から 14 にした。珠形の上限でさらに 1 問落ちて、3 手詰めは 13 問）。
+ */
+export const PICK_LIMITS: PickLimits = { perJushu: 15, perMate: { 3: 14 } };
 
 /** Rapfi の詰み手数（五まで）が、即詰み（止められない四まで SOKU_MAX 手以内）か。 */
 export function isSoku(rapfiMate: number): boolean {
@@ -127,7 +169,13 @@ export function isLoose({ before, after }: LineEntry): boolean {
 }
 
 type Verdict =
-  | { kind: "adopted"; problem: Omit<UnbakedProblem, "id">; noMate: boolean }
+  | {
+      kind: "adopted";
+      problem: Omit<UnbakedProblem, "id">;
+      noMate: boolean;
+      /** 出題局面までの各手の評価の損のうち最大（評価の無い手は数えない） */
+      loss: number;
+    }
   | { kind: "rightNotSlower" }
   | { kind: "mistakeTooSlow" }
   | { kind: "rightAlsoSoku" }
@@ -222,6 +270,12 @@ function judge(c: EarlyMateCandidate, margin: number | null): Verdict {
   return {
     kind: "adopted",
     noMate: best === null,
+    loss: Math.max(
+      0,
+      ...c.rapfiLine
+        .filter((e) => e.beforeEval !== undefined && e.afterEval !== undefined)
+        .map(winRateLoss),
+    ),
     problem: {
       moves: c.moves,
       jushu: c.jushu,
@@ -244,10 +298,16 @@ function judge(c: EarlyMateCandidate, margin: number | null): Verdict {
 export function selectProblems(
   candidates: EarlyMateCandidate[],
   margin: number | null = REALISTIC_MARGIN,
+  limits: PickLimits = PICK_LIMITS,
 ): UnbakedProblem[] {
-  return candidates
+  const adopted = candidates
     .map((c) => judge(c, margin))
-    .flatMap((v) => (v.kind === "adopted" ? [orientProblem(v.problem)] : []))
+    .flatMap((v) =>
+      v.kind === "adopted"
+        ? [{ problem: orientProblem(v.problem), loss: v.loss }]
+        : [],
+    );
+  return pickProblems(adopted, limits)
     .toSorted(
       (a, b) =>
         shortestMateOf(a) - shortestMateOf(b) ||
@@ -259,6 +319,8 @@ export function selectProblems(
 
 export interface SelectionSummary {
   candidates: number;
+  /** 出題する問題（採用のうち、pickProblems で選んだもの） */
+  picked: number;
   adopted: number;
   /** 採用: 正着に詰みなし */
   adoptedNoMate: number;
@@ -288,12 +350,14 @@ export interface SelectionSummary {
 export function summarizeSelection(
   candidates: EarlyMateCandidate[],
   margin: number | null = REALISTIC_MARGIN,
+  limits: PickLimits = PICK_LIMITS,
 ): SelectionSummary {
   const verdicts = candidates.map((c) => judge(c, margin));
   const count = (f: (v: Verdict) => boolean): number =>
     verdicts.filter(f).length;
   return {
     candidates: candidates.length,
+    picked: selectProblems(candidates, margin, limits).length,
     adopted: count((v) => v.kind === "adopted"),
     adoptedNoMate: count((v) => v.kind === "adopted" && v.noMate),
     adoptedByDiff: count((v) => v.kind === "adopted" && !v.noMate),
