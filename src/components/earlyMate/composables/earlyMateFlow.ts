@@ -307,12 +307,20 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     showDefense(target);
   }
 
+  /**
+   * やり直す。詰みの途中なら詰みの最初の局面に戻る（受けの答えと記録はそのまま）。
+   * それ以外は受け待ちに戻る（その後は記録しない）。
+   */
   function retry(): void {
     if (!session.value || !canRetry.value || disposed) {
       return;
     }
     deps.searcher.reset();
     invalidate();
+    if (session.value.phase === "mate") {
+      showMateStart();
+      return;
+    }
     dispatch({ type: "retry" });
     showDefense(session.value.problem);
   }
@@ -372,15 +380,24 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   /** 第 2 段を始める。最初の局面の勝ち手順は、問題データに焼き込んだもの（探索しない）。 */
   function startMate(): void {
     const current = session.value;
+    if (!current || !currentMistake(current) || !canStartMate.value) {
+      return;
+    }
+    dispatch({ type: "startMate" });
+    showMateStart();
+  }
+
+  /** 詰みの最初の局面（誤着を打った局面）の表示にする。 */
+  function showMateStart(): void {
+    const current = session.value;
     const mistake = current && currentMistake(current);
-    if (!current || !mistake || !canStartMate.value) {
+    if (!current || !mistake) {
       return;
     }
     const { answer } = current;
     const picked =
       answer?.verdict.kind === "mistake" &&
       answer.verdict.mistake.move === mistake.move;
-    dispatch({ type: "startMate" });
     history.value = `${current.problem.moves} ${mistake.move}`;
     special.value = {
       index: current.problem.moves.split(" ").length,

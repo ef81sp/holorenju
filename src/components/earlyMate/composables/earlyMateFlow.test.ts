@@ -338,14 +338,59 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     expect(new Set(moves).size).toBe(moves.length);
   });
 
-  it("再生の途中でやり直すと、再生は止まり、受け待ちに戻る", async () => {
+  it("詰みの途中でやり直すと、詰みの最初の局面に戻る。始めた回数は数え直さない", async () => {
+    const h = harness();
+    await toMate(h);
+    await h.flow.place(pos("J8"));
+    expect(h.flow.stones.value).toHaveLength(12);
+    h.reset.mockClear();
+    h.flow.retry();
+    expect(h.reset).toHaveBeenCalledOnce();
+    expect(h.flow.phase.value).toBe("mate");
+    expect(h.flow.stones.value).toHaveLength(MATE_START.split(" ").length);
+    expect(labels(h)).toContain("O1:誤");
+    expect(h.flow.marks.value).toEqual([]);
+    expect(h.flow.canPlace.value).toBe(true);
+    expect(h.records).toEqual([
+      { defenseTried: 1, defenseRight: 1 },
+      { mateTried: 1 },
+    ]);
+    // 手順も最初から
+    h.flow.hint();
+    expect(hasMark(h.flow.marks.value, "hint", pos(WIN_LINE[0] ?? ""))).toBe(
+      true,
+    );
+  });
+
+  it("ヒントを見てからやり直して詰ませても、達成には数えない", async () => {
+    const h = harness();
+    await toMate(h);
+    h.flow.hint();
+    h.flow.retry();
+    await h.flow.place(pos("J8"));
+    await h.flow.place(pos("K10"));
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.records).not.toContainEqual({ mateSolved: 1 });
+  });
+
+  it("詰みを終えた後のやり直しは、受け待ちに戻る", async () => {
+    const h = harness();
+    await toMate(h);
+    await h.flow.replay();
+    expect(h.flow.phase.value).toBe("done");
+    h.flow.retry();
+    expect(h.flow.phase.value).toBe("defense");
+    expect(h.flow.stones.value).toHaveLength(9);
+  });
+
+  it("再生の途中でやり直すと、再生は止まり、詰みの最初の局面に戻る", async () => {
     const h = harness();
     await toMate(h);
     const replaying = h.flow.replay();
     h.flow.retry();
     await replaying;
-    expect(h.flow.phase.value).toBe("defense");
-    expect(h.flow.stones.value).toHaveLength(9);
+    expect(h.flow.phase.value).toBe("mate");
+    expect(h.flow.stones.value).toHaveLength(MATE_START.split(" ").length);
     expect(h.flow.canPlace.value).toBe(true);
   });
 
