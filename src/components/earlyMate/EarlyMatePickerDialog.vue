@@ -81,9 +81,15 @@ function handleSelect(problem: EarlyMateProblem): void {
 async function showModal(): Promise<void> {
   dialogRef.value?.showModal();
   await nextTick();
-  listRef.value
-    ?.querySelector("[aria-current='true']")
-    ?.scrollIntoView({ block: "center" });
+  // いまの問題を一覧の中ほどに出す。scrollIntoView はダイアログそのものまで送って
+  // 見出しと絞り込みを隠すことがある（背の低い画面）ので、一覧だけを送る
+  const list = listRef.value;
+  const row = list?.querySelector<HTMLElement>("[aria-current='true']");
+  if (list && row) {
+    const offset =
+      row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTop += offset - (list.clientHeight - row.offsetHeight) / 2;
+  }
 }
 
 defineExpose({
