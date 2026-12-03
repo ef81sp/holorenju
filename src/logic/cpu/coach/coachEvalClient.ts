@@ -24,14 +24,10 @@ import type {
   CoachWorkerRequest,
 } from "@/types/coach";
 
+import type { WorkerLike as GenericWorkerLike } from "../workerLike";
+
 /** この窓口が使う worker の最小の形（テストで偽物に差し替える）。 */
-export interface WorkerLike {
-  postMessage: (request: CoachWorkerRequest) => void;
-  terminate: () => void;
-  onmessage: ((event: { data: unknown }) => void) | null;
-  /** worker が異常終了したとき（読み込みの失敗、捕まえられなかった例外） */
-  onerror: (() => void) | null;
-}
+export type WorkerLike = GenericWorkerLike<CoachWorkerRequest>;
 
 export interface CoachEvalClient {
   /**

@@ -679,4 +679,108 @@ describe("appStore", () => {
       expect(store.transitionDirection).toBe("back");
     });
   });
+
+  describe("問題の種類の選択（problemList）", () => {
+    it("openProblemList で選択画面に進み、履歴に #problemList を積む", () => {
+      const store = useAppStore();
+      store.openProblemList();
+      expect(store.scene).toBe("problemList");
+      expect(store.transitionDirection).toBe("forward");
+      expect(store.selectedMode).toBeNull();
+      const lastCall =
+        mockPushState.mock.calls[mockPushState.mock.calls.length - 1];
+      expect(lastCall?.[2]).toBe("#problemList");
+    });
+
+    it("#problemList の再読み込みで選択画面に戻る", () => {
+      location.hash = "#problemList";
+      const store = useAppStore();
+      expect(store.tryRestoreFromBrowser()).toBe(true);
+      expect(store.scene).toBe("problemList");
+    });
+
+    it("問題画面から goToProblemList で選択画面に戻る（戻る向き）", () => {
+      const store = useAppStore();
+      store.openProblemList();
+      store.openEarlyMate();
+      store.goToProblemList();
+      expect(store.scene).toBe("problemList");
+      expect(store.transitionDirection).toBe("back");
+    });
+
+    it("選択画面からメニューに戻れる", () => {
+      const store = useAppStore();
+      store.openProblemList();
+      store.goToMenu();
+      expect(store.scene).toBe("menu");
+    });
+  });
+
+  describe("序盤即詰み問題（earlyMate）", () => {
+    it("openEarlyMate で問題画面に進み、履歴に #earlyMate を積む", () => {
+      const store = useAppStore();
+      store.openEarlyMate();
+      expect(store.scene).toBe("earlyMate");
+      expect(store.transitionDirection).toBe("forward");
+      // 学習・対戦のどちらのモードでもない
+      expect(store.selectedMode).toBeNull();
+      const lastCall =
+        mockPushState.mock.calls[mockPushState.mock.calls.length - 1];
+      expect(lastCall?.[2]).toBe("#earlyMate");
+    });
+
+    it("#earlyMate の再読み込みで問題画面に戻る", () => {
+      location.hash = "#earlyMate";
+      const store = useAppStore();
+      expect(store.tryRestoreFromBrowser()).toBe(true);
+      expect(store.scene).toBe("earlyMate");
+      expect(store.selectedMode).toBeNull();
+    });
+
+    it("出している問題の符号を、履歴を積まずに URL に載せる（#earlyMate?p=0ndpt30）", () => {
+      const store = useAppStore();
+      store.openEarlyMate();
+      const pushes = mockPushState.mock.calls.length;
+      store.setEarlyMateProblem("0ndpt30");
+      expect(store.earlyMateProblemCode).toBe("0ndpt30");
+      expect(mockPushState.mock.calls).toHaveLength(pushes);
+      const lastCall =
+        mockReplaceState.mock.calls[mockReplaceState.mock.calls.length - 1];
+      expect(lastCall?.[2]).toBe("#earlyMate?p=0ndpt30");
+    });
+
+    it("問題画面を開き直すと、前の問題の符号は持ち越さない", () => {
+      const store = useAppStore();
+      store.openEarlyMate();
+      store.setEarlyMateProblem("0ndpt30");
+      store.goToProblemList();
+      store.openEarlyMate();
+      expect(store.earlyMateProblemCode).toBeNull();
+    });
+
+    it("#earlyMate?p=0ndpt30 を開くと、問題の符号を復元する", () => {
+      location.hash = "#earlyMate?p=0ndpt30";
+      const store = useAppStore();
+      expect(store.tryRestoreFromBrowser()).toBe(true);
+      expect(store.scene).toBe("earlyMate");
+      expect(store.earlyMateProblemCode).toBe("0ndpt30");
+    });
+
+    it("符号の形でなければ、符号なしで開く", () => {
+      for (const p of ["", "ABC1234", "0ndp", "0ndpt30z", "0ndp-30"]) {
+        location.hash = `#earlyMate?p=${p}`;
+        const store = useAppStore();
+        expect(store.tryRestoreFromBrowser()).toBe(true);
+        expect(store.earlyMateProblemCode).toBeNull();
+      }
+    });
+
+    it("問題画面からメニューに戻れる", () => {
+      const store = useAppStore();
+      store.openEarlyMate();
+      store.goToMenu();
+      expect(store.scene).toBe("menu");
+      expect(store.transitionDirection).toBe("back");
+    });
+  });
 });

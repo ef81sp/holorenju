@@ -48,6 +48,11 @@ interface Preferences {
     /** 指導対局: 詰みがある場面で「詰みがあるよ」と知らせる */
     coachWinHint: boolean;
   };
+  /** 序盤即詰み問題（メニューの「問題」） */
+  earlyMate: {
+    /** 受けに答えた後、続けて詰み（誤着の局面を詰ませる）へ自動で進む */
+    autoMate: boolean;
+  };
   debug: {
     showCpuInfo: boolean;
   };
@@ -86,6 +91,9 @@ const defaultPreferences: Preferences = {
     preciseAnalysis: false,
     coachEnabled: false,
     coachWinHint: true,
+  },
+  earlyMate: {
+    autoMate: false,
   },
   debug: {
     showCpuInfo: false,
@@ -143,6 +151,7 @@ export const usePreferencesStore = defineStore("preferences", () => {
             ...parsed.accessibility,
           },
           cpu: { ...defaultPreferences.cpu, ...parsed.cpu },
+          earlyMate: { ...defaultPreferences.earlyMate, ...parsed.earlyMate },
           debug: { ...defaultPreferences.debug, ...parsed.debug },
         };
       } catch {
@@ -262,6 +271,11 @@ export const usePreferencesStore = defineStore("preferences", () => {
   const coachWinHint = computed({
     get: () => preferences.value.cpu.coachWinHint,
     set: (v) => (preferences.value.cpu.coachWinHint = v),
+  });
+
+  const earlyMateAutoMate = computed({
+    get: () => preferences.value.earlyMate.autoMate,
+    set: (v) => (preferences.value.earlyMate.autoMate = v),
   });
 
   const showCpuInfo = computed({
@@ -395,6 +409,7 @@ export const usePreferencesStore = defineStore("preferences", () => {
     preciseAnalysis,
     coachEnabled,
     coachWinHint,
+    earlyMateAutoMate,
     showCpuInfo,
     // Audio
     audioEnabled,

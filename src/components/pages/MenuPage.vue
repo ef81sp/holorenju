@@ -10,10 +10,15 @@ import miniMiko from "@/assets/characters/mini-miko.png";
 
 const appStore = useAppStore();
 const trainingDescId = useId();
+const problemDescId = useId();
 const cpuDescId = useId();
 
 const handleSelectTraining = (): void => {
   appStore.selectMode("training");
+};
+
+const handleSelectProblem = (): void => {
+  appStore.openProblemList();
 };
 
 const handleSelectCPU = (): void => {
@@ -38,7 +43,33 @@ const handleSelectCPU = (): void => {
       <div class="menu-buttons">
         <div class="menu-button-group">
           <button
-            class="menu-button menu-button--light"
+            class="menu-button menu-button--light menu-button--small menu-button--problem"
+            :aria-describedby="problemDescId"
+            @click="handleSelectProblem"
+          >
+            <div class="button-circle">
+              <span class="button-circle-inner">
+                <span class="button-text">問題</span>
+                <img
+                  :src="miniFubuki"
+                  alt=""
+                  class="button-mascot button-mascot--fubuki"
+                />
+              </span>
+            </div>
+          </button>
+          <p
+            :id="problemDescId"
+            class="button-description"
+          >
+            序盤の即詰みを避ける
+            <br />
+            受けを練習（β）
+          </p>
+        </div>
+        <div class="menu-button-group">
+          <button
+            class="menu-button menu-button--light menu-button--training"
             :aria-describedby="trainingDescId"
             @click="handleSelectTraining"
           >
@@ -121,6 +152,8 @@ const handleSelectCPU = (): void => {
 .menu-buttons {
   display: flex;
   flex-direction: row;
+  /* 大きさの違うボタンの下端を揃える（下の説明文の高さも揃う） */
+  align-items: flex-end;
   gap: var(--size-48);
   pointer-events: auto;
 }
@@ -184,6 +217,22 @@ const handleSelectCPU = (): void => {
     animation:
       glow-pulse 1.5s ease-in-out infinite,
       ring-expand 1.5s ease-out infinite;
+  }
+}
+
+/* 少し小さいボタン（「問題」）。円・文字・マスコットを同じ比で縮める */
+.menu-button--small {
+  .button-circle {
+    width: var(--size-150);
+    height: var(--size-150);
+  }
+
+  .button-text {
+    font-size: var(--font-size-16);
+  }
+
+  .button-mascot {
+    width: var(--size-48);
   }
 }
 
@@ -275,6 +324,35 @@ const handleSelectCPU = (): void => {
 .menu-button:hover .button-mascot,
 .menu-button:focus-visible .button-mascot {
   transform: translateX(-50%) translateY(15%);
+}
+
+/*
+ * フブキは同時に 1 人だけ出す。
+ *
+ * ふだんは「学習」に顔を出し、「問題」の側は下に隠しておく。「問題」にホバー／
+ * フォーカスしたら、「学習」の側を下へ隠し、「問題」の側が顔を出す（上の
+ * .menu-button:hover の規則で上がる）。外すと元に戻る。
+ * 「学習」にフォーカスが残ったまま「問題」にホバーした場合も、「問題」の側に出す
+ * （:has の規則のほうが詳細度が高い）。タッチ端末にはホバーが無いので、「学習」に
+ * 出たままになる。
+ */
+.menu-button--problem .button-mascot--fubuki {
+  transform: translateX(-50%) translateY(110%);
+}
+
+.menu-buttons:has(
+    .menu-button--problem:hover,
+    .menu-button--problem:focus-visible
+  )
+  .menu-button--training
+  .button-mascot--fubuki {
+  transform: translateX(-50%) translateY(110%);
+}
+
+/* 円が小さいぶん、上がりすぎると文字に重なる。ほかのボタンより控えめに出す */
+.menu-button--problem:hover .button-mascot--fubuki,
+.menu-button--problem:focus-visible .button-mascot--fubuki {
+  transform: translateX(-50%) translateY(32%);
 }
 
 .button-description {
