@@ -47,12 +47,18 @@
 - 改善は、候補の並べ方（同点の扱い）か、上限の内側で見つけやすくする工夫。対局・振り返りの探索にも効くので、別の作業として扱う。
 - 第 2 段で認めない手の台詞は、取りこぼしがあるため「その手だと詰み筋が見えないよ」とした（ボス承認）。取りこぼしが無くなれば「その手だと詰まないよ」に戻してよい。
 
-## 未修正: 探索が負ける手を勝ちと認める（止めた石の四の後）
+## 済: 探索が負ける手を勝ちと認める（止めた石の四の後）
 
-- 2026-12-03 ボスの実機確認で判明。局面 `H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9`（黒番）で、黒 G6 を `findWinFrom` が勝ちと認める（手順 G6 G5 F6 D4 D6）。実際は白 G9（G 列の三を止めつつ E9 F9 G9 \_ I9 の四）→ 黒 H9 の後、白に詰みがある（Rapfi: 白の 13 手。C9 の四から）。この局面の勝ち手は G9（Rapfi: 黒の 9 手）。
-- 原因: `zig/src/vct.zig` の `blockThreatContinues`。止めた石の四を攻め側が止めた後、止めた石が三しか持たないとき、受け側の四追いを調べるのは根に近いノードだけ（`opponentBlocksThreePursuitWithShallowVCF`）。深いノードでは調べずに攻め側の手番が続くとみなす。TS 側 `vctValidation.ts` の `blockThreatContinues` と二重実装。
-- 再現テストは `findWin.wasm.test.ts` に `test.fails` で置いた（直したら `test` にする）。
-- 該当の問題（旧問 18）は `EXCLUDED` で省いた。
+- 2026-12-03 ボスの実機確認で判明。局面 `H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9`（黒番）で、黒 G6 を `findWinFrom` が勝ちと認めていた（手順 G6 G5 F6 D4 D6）。実際は白 G9（G 列の三を止めつつ E9 F9 G9 \_ I9 の四）→ 黒 H9 の後、白に詰みがある（Rapfi: 白の 13 手。C9 の四から）。この局面の勝ち手は G9（Rapfi: 黒の 9 手）。
+- 原因: 止めた石 H9 が作る三（E6 \_ G8 H9）を、反撃の四 1 回で消せることを見ていなかった。白 C9 の四を黒が D9 で止めると、三の四の点 F7 が四四の禁手になり、黒の三は消えて白が手番を取り返す。白の勝ちは四追いではない（三を含む）ので、浅い四追いの調べ（`opponentBlocksThreePursuitWithShallowVCF`）を深くしても直らない。`checkDefenseCounterThreat` の三が禁手を見ないことも一因。
+- 修正: `classifyBlock`（Zig `vct.zig` と TS `vctValidation.ts` の二重実装）で、止めた石が三しか作らないとき `blockThreeIsDead` を見る。三が禁手込みで生きていない（`threatIsLive`）か、受け手の反撃の四と攻め側の止めの後に三も止めの石も生きた脅威でなくなるなら `stop`。対局 CPU の追い詰め（`hasVCT` など）も同じ関数を通る。
+- テスト: `findWin.wasm.test.ts`（G6 を認めない・G9 は認める）、`vct.zig`、`vctValidation.wasm.test.ts`。Zig と TS の `classifyBlock` を同じ局面で突き合わせるパリティテストは無い（Zig の `classifyBlock` は WASM に出していない）。両方に同じ局面のテストを置いた。
+- 残る穴（別件）:
+  - 同じ種類の誤り（反撃の四とその止めの後に、三が禁手で消える）は、ブロック石でない普通の攻めの三では今も見ていない。根より深い攻めの三は反撃の四を見ず、根の `hasBreakingCounterFour` も三の生死を見ない。また `hasBreakingCounterFour` は、攻め側の止める点が黒の禁手かどうかを見ていない（#146 と同じ種類）。
+  - 攻めの三の判定（`classifyThreat`・`getThreatDefensePositions`）も禁手を見ないので、達四の点が禁手の偽の三で受けを強いる手順は、今も探索に出うる。
+  - 序盤即詰み問題では、`verifyLine` が主手順の三に `isBrokenByCounterFour`（反撃の四の後に探索し直す）を掛けるので、主手順については塞がっている。主手順以外の分岐は検査していない。
+- 対局 CPU への影響は測っていない（`classifyBlock` は `hasVCT`・`findVCTMove` も通る）。偽の追い詰めが減る方向で、強さはほぼ変わらない見込み。計算時間は、時間制の commit-bench か `/profile-cpu` で確かめる必要がある。
+- 該当の問題（旧問 18）は `EXCLUDED` で省いたまま（戻すかはボス判断）。
 
 ## 確認していないこと
 
