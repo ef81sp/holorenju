@@ -13,6 +13,7 @@ import {
   STAR_POINTS,
 } from "./logic/boardRenderUtils";
 import { BOARD_COLORS } from "@/constants/colors";
+import { glyphCenterShift } from "./logic/glyphCentering";
 
 /**
  * 石の上に表示するラベル
@@ -133,6 +134,8 @@ interface StoneLabelConfig {
   fill: string;
 }
 
+const STONE_LABEL_FONT = { family: "monospace", style: "bold" } as const;
+
 const stoneLabelConfigs = computed<StoneLabelConfig[]>(() => {
   if (!props.stoneLabels) {
     return [];
@@ -145,10 +148,16 @@ const stoneLabelConfigs = computed<StoneLabelConfig[]>(() => {
     }
     const pos = layout.positionToPixels(stone.row, stone.col);
     const fontSize = layout.CELL_SIZE.value * 0.45;
+    // 字の形の上下の中心を、石の中心に合わせる（字体によるずれを打ち消す）
+    const shift = glyphCenterShift(label.text, {
+      fontSize,
+      fontFamily: STONE_LABEL_FONT.family,
+      fontStyle: STONE_LABEL_FONT.style,
+    });
     configs.push({
       key: `stone-label-${stone.row}-${stone.col}`,
       x: pos.x - layout.STONE_RADIUS.value,
-      y: pos.y - fontSize / 2,
+      y: pos.y - fontSize / 2 + shift,
       width: layout.STONE_RADIUS.value * 2,
       height: fontSize,
       text: label.text,
@@ -402,8 +411,8 @@ onBeforeUnmount(() => {
             height: labelConfig.height,
             text: labelConfig.text,
             fontSize: labelConfig.fontSize,
-            fontFamily: 'monospace',
-            fontStyle: 'bold',
+            fontFamily: STONE_LABEL_FONT.family,
+            fontStyle: STONE_LABEL_FONT.style,
             fill: labelConfig.fill,
             align: 'center',
             verticalAlign: 'middle',
