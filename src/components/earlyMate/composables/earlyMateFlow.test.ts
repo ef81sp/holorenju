@@ -365,28 +365,128 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
   it("ヒントを見てからやり直して詰ませても、達成には数えない", async () => {
     const h = harness();
     await toMate(h);
+    await h.flow.place(pos("J8"));
     h.flow.hint();
     h.flow.retry();
+    expect(h.flow.phase.value).toBe("mate");
     await h.flow.place(pos("J8"));
     await h.flow.place(pos("K10"));
     expect(h.flow.phase.value).toBe("done");
     expect(h.records).not.toContainEqual({ mateSolved: 1 });
   });
 
-  it("詰みを終えた後のやり直しは、受け待ちに戻る", async () => {
+  it("詰ませた後のやり直しは、その詰みの最初の局面に戻る。もう一度詰ませても記録しない", async () => {
     const h = harness();
     await toMate(h);
-    await h.flow.replay();
+    await h.flow.place(pos("K10"));
     expect(h.flow.phase.value).toBe("done");
+    h.flow.retry();
+    expect(h.flow.phase.value).toBe("mate");
+    expect(h.flow.stones.value).toHaveLength(MATE_START.split(" ").length);
+    expect(labels(h)).toContain("O1:誤");
+    await h.flow.place(pos("K10"));
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.records).toEqual([
+      { defenseTried: 1, defenseRight: 1 },
+      { mateTried: 1 },
+      { mateSolved: 1 },
+    ]);
+  });
+
+  it("詰みの最初の局面でやり直すと、受け待ちに戻る。その後は記録しない", async () => {
+    const h = harness();
+    await toMate(h);
+    await h.flow.place(pos("J8"));
+    h.flow.retry();
+    expect(h.flow.phase.value).toBe("mate");
     h.flow.retry();
     expect(h.flow.phase.value).toBe("defense");
     expect(h.flow.stones.value).toHaveLength(9);
+    await h.flow.place(pos("G10"));
+    expect(h.records).toHaveLength(2);
+  });
+
+  it("詰ませた後に 2 回やり直すと、受け待ちに戻る。その後は記録しない", async () => {
+    const h = harness();
+    await toMate(h);
+    await h.flow.replay();
+    h.flow.retry();
+    h.flow.retry();
+    expect(h.flow.phase.value).toBe("defense");
+    await h.flow.place(pos("G10"));
+    h.flow.startMate();
+    await h.flow.place(pos("K10"));
+    expect(h.records).toHaveLength(2);
+  });
+
+  it("詰みの最初の局面でヒントを見ただけなら、盤は最初の局面なので受け待ちに戻る", async () => {
+    const h = harness();
+    await toMate(h);
+    h.flow.hint();
+    h.flow.retry();
+    expect(h.flow.phase.value).toBe("defense");
+  });
+
+  it("詰みの最初の局面でも、判定を待つ間のやり直しは詰みの最初の局面に戻る", async () => {
+    const h = harness();
+    await toMate(h);
+    let release: (line: Position[] | null) => void = () => undefined;
+    h.findWinFrom.mockImplementation(
+      () =>
+        new Promise<Position[] | null>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const placing = h.flow.place(parseMove("G8"));
+    await Promise.resolve();
+    h.flow.retry();
+    release(null);
+    await placing;
+    expect(h.flow.phase.value).toBe("mate");
+    expect(h.flow.stones.value).toHaveLength(MATE_START.split(" ").length);
+    expect(h.flow.canPlace.value).toBe(true);
+  });
+
+  describe("誤着が複数ある問題", () => {
+    // N1 も O1 と同じく盤の隅で、勝ち手順は変わらない
+    const two: EarlyMateProblem = {
+      ...problem,
+      mistakes: [
+        ...problem.mistakes,
+        { move: "N1", kind: "VCF", mate: 5, seq: "K8", line: "J8 K8 K10" },
+      ],
+    };
+
+    it("1 つ詰ませた後のやり直しは、その誤着の詰みの最初に戻る", async () => {
+      const h = harness();
+      h.flow.start(two);
+      await h.flow.place(pos("G10"));
+      h.flow.startMate();
+      await h.flow.place(pos("K10"));
+      expect(h.flow.phase.value).toBe("answered");
+      h.flow.retry();
+      expect(h.flow.phase.value).toBe("mate");
+      expect(labels(h)).toContain("O1:誤");
+    });
+
+    it("2 つ目の詰みの最初の局面でやり直すと、受け待ちに戻る", async () => {
+      const h = harness();
+      h.flow.start(two);
+      await h.flow.place(pos("G10"));
+      h.flow.startMate();
+      await h.flow.place(pos("K10"));
+      h.flow.startMate();
+      expect(labels(h)).toContain("N1:誤");
+      h.flow.retry();
+      expect(h.flow.phase.value).toBe("defense");
+    });
   });
 
   it("再生の途中でやり直すと、再生は止まり、詰みの最初の局面に戻る", async () => {
     const h = harness();
     await toMate(h);
     const replaying = h.flow.replay();
+    // 再生を始めた直後（盤はまだ最初の局面）でも、受け待ちには戻さない
     h.flow.retry();
     await replaying;
     expect(h.flow.phase.value).toBe("mate");

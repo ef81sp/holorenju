@@ -20,7 +20,11 @@ import type {
   EarlyMateRecord,
   RecordDelta,
 } from "@/logic/earlyMate/earlyMateRecord";
-import type { EarlyMateProblem, EarlyMateSearcher } from "@/types/earlyMate";
+import type {
+  EarlyMateMistake,
+  EarlyMateProblem,
+  EarlyMateSearcher,
+} from "@/types/earlyMate";
 import type { BoardState, Position } from "@/types/game";
 
 import { isSamePosition } from "@/logic/cpu/core/boardUtils";
@@ -46,6 +50,7 @@ import {
   createSession,
   currentMistake,
   type EarlyMateSession,
+  hasJustMated,
   isJustAnswered,
   type SessionEvent,
   type SessionPhase,
@@ -184,6 +189,12 @@ const markAt = (kind: FlowMark["kind"], position: Position): FlowMark => ({
   kind,
 });
 
+/** 詰みの最初の局面（誤着を打った局面）の棋譜。 */
+const mateStartOf = (
+  problem: EarlyMateProblem,
+  mistake: EarlyMateMistake,
+): string => `${problem.moves} ${mistake.move}`;
+
 export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   const random = deps.random ?? Math.random;
   const wait = deps.wait ?? realWait;
@@ -308,21 +319,41 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   }
 
   /**
-   * やり直す。詰みの途中なら詰みの最初の局面に戻る（受けの答えと記録はそのまま）。
-   * それ以外は受け待ちに戻る（その後は記録しない）。
+   * やり直す。盤に出ている段の最初に戻る。
+   * - 詰みの途中: 詰みの最初の局面へ（受けの答えと記録はそのまま）
+   * - 詰ませた後: いま詰ませた詰みの最初の局面へ（もう一度詰ませても記録しない）
+   * - 受けの答え合わせ、または詰みの最初の局面: 受け待ちへ（その後は記録しない）
    */
   function retry(): void {
-    if (!session.value || !canRetry.value || disposed) {
+    const current = session.value;
+    if (!current || !canRetry.value || disposed) {
       return;
     }
+    // 再生中・判定待ちは、盤がまだ最初の局面でも「途中」として扱う
+    const atMateStart =
+      current.phase === "mate" &&
+      idle.value &&
+      history.value === mateStartHistory();
     deps.searcher.reset();
     invalidate();
-    if (session.value.phase === "mate") {
+    if (current.phase === "mate" && !atMateStart) {
+      showMateStart();
+      return;
+    }
+    if (hasJustMated(current)) {
+      dispatch({ type: "retryMate" });
       showMateStart();
       return;
     }
     dispatch({ type: "retry" });
-    showDefense(session.value.problem);
+    showDefense(current.problem);
+  }
+
+  /** 詰みの最初の局面（誤着を打った局面）の棋譜。詰ませる誤着が無ければ null。 */
+  function mateStartHistory(): string | null {
+    const current = session.value;
+    const mistake = current && currentMistake(current);
+    return current && mistake ? mateStartOf(current.problem, mistake) : null;
   }
 
   function next(): boolean {
@@ -398,7 +429,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     const picked =
       answer?.verdict.kind === "mistake" &&
       answer.verdict.mistake.move === mistake.move;
-    history.value = `${current.problem.moves} ${mistake.move}`;
+    history.value = mateStartOf(current.problem, mistake);
     special.value = {
       index: current.problem.moves.split(" ").length,
       label: "誤",
