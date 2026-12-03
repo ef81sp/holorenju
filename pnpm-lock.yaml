@@ -35,13 +35,13 @@ importers:
         version: 24.10.1
       '@vitejs/plugin-vue':
         specifier: 6.0.5
-        version: 6.0.5(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vue@3.5.24(typescript@5.9.3))
+        version: 6.0.5(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vue@3.5.24(typescript@5.9.3))
       '@vitest/browser':
         specifier: 4.1.10
-        version: 4.1.10(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vitest@4.1.11)
+        version: 4.1.10(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vitest@4.1.11)
       '@vitest/browser-playwright':
         specifier: 4.1.2
-        version: 4.1.2(playwright@1.57.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vitest@4.1.11)
+        version: 4.1.2(playwright@1.57.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vitest@4.1.11)
       '@vue/tsconfig':
         specifier: 0.8.1
         version: 0.8.1(typescript@5.9.3)(vue@3.5.24(typescript@5.9.3))
@@ -83,16 +83,16 @@ importers:
         version: 8.51.0(eslint@9.39.2(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       vite:
         specifier: 8.0.16
-        version: 8.0.16(@types/node@24.10.1)(terser@5.49.2)
+        version: 8.0.16(@types/node@24.10.1)(terser@5.51.4)
       vite-plugin-pwa:
         specifier: 1.2.0
-        version: 1.2.0(supports-color@7.2.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(workbox-build@7.4.0(supports-color@7.2.0))(workbox-window@7.4.0)
+        version: 1.2.0(supports-color@7.2.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(workbox-build@7.4.0(supports-color@7.2.0))(workbox-window@7.4.0)
       vite-svg-loader:
         specifier: 5.1.0
         version: 5.1.0(vue@3.5.24(typescript@5.9.3))
       vitest:
         specifier: 4.1.11
-        version: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+        version: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
       vitest-browser-vue:
         specifier: 2.1.0
         version: 2.1.0(vitest@4.1.11)(vue@3.5.24(typescript@5.9.3))
@@ -3137,8 +3137,8 @@ packages:
     resolution: {integrity: sha512-G13vtMYPT/J8A4X2SjdtBTphZlrp1gKv6hZiOjw14RCWg6GbHuQBGtjlx75xLbYV/wEc0D7G5K4rxKP/cXk8Bw==}
     engines: {node: '>=10'}
 
-  terser@5.49.2:
-    resolution: {integrity: sha512-rGbJiKeQ4WDe3EXlDAIaQcwftVfv2Q8o1awFNfvXolJYKkb1AuZY1RTOmqx4LJXZENbWZA7eIsYGHuEzHsi1nQ==}
+  terser@5.51.4:
+    resolution: {integrity: sha512-VPi1CkDvCWLGUVIToctNBG+NdHbSXwOPjHJnQ3pdB0XknaldnI76wSkAFOGxV2ZdkzOP5d6gpQ5c58XvDghRvw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -4516,7 +4516,7 @@ snapshots:
     dependencies:
       serialize-javascript: 6.0.2
       smob: 1.6.2
-      terser: 5.49.2
+      terser: 5.51.4
     optionalDependencies:
       rollup: 2.80.0
 
@@ -4739,35 +4739,35 @@ snapshots:
       '@typescript-eslint/types': 8.60.1
       eslint-visitor-keys: 5.0.1
 
-  '@vitejs/plugin-vue@6.0.5(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vue@3.5.24(typescript@5.9.3))':
+  '@vitejs/plugin-vue@6.0.5(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vue@3.5.24(typescript@5.9.3))':
     dependencies:
       '@rolldown/pluginutils': 1.0.0-rc.2
-      vite: 8.0.16(@types/node@24.10.1)(terser@5.49.2)
+      vite: 8.0.16(@types/node@24.10.1)(terser@5.51.4)
       vue: 3.5.24(typescript@5.9.3)
 
-  '@vitest/browser-playwright@4.1.2(playwright@1.57.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vitest@4.1.11)':
+  '@vitest/browser-playwright@4.1.2(playwright@1.57.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vitest@4.1.11)':
     dependencies:
-      '@vitest/browser': 4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vitest@4.1.11)
-      '@vitest/mocker': 4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+      '@vitest/browser': 4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vitest@4.1.11)
+      '@vitest/mocker': 4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
       playwright: 1.57.0
       tinyrainbow: 3.1.0
-      vitest: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+      vitest: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
     transitivePeerDependencies:
       - bufferutil
       - msw
       - utf-8-validate
       - vite
 
-  '@vitest/browser@4.1.10(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vitest@4.1.11)':
+  '@vitest/browser@4.1.10(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vitest@4.1.11)':
     dependencies:
       '@blazediff/core': 1.9.1
-      '@vitest/mocker': 4.1.10(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+      '@vitest/mocker': 4.1.10(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
       '@vitest/utils': 4.1.10
       magic-string: 0.30.21
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.1.0
-      vitest: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+      vitest: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
       ws: 8.21.1
     transitivePeerDependencies:
       - bufferutil
@@ -4775,16 +4775,16 @@ snapshots:
       - utf-8-validate
       - vite
 
-  '@vitest/browser@4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vitest@4.1.11)':
+  '@vitest/browser@4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vitest@4.1.11)':
     dependencies:
       '@blazediff/core': 1.9.1
-      '@vitest/mocker': 4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+      '@vitest/mocker': 4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
       '@vitest/utils': 4.1.2
       magic-string: 0.30.21
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.1.0
-      vitest: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+      vitest: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
       ws: 8.21.0
     transitivePeerDependencies:
       - bufferutil
@@ -4801,29 +4801,29 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.1
 
-  '@vitest/mocker@4.1.10(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))':
+  '@vitest/mocker@4.1.10(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))':
     dependencies:
       '@vitest/spy': 4.1.10
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.0.16(@types/node@24.10.1)(terser@5.49.2)
+      vite: 8.0.16(@types/node@24.10.1)(terser@5.51.4)
 
-  '@vitest/mocker@4.1.11(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))':
+  '@vitest/mocker@4.1.11(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))':
     dependencies:
       '@vitest/spy': 4.1.11
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.0.16(@types/node@24.10.1)(terser@5.49.2)
+      vite: 8.0.16(@types/node@24.10.1)(terser@5.51.4)
 
-  '@vitest/mocker@4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))':
+  '@vitest/mocker@4.1.2(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))':
     dependencies:
       '@vitest/spy': 4.1.2
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.0.16(@types/node@24.10.1)(terser@5.49.2)
+      vite: 8.0.16(@types/node@24.10.1)(terser@5.51.4)
 
   '@vitest/pretty-format@4.1.10':
     dependencies:
@@ -6925,7 +6925,7 @@ snapshots:
       type-fest: 0.16.0
       unique-string: 2.0.0
 
-  terser@5.49.2:
+  terser@5.51.4:
     dependencies:
       '@jridgewell/source-map': 0.3.11
       acorn: 8.18.0
@@ -7070,12 +7070,12 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  vite-plugin-pwa@1.2.0(supports-color@7.2.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(workbox-build@7.4.0(supports-color@7.2.0))(workbox-window@7.4.0):
+  vite-plugin-pwa@1.2.0(supports-color@7.2.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(workbox-build@7.4.0(supports-color@7.2.0))(workbox-window@7.4.0):
     dependencies:
       debug: 4.4.3(supports-color@7.2.0)
       pretty-bytes: 6.1.1
       tinyglobby: 0.2.15
-      vite: 8.0.16(@types/node@24.10.1)(terser@5.49.2)
+      vite: 8.0.16(@types/node@24.10.1)(terser@5.51.4)
       workbox-build: 7.4.0(supports-color@7.2.0)
       workbox-window: 7.4.0
     transitivePeerDependencies:
@@ -7086,7 +7086,7 @@ snapshots:
       svgo: 3.3.2
       vue: 3.5.24(typescript@5.9.3)
 
-  vite@8.0.16(@types/node@24.10.1)(terser@5.49.2):
+  vite@8.0.16(@types/node@24.10.1)(terser@5.51.4):
     dependencies:
       lightningcss: 1.32.0
       picomatch: 4.0.4
@@ -7096,18 +7096,18 @@ snapshots:
     optionalDependencies:
       '@types/node': 24.10.1
       fsevents: 2.3.3
-      terser: 5.49.2
+      terser: 5.51.4
 
   vitest-browser-vue@2.1.0(vitest@4.1.11)(vue@3.5.24(typescript@5.9.3)):
     dependencies:
       '@vue/test-utils': 2.4.6
-      vitest: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+      vitest: 4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
       vue: 3.5.24(typescript@5.9.3)
 
-  vitest@4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2)):
+  vitest@4.1.11(@types/node@24.10.1)(@vitest/browser-playwright@4.1.2)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4)):
     dependencies:
       '@vitest/expect': 4.1.11
-      '@vitest/mocker': 4.1.11(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))
+      '@vitest/mocker': 4.1.11(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))
       '@vitest/pretty-format': 4.1.11
       '@vitest/runner': 4.1.11
       '@vitest/snapshot': 4.1.11
@@ -7124,11 +7124,11 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 8.0.16(@types/node@24.10.1)(terser@5.49.2)
+      vite: 8.0.16(@types/node@24.10.1)(terser@5.51.4)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 24.10.1
-      '@vitest/browser-playwright': 4.1.2(playwright@1.57.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.49.2))(vitest@4.1.11)
+      '@vitest/browser-playwright': 4.1.2(playwright@1.57.0)(vite@8.0.16(@types/node@24.10.1)(terser@5.51.4))(vitest@4.1.11)
     transitivePeerDependencies:
       - msw
 
