@@ -70,7 +70,6 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
     recordOf: () => EMPTY_RECORD,
     isForbidden: () => false,
     autoMate: () => false,
-    random: () => 0,
     wait: () => Promise.resolve(),
     ...over,
   });
@@ -526,12 +525,15 @@ describe("earlyMateFlow: やり直す・次の問題", () => {
     expect(h.flow.canRetry.value).toBe(false);
   });
 
-  it("次の問題は、絞り込みに合う問題から、いまの問題を除いて選ぶ", () => {
+  it("最初は 1 問目。次の問題は、絞り込みに合う問題を問番号の順に出し、最後の次は最初に戻る", () => {
     const h = harness();
-    h.flow.start(problem);
+    expect(h.flow.next()).toBe(true);
+    expect(h.flow.problem.value?.id).toBe(1);
     expect(h.flow.next()).toBe(true);
     expect(h.flow.problem.value?.id).toBe(2);
     expect(h.flow.phase.value).toBe("defense");
+    expect(h.flow.next()).toBe(true);
+    expect(h.flow.problem.value?.id).toBe(1);
   });
 
   it("絞り込みに合うのがいまの問題だけなら、同じ問題を出し直す", () => {

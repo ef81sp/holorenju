@@ -60,7 +60,7 @@ import { judgeDefense } from "@/logic/earlyMate/judgeDefense";
 import {
   filterProblems,
   NO_FILTER,
-  pickRandom,
+  pickNext,
   type ProblemFilter,
 } from "@/logic/earlyMate/problemFilter";
 import {
@@ -128,7 +128,6 @@ export interface FlowDeps {
   isForbidden: (board: BoardState, position: Position) => boolean;
   /** 設定「受けの後、続けて詰みを打つ」 */
   autoMate: () => boolean;
-  random?: () => number;
   wait?: (ms: number) => Promise<void>;
   delays?: FlowDelays;
 }
@@ -196,7 +195,6 @@ const mateStartOf = (
 ): string => `${problem.moves} ${mistake.move}`;
 
 export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
-  const random = deps.random ?? Math.random;
   const wait = deps.wait ?? realWait;
   const delays = deps.delays ?? DEFAULT_DELAYS;
 
@@ -360,12 +358,8 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     if (disposed) {
       return false;
     }
-    const currentId = session.value?.problem.id ?? null;
-    const picked =
-      pickRandom(filtered.value, currentId, random) ??
-      // 絞り込みに合うのがいまの問題だけなら、同じ問題を出し直す
-      filtered.value.find((p) => p.id === currentId) ??
-      null;
+    // 絞り込みに合うのがいまの問題だけなら、同じ問題を出し直す
+    const picked = pickNext(filtered.value, session.value?.problem.id ?? null);
     if (!picked) {
       say(noProblemLine());
       return false;

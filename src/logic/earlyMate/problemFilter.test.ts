@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { EarlyMateProblem } from "@/types/earlyMate";
 
 import { EMPTY_RECORD, type EarlyMateRecord } from "./earlyMateRecord";
-import { filterProblems, NO_FILTER, pickRandom } from "./problemFilter";
+import {
+  filterProblems,
+  jushuCounts,
+  NO_FILTER,
+  pickNext,
+} from "./problemFilter";
 
 function problem(
   id: number,
@@ -143,20 +148,43 @@ describe("filterProblems", () => {
   });
 });
 
-describe("pickRandom", () => {
-  const pool = [problem(1), problem(2), problem(3)];
+describe("pickNext", () => {
+  const pool = [problem(1), problem(3), problem(5)];
 
-  it("いまの問題を除いた中から、乱数の位置の問題を選ぶ", () => {
-    expect(pickRandom(pool, 2, () => 0)?.id).toBe(1);
-    expect(pickRandom(pool, 2, () => 0.99)?.id).toBe(3);
+  it("いまの問題の次（問番号が次に大きい問題）を選ぶ", () => {
+    expect(pickNext(pool, 1)?.id).toBe(3);
+    expect(pickNext(pool, 3)?.id).toBe(5);
   });
 
-  it("いまの問題が無ければ全体から選ぶ", () => {
-    expect(pickRandom(pool, null, () => 0.5)?.id).toBe(2);
+  it("いまの問題が絞り込みに合わなくても、問番号が次に大きい問題を選ぶ", () => {
+    expect(pickNext(pool, 2)?.id).toBe(3);
   });
 
-  it("ほかに候補が無ければ null", () => {
-    expect(pickRandom([problem(1)], 1, () => 0)).toBeNull();
-    expect(pickRandom([], null, () => 0)).toBeNull();
+  it("最後の問題の次は、最初の問題に戻る", () => {
+    expect(pickNext(pool, 5)?.id).toBe(1);
+    expect(pickNext(pool, 9)?.id).toBe(1);
+  });
+
+  it("いまの問題が無ければ最初の問題。1 問だけならその問題", () => {
+    expect(pickNext(pool, null)?.id).toBe(1);
+    expect(pickNext([problem(1)], 1)?.id).toBe(1);
+  });
+
+  it("候補が無ければ null", () => {
+    expect(pickNext([], null)).toBeNull();
+  });
+});
+
+describe("jushuCounts", () => {
+  it("問題のある珠形を、珠形名の順に問題数つきで返す（問題の並びに依らない）", () => {
+    const pool = [
+      { ...problem(1), jushu: "花月" },
+      { ...problem(2), jushu: "雨月" },
+      { ...problem(3), jushu: "花月" },
+    ];
+    expect(jushuCounts(pool)).toEqual([
+      { name: "雨月", count: 1 },
+      { name: "花月", count: 2 },
+    ]);
   });
 });

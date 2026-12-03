@@ -252,7 +252,22 @@ describe("selectProblems", () => {
     expect(selectProblems([mirrored])).toEqual(selectProblems([candidate()]));
   });
 
-  it("珠形名、棋譜の順に並べ、1 から問番号を振る", () => {
+  it("誤着の詰みの短い順に並べ、1 から問番号を振る", () => {
+    const out = selectProblems([
+      // 珠形名・棋譜の順では、この並びのまま
+      candidate({
+        moves: "H8 H9 I9 G7 G10 I8 G11 H7 G12",
+        mistakeMates: [13, 13],
+      }),
+      candidate({ mistakeMates: [9, 9] }),
+    ]);
+    expect(out.map((p) => [p.id, p.mistakes[0]?.mate])).toEqual([
+      [1, 7],
+      [2, 11],
+    ]);
+  });
+
+  it("詰みの長さが同じなら、珠形名、棋譜の順に並べる", () => {
     const out = selectProblems([
       candidate({ jushu: "雨月", moves: "H8 H9 I8 G7 J8 K8 G9" }),
       candidate({ jushu: "花月", moves: "H8 H9 I9 I8 G10 G7 G11 H7 G12" }),

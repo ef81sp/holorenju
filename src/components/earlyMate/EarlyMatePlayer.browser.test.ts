@@ -4,7 +4,7 @@
  * 1 問を、受け → 答え合わせ → 詰み → 手順の再生 → 終了まで進める。
  */
 import { createPinia, setActivePinia } from "pinia";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { render } from "vitest-browser-vue";
 import { page, userEvent } from "vitest/browser";
 import VueKonva from "vue-konva";
@@ -20,7 +20,7 @@ import { usePreferencesStore } from "@/stores/preferencesStore";
 import EarlyMatePlayer from "./EarlyMatePlayer.vue";
 
 const problems = problemsJson as unknown as EarlyMateProblem[];
-// 乱数を 0 に固定すると、最初の問題が出る
+// 最初は 1 問目が出る
 const [first] = problems;
 
 /** カーソル（最初は H8）を move へ動かして、Space で着手する。 */
@@ -51,7 +51,6 @@ describe("EarlyMatePlayer", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     localStorage.clear();
-    vi.spyOn(Math, "random").mockReturnValue(0);
   });
 
   it("受けを答え、誤着の局面を手順の再生で詰みまで進められる", async () => {

@@ -31,6 +31,8 @@ import { fileURLToPath } from "node:url";
 
 import type { EarlyMateLosingMove } from "@/types/earlyMate";
 
+import { shortestMateOf } from "@/logic/earlyMate/earlyMateProblem";
+
 import type {
   EarlyMateCandidate,
   UnbakedMistake,
@@ -210,7 +212,8 @@ function judge(c: EarlyMateCandidate): Verdict {
 
 /**
  * 候補から問題を作る。盤の向きを珠形図の標準に揃え（orientProblem.ts）、
- * 珠形名、棋譜の順に並べ、1 から問番号を振る。誤着の勝ち手順（line）は付けない
+ * 誤着の詰みの短い順（同じなら珠形名、棋譜の順）に並べ、1 から問番号を振る。
+ * 画面は問番号の順に出題する。誤着の勝ち手順（line）は付けない
  * （bakedLines.ts の attachLines で付ける）。
  */
 export function selectProblems(
@@ -221,7 +224,9 @@ export function selectProblems(
     .flatMap((v) => (v.kind === "adopted" ? [orientProblem(v.problem)] : []))
     .toSorted(
       (a, b) =>
-        a.jushu.localeCompare(b.jushu, "ja") || a.moves.localeCompare(b.moves),
+        shortestMateOf(a) - shortestMateOf(b) ||
+        a.jushu.localeCompare(b.jushu, "ja") ||
+        a.moves.localeCompare(b.moves),
     )
     .map((p, i) => ({ id: i + 1, ...p }));
 }
