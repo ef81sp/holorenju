@@ -206,7 +206,7 @@ PR 1b の実装レビューで見つかった穴: 利用者が手順の途中で
 
 ### 画面遷移
 
-- `Scene` に `"earlyMate"` を足す（`"problem"` は学習モードの中の「問題モード」= QuestionSection と紛れるので使わない）。`Mode` は足さない（scene だけで決まる）。URL は `#earlyMate?q=12`（q は問番号。出している問題に合わせて履歴を積まずに書き換える。q が無いか合わなければ 1 問目から出す。2026-12-03 ボス指示でパーマリンクを追加。問番号は問題を作り直すと変わりうる）。
+- `Scene` に `"earlyMate"` を足す（`"problem"` は学習モードの中の「問題モード」= QuestionSection と紛れるので使わない）。`Mode` は足さない（scene だけで決まる）。URL は `#earlyMate?p=0ndpt30`（p は局面から作る 7 文字の符号、`problemCode.ts`。出している問題に合わせて履歴を積まずに書き換える。p が無いか合わなければ 1 問目から出す。2026-12-03 ボス指示でパーマリンクを追加。問番号は問題を増やす・削ると変わるので使わない）。
 - `appStore` にアクション `openEarlyMate()` を足す。`selectMode` の if/else は触らない。戻る先はメニュー。
 - `MainView.vue` の `GAME_SCENES`（フォーカスを移さない scene）に入れる（盤のフォーカスを自前で管理するため）。`isGameScene`（戻るときの確認ダイアログ）には入れない（失って困る状態が無い）。
 - 触る箇所: `appStore.ts`（`Scene` / `VALID_SCENES` / `_inferMode` / `openEarlyMate`）、`constants/sceneTitles.ts`、`MainView.vue`、`appStore.test.ts`（PR 2）。`MenuPage.vue` は PR 3。

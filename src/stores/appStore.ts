@@ -102,8 +102,8 @@ export interface AppState {
   cpuFixedDirection: boolean | null;
   reviewRecordId: string | null;
   reviewImported: boolean;
-  /** 序盤即詰み問題で出している問題の番号（URL の q） */
-  earlyMateProblemId: number | null;
+  /** 序盤即詰み問題で出している問題の符号（URL の p。problemCode.ts） */
+  earlyMateProblemCode: string | null;
 }
 
 interface AppStoreState extends AppState {
@@ -124,7 +124,7 @@ export const useAppStore = defineStore("app", {
     cpuFixedDirection: null,
     reviewRecordId: null,
     reviewImported: false,
-    earlyMateProblemId: null,
+    earlyMateProblemCode: null,
   }),
 
   actions: {
@@ -167,13 +167,13 @@ export const useAppStore = defineStore("app", {
       this.transitionDirection = "forward";
       this.selectedMode = null;
       this.scene = "earlyMate";
-      this.earlyMateProblemId = null;
+      this.earlyMateProblemCode = null;
       this.pushHistory();
     },
 
-    /** 出している問題の番号を URL に載せる（問題ごとに履歴は積まない）。 */
-    setEarlyMateProblem(id: number) {
-      this.earlyMateProblemId = id;
+    /** 出している問題の符号を URL に載せる（問題ごとに履歴は積まない）。 */
+    setEarlyMateProblem(code: string) {
+      this.earlyMateProblemCode = code;
       if (this.scene === "earlyMate") {
         this.replaceHistory();
       }
@@ -316,8 +316,8 @@ export const useAppStore = defineStore("app", {
       if (state.reviewImported !== undefined) {
         this.reviewImported = state.reviewImported;
       }
-      if (state.earlyMateProblemId !== undefined) {
-        this.earlyMateProblemId = state.earlyMateProblemId;
+      if (state.earlyMateProblemCode !== undefined) {
+        this.earlyMateProblemCode = state.earlyMateProblemCode;
       }
     },
 
@@ -374,8 +374,8 @@ export const useAppStore = defineStore("app", {
           break;
         }
         case "earlyMate":
-          if (this.earlyMateProblemId !== null) {
-            u.searchParams.set("q", String(this.earlyMateProblemId));
+          if (this.earlyMateProblemCode !== null) {
+            u.searchParams.set("p", this.earlyMateProblemCode);
           }
           break;
         default:
@@ -399,7 +399,7 @@ export const useAppStore = defineStore("app", {
         cpuFixedDirection: this.cpuFixedDirection,
         reviewRecordId: this.reviewRecordId,
         reviewImported: this.reviewImported,
-        earlyMateProblemId: this.earlyMateProblemId,
+        earlyMateProblemCode: this.earlyMateProblemCode,
       };
     },
 
@@ -521,9 +521,9 @@ export const useAppStore = defineStore("app", {
           break;
         }
         case "earlyMate": {
-          // 正の整数だけを問題の番号とする（それ以外は番号なしで開く）
-          const q = params.get("q") ?? "";
-          state.earlyMateProblemId = /^[1-9]\d*$/.test(q) ? Number(q) : null;
+          // 符号の形（英小文字と数字の 7 文字）だけを受け付ける（それ以外は符号なしで開く）
+          const code = params.get("p") ?? "";
+          state.earlyMateProblemCode = /^[0-9a-z]{7}$/.test(code) ? code : null;
           break;
         }
         default:

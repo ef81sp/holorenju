@@ -21,6 +21,7 @@ import {
   loadFailedLine,
   loadingLine,
 } from "@/logic/earlyMate/earlyMateDialogues";
+import { problemCode } from "@/logic/earlyMate/problemCode";
 import { parseText } from "@/logic/textParser";
 import { useAppStore } from "@/stores/appStore";
 import { useDialogStore } from "@/stores/dialogStore";
@@ -134,8 +135,12 @@ export function useEarlyMateFlow(
     }
     flow.setProblems(list);
     loading.value = false;
-    // URL の問題番号（パーマリンク）があればその問題、無ければ 1 問目から
-    const linked = list.find((p) => p.id === appStore.earlyMateProblemId);
+    // URL の問題の符号（パーマリンク）があればその問題、無ければ 1 問目から
+    const code = appStore.earlyMateProblemCode;
+    const linked =
+      code === null
+        ? undefined
+        : list.find((p) => problemCode(p.moves) === code);
     if (linked) {
       flow.start(linked);
     } else {
@@ -143,12 +148,12 @@ export function useEarlyMateFlow(
     }
   });
 
-  // 出している問題の番号を URL に載せる
+  // 出している問題の符号を URL に載せる
   watch(
-    () => flow.problem.value?.id,
-    (id) => {
-      if (id !== undefined) {
-        appStore.setEarlyMateProblem(id);
+    () => flow.problem.value?.moves,
+    (moves) => {
+      if (moves !== undefined) {
+        appStore.setEarlyMateProblem(problemCode(moves));
       }
     },
   );
