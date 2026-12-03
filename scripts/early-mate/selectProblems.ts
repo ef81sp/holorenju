@@ -60,17 +60,23 @@ export const SOKU_MAX = 11;
 export const DIFF_MIN = 6;
 
 /**
- * 採用条件は満たすが、出題できない局面（棋譜で指す）。
+ * 採用条件は満たすが、出題しない局面（候補データの棋譜で指す）。
  *
- * 第 2 段（誤着の局面を詰ませる）では、アプリ内の探索が、反撃の四で崩れないと
- * 確かめた勝ち手順を出せなければならない（src/logic/cpu/earlyMate/findWin.ts）。
- * 出せるかどうかは src/logic/cpu/earlyMate/allProblems.perf.test.ts が全問で確かめる。
+ * - 第 2 段（誤着の局面を詰ませる）では、アプリ内の探索が、反撃の四で崩れないと
+ *   確かめた勝ち手順を出せなければならない（src/logic/cpu/earlyMate/findWin.ts）。
+ *   出せるかどうかは src/logic/cpu/earlyMate/allProblems.perf.test.ts が全問で確かめる。
+ * - ほかの問題とほぼ同じ形の局面（ボスが盤面を見て決める）。
  */
 export const EXCLUDED: { moves: string; reason: string }[] = [
   {
     moves: "H8 I9 J7 G9 H5 H9 J9 I6 J8",
     reason:
       "誤着 J10 の後、探索が出す手順（I8 から）が反撃の四で崩れる。Rapfi は 13 手以内の詰みありとするが、その筋を探索が見つけられない",
+  },
+  {
+    moves: "H8 H7 I8 J7 I7 I6 G5 K4 G8",
+    reason:
+      "雨月の H8 H9 I8 J9 I9 I10 G11 F7 G8 とほぼ同じ形（8 手目だけが違い、正着・誤着も同じ）。2026-12-03 ボス指示で省く",
   },
 ];
 

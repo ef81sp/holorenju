@@ -318,12 +318,12 @@ describe("同梱する問題データ", () => {
     expect(summary.rejectedExcluded).toBe(EXCLUDED.length);
     expect(summary).toMatchInlineSnapshot(`
       {
-        "adopted": 88,
-        "adoptedByDiff": 52,
+        "adopted": 87,
+        "adoptedByDiff": 51,
         "adoptedNoMate": 36,
         "candidates": 290,
         "rejectedDiffTooSmall": 26,
-        "rejectedExcluded": 1,
+        "rejectedExcluded": 2,
         "rejectedLoose": 3,
         "rejectedMistakeTooSlow": 46,
         "rejectedRightAlsoSoku": 31,
