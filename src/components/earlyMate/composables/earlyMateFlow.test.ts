@@ -283,7 +283,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     await toMate(h);
     await h.flow.place(pos("A15"));
     expect(h.flow.stones.value).toHaveLength(10);
-    expect(h.lastSaid()).toBe("その手だと詰まないよ");
+    expect(h.lastSaid()).toBe("その手だと詰み筋が見えないよ");
     expect(h.findWinFrom).not.toHaveBeenCalled();
   });
 
@@ -318,7 +318,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     release(null);
     await placing;
     expect(h.flow.canPlace.value).toBe(true);
-    expect(h.lastSaid()).toBe("その手だと詰まないよ");
+    expect(h.lastSaid()).toBe("その手だと詰み筋が見えないよ");
   });
 
   it("再生の間に、2 本目の再生や着手が入っても、棋譜は壊れない", async () => {
