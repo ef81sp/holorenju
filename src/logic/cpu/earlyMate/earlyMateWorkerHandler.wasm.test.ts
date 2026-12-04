@@ -28,31 +28,6 @@ describe("handleEarlyMateRequest", () => {
     expect(load).toHaveBeenCalledOnce();
   });
 
-  test("findWinFrom は、その手から始まる勝ち手順を要求の番号つきで返す。無ければ null", async () => {
-    // 焼き込んだ手順の初手
-    const first = parseMove(problem?.mistakes[0]?.line.split(" ")[0] ?? "A1");
-    const from = await handleEarlyMateRequest(
-      { earlyMate: "findWinFrom", requestId: 2, history, move: first },
-      getEngine,
-    );
-    expect(from).toMatchObject({ mode: "earlyMateLine", requestId: 2 });
-    if (from.mode === "earlyMateLine") {
-      expect(from.line?.[0]).toEqual(first);
-    }
-
-    expect(
-      await handleEarlyMateRequest(
-        {
-          earlyMate: "findWinFrom",
-          requestId: 3,
-          history,
-          move: parseMove("A1"),
-        },
-        getEngine,
-      ),
-    ).toEqual({ mode: "earlyMateLine", requestId: 3, line: null });
-  });
-
   test("reply は、手番側（CPU）の手を要求の番号つきで返す。空点を返す", async () => {
     const after = `${history} ${problem?.mistakes[0]?.line.split(" ")[0]}`;
     const response = await handleEarlyMateRequest(
@@ -100,21 +75,10 @@ describe("handleEarlyMateRequest", () => {
     error.mockRestore();
   });
 
-  test("探索が失敗したら、手順なし（null）で応える", async () => {
+  test("warmup の読み込みが失敗しても、応える", async () => {
     const error = vi.spyOn(console, "error").mockReturnValue();
     const failing = (): Promise<WasmSearchEngine> =>
       Promise.reject(new Error("読み込み失敗"));
-    expect(
-      await handleEarlyMateRequest(
-        {
-          earlyMate: "findWinFrom",
-          requestId: 9,
-          history,
-          move: parseMove("A1"),
-        },
-        failing,
-      ),
-    ).toEqual({ mode: "earlyMateLine", requestId: 9, line: null });
     expect(
       await handleEarlyMateRequest({ earlyMate: "warmup" }, failing),
     ).toEqual({ mode: "earlyMateWarmup" });

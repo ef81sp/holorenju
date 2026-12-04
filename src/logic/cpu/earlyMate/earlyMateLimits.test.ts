@@ -7,7 +7,6 @@ import {
   EARLY_MATE_HINT_LIMITS,
   EARLY_MATE_LIMITS,
   EARLY_MATE_REPLY,
-  worstFindWinFromMs,
   worstHintMs,
 } from "./earlyMateLimits";
 
@@ -24,22 +23,16 @@ describe("序盤即詰み問題の探索の上限", () => {
   });
 
   it("どの探索にも時間の上限がある", () => {
-    const { vcf, vct, vcfFrom, vctFrom } = EARLY_MATE_LIMITS;
-    for (const options of [vcf, vct, vcfFrom, vctFrom]) {
+    const { vcf, vct } = EARLY_MATE_LIMITS;
+    for (const options of [vcf, vct]) {
       expect(options.timeLimit).toBeGreaterThan(0);
     }
   });
 
-  // 待ち時間の見積もりを数字で固定する。指導対局側の反撃の四の上限
-  // （coachEvalLimits.ts）が配り直されると、ここが変わって気付ける。
-  it("最悪の待ち時間", () => {
+  // 待ち時間の見積もりは、指導対局側の反撃の四の上限（coachEvalLimits.ts）を使う。
+  // 配り直されると、ここが変わって気付ける。
+  it("反撃の四の検査の超過分", () => {
     expect(counterFourOverrunMs()).toBe(1_150);
-    // 利用者の 1 手の判定:
-    //   初手指定の四追い 300 + 追い詰め 1200
-    //   + 両ミセの受け 2 点ぶんの四追い 2×300 + ミセ手からの四追い 500
-    //   + 検査 4 本（追い詰め・両ミセ 2 本・ミセ手からの四追い）×(600 + 1150)
-    //   + 受けの差し替え 17,400（予算 1500 + 局面全体の探索 1 回 14,150 + 検査 1750）
-    expect(worstFindWinFromMs()).toBe(27_000);
   });
 });
 

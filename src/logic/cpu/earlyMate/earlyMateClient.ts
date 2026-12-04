@@ -15,7 +15,6 @@
  */
 import type {
   EarlyMateEngine,
-  EarlyMateSearcher,
   EarlyMateWorkerRequest,
   EarlyMateWorkerResponse,
 } from "@/types/earlyMate";
@@ -23,7 +22,7 @@ import type { Position } from "@/types/game";
 
 import type { WorkerLike } from "../workerLike";
 
-export interface EarlyMateClient extends EarlyMateEngine, EarlyMateSearcher {
+export interface EarlyMateClient extends EarlyMateEngine {
   /** worker を作り、WASM を読み込ませる（画面を開いたときに呼ぶ）。 */
   warmup: () => void;
   /**
@@ -141,9 +140,6 @@ export function createEarlyMateClient(
     },
     findWin(history): Promise<Position[] | null> {
       return request({ earlyMate: "findWin", history }, lineOf);
-    },
-    findWinFrom(history, move): Promise<Position[] | null> {
-      return request({ earlyMate: "findWinFrom", history, move }, lineOf);
     },
     reset(): void {
       if (pending.size > 0) {

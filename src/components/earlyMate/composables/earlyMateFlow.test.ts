@@ -32,7 +32,7 @@ const problem: EarlyMateProblem = {
   rightNatsu: [],
   rightMate: { G10: null },
   mistakes: [
-    { move: "O1", kind: "VCF", mate: 5, seq: "K8", line: "J8 K8 K10" },
+    { move: "O1", kind: "VCF", mate: 3, seq: "K8", line: "J8 K8 K10" },
   ],
   losing: [],
 };
@@ -51,7 +51,8 @@ interface Harness {
   said: GuideLine[];
   records: RecordDelta[];
   cutins: FlowCutin[];
-  findWinFrom: ReturnType<typeof vi.fn>;
+  reply: ReturnType<typeof vi.fn>;
+  findWin: ReturnType<typeof vi.fn>;
   reset: ReturnType<typeof vi.fn>;
   lastSaid: () => string | null;
 }
@@ -60,10 +61,11 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
   const said: GuideLine[] = [];
   const records: RecordDelta[] = [];
   const cutins: FlowCutin[] = [];
-  const findWinFrom = vi.fn(() => Promise.resolve<Position[] | null>(null));
+  const reply = vi.fn(() => Promise.resolve<Position | null>(null));
+  const findWin = vi.fn(() => Promise.resolve<Position[] | null>(null));
   const reset = vi.fn();
   const flow = createEarlyMateFlow({
-    searcher: { findWinFrom, reset },
+    engine: { reply, findWin, reset },
     say: (line) => said.push(line),
     record: (_problem, delta) => records.push(delta),
     cutin: (type) => cutins.push(type),
@@ -79,7 +81,8 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
     said,
     records,
     cutins,
-    findWinFrom,
+    reply,
+    findWin,
     reset,
     lastSaid: () => said[said.length - 1]?.text ?? null,
   };
@@ -169,7 +172,7 @@ describe("earlyMateFlow: 受け（第 1 段）", () => {
     expect(hasMark(h.flow.marks.value, "mistake", pos("O1"))).toBe(true);
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 1 }]);
     expect(h.lastSaid()).toBe(
-      "正解！G10 なら即詰みは無いよ。O1 だと 5 手で詰まされちゃう",
+      "正解！G10 なら即詰みは無いよ。O1 だと 3 手で詰まされちゃう",
     );
     expect(h.flow.canPlace.value).toBe(false);
     expect(h.flow.canStartMate.value).toBe(true);
@@ -191,11 +194,12 @@ describe("earlyMateFlow: 受け（第 1 段）", () => {
     await h.flow.place(pos("G10"));
     h.flow.startMate();
     expect(h.flow.stones.value).toHaveLength(MATE_START.split(" ").length);
-    h.flow.hint();
+    await h.flow.hint();
+    expect(h.findWin).not.toHaveBeenCalled();
     expect(hasMark(h.flow.marks.value, "hint", pos(WIN_LINE[0] ?? ""))).toBe(
       true,
     );
-    expect(h.findWinFrom).not.toHaveBeenCalled();
+    expect(h.reply).not.toHaveBeenCalled();
   });
 
   it("禁手は答えにしない: 受け待ちのまま、印と台詞だけ出す", async () => {
@@ -232,7 +236,9 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     expect(labels(h)).not.toContain("G10:正");
     expect(h.flow.marks.value).toEqual([]);
     expect(h.records[1]).toEqual({ mateTried: 1 });
-    expect(h.lastSaid()).toBe("O1 と受けた場合の局面だよ。黒で詰ませてみよう");
+    expect(h.lastSaid()).toBe(
+      "O1 と受けた場合の局面だよ。黒で詰ませてみよう。最短は 3 手",
+    );
   });
 
   it("利用者が選んだ誤着なら「受けた局面」と言う", async () => {
@@ -240,7 +246,9 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     h.flow.start(problem);
     await h.flow.place(pos("O1"));
     h.flow.startMate();
-    expect(h.lastSaid()).toBe("O1 と受けた局面だよ。黒で詰ませてみよう");
+    expect(h.lastSaid()).toBe(
+      "O1 と受けた局面だよ。黒で詰ませてみよう。最短は 3 手",
+    );
   });
 
   it("認められた手を打つと、受けの応手が置かれ、続きを打てる。棒四で終了し、達成を記録する", async () => {
@@ -262,7 +270,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     await h.flow.place(pos("K10"));
     expect(h.flow.phase.value).toBe("done");
     expect(h.flow.stones.value).toHaveLength(13);
-    expect(h.lastSaid()).toBe("棒四ができたね。これで詰みだよ");
+    expect(h.lastSaid()).toBe("棒四ができたね。3 手で詰み、最短だよ");
     expect(h.flow.statement.value).toBe("詰み。");
     expect(h.flow.finished.value).toBe(true);
     expect(h.records[2]).toEqual({ mateSolved: 1, mateShortest: 1 });
@@ -274,22 +282,197 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     await h.flow.place(pos("K10"));
     expect(h.flow.phase.value).toBe("done");
     expect(h.records[2]).toEqual({ mateSolved: 1, mateShortest: 1 });
-    expect(h.findWinFrom).not.toHaveBeenCalled();
+    expect(h.reply).not.toHaveBeenCalled();
   });
 
-  it("四でも三でもない手は認めず、盤は変えない", async () => {
+  it("手順に無い手（四でも三でもない手も）も打たせ、CPU の受けを置く", async () => {
+    const h = harness();
+    await toMate(h);
+    h.reply.mockResolvedValue(pos("G8"));
+    await h.flow.place(pos("A15"));
+    expect(h.reply).toHaveBeenCalledWith(`${MATE_START} A15`);
+    expect(labels(h)).toContain("A15:11");
+    expect(labels(h)).toContain("G8:12");
+    expect(h.lastSaid()).toBe("相手は G8 と受けたよ。続けて攻めよう");
+    expect(h.flow.phase.value).toBe("mate");
+  });
+
+  it("手順から外れた後に詰ませると、手数と最短を言い、達成だけ記録する（最短は記録しない）", async () => {
+    const h = harness();
+    await toMate(h);
+    // 黒 A15 → 白 G8（三の左端を止める）→ 黒 J8 で四、白 K8 → 黒 K10 で棒四
+    h.reply.mockResolvedValueOnce(pos("G8")).mockResolvedValueOnce(pos("K8"));
+    await h.flow.place(pos("A15"));
+    await h.flow.place(pos("J8"));
+    await h.flow.place(pos("K10"));
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.lastSaid()).toBe("棒四ができたね。5 手で詰みだよ（最短は 3 手）");
+    expect(h.records[2]).toEqual({ mateSolved: 1 });
+  });
+
+  it("CPU の手が取れなければ、利用者の手を取り消す。続けて取れなければ、やり直しを促す", async () => {
     const h = harness();
     await toMate(h);
     await h.flow.place(pos("A15"));
     expect(h.flow.stones.value).toHaveLength(10);
-    expect(h.lastSaid()).toBe("その手だと詰み筋が見えないよ");
-    expect(h.findWinFrom).not.toHaveBeenCalled();
+    expect(h.lastSaid()).toBe("うまく考えられなかったよ。もう一度打ってね");
+    await h.flow.place(pos("A15"));
+    expect(h.lastSaid()).toBe("うまく考えられなかったよ。やり直してみよう");
+    expect(h.flow.canPlace.value).toBe(true);
+  });
+
+  it("CPU の手が石のある点なら、取れなかった扱いにする", async () => {
+    const h = harness();
+    await toMate(h);
+    h.reply.mockResolvedValue(pos("H8"));
+    await h.flow.place(pos("A15"));
+    expect(h.flow.stones.value).toHaveLength(10);
+  });
+
+  describe("CPU に勝たれる", () => {
+    // 黒が静かな手を続ける間に、白が C3 D3 E3（活三）→ F3（棒四。五の点は B3 と G3）
+    async function loseByStraightFour(h: Harness): Promise<void> {
+      h.reply
+        .mockResolvedValueOnce(pos("C3"))
+        .mockResolvedValueOnce(pos("D3"))
+        .mockResolvedValueOnce(pos("E3"))
+        .mockResolvedValueOnce(pos("F3"));
+      for (const move of ["A15", "D15", "G15", "K15"]) {
+        // oxlint-disable-next-line no-await-in-loop
+        await h.flow.place(pos(move));
+      }
+    }
+
+    it("CPU が止められない四を作ると失敗（ざんねん）。盤は打てず、ヒントも使えない", async () => {
+      const h = harness();
+      await toMate(h);
+      await loseByStraightFour(h);
+      expect(h.flow.phase.value).toBe("lost");
+      expect(h.cutins).toEqual(["win", "lose"]);
+      expect(h.lastSaid()).toBe("相手に棒四を作られちゃった。やり直してみよう");
+      expect(h.flow.statement.value).toBe("相手の勝ち。");
+      expect(h.flow.canPlace.value).toBe(false);
+      expect(h.flow.canHint.value).toBe(false);
+      expect(h.flow.canRetry.value).toBe(true);
+    });
+
+    it("やり直すと詰みの最初の局面から。記録は続け、自力で詰ませれば達成になる", async () => {
+      const h = harness();
+      await toMate(h);
+      await loseByStraightFour(h);
+      h.flow.retry();
+      expect(h.flow.phase.value).toBe("mate");
+      expect(h.flow.stones.value).toHaveLength(MATE_START.split(" ").length);
+      await h.flow.place(pos("J8"));
+      await h.flow.place(pos("K10"));
+      expect(h.records).toEqual([
+        { defenseTried: 1, defenseRight: 1 },
+        { mateTried: 1 },
+        { mateSolved: 1, mateShortest: 1 },
+      ]);
+    });
+
+    it("相手が四を打ったら、止めない手は打たせない", async () => {
+      // 白 A1 C1 E1 O1 に B1 を足すと四（五の点は D1）
+      const h = harness();
+      await toMate(h);
+      h.reply.mockResolvedValueOnce(pos("B1"));
+      await h.flow.place(pos("A15"));
+      expect(h.lastSaid()).toBe("相手は B1 で四を打ったよ。まず止めよう");
+      await h.flow.place(pos("A14"));
+      expect(h.lastSaid()).toBe("相手の四を止めないと負けちゃうよ");
+      expect(h.flow.phase.value).toBe("mate");
+    });
+  });
+
+  describe("手順から外れた後のヒント・手順を見る", () => {
+    /** 黒 A15 → 白 G8 で手順から外れた局面にする。 */
+    async function offLine(h: Harness): Promise<void> {
+      await toMate(h);
+      h.reply.mockResolvedValueOnce(pos("G8"));
+      await h.flow.place(pos("A15"));
+    }
+
+    it("局面の勝ち手順を探して、その初手を示す。続けて手順どおりなら探し直さない", async () => {
+      const h = harness();
+      await offLine(h);
+      h.findWin.mockResolvedValue(["J8", "K8", "K10"].map(pos));
+      await h.flow.hint();
+      expect(h.findWin).toHaveBeenCalledWith(`${MATE_START} A15 G8`);
+      expect(hasMark(h.flow.marks.value, "hint", pos("J8"))).toBe(true);
+      h.reply.mockResolvedValueOnce(pos("K8"));
+      await h.flow.place(pos("J8"));
+      await h.flow.hint();
+      expect(h.findWin).toHaveBeenCalledOnce();
+      expect(hasMark(h.flow.marks.value, "hint", pos("K10"))).toBe(true);
+    });
+
+    it("見つからなければ示せないと言い、記録はヒント扱いにしない。次の着手まで探し直さない", async () => {
+      const h = harness();
+      await offLine(h);
+      await h.flow.hint();
+      expect(h.lastSaid()).toBe(
+        "ここからの詰み筋は示せないよ。やり直して手順を見よう",
+      );
+      expect(h.flow.canHint.value).toBe(false);
+      await h.flow.hint();
+      expect(h.findWin).toHaveBeenCalledOnce();
+      // ヒントを使っていないので、このまま詰ませれば達成
+      h.reply.mockResolvedValueOnce(pos("K8"));
+      await h.flow.place(pos("J8"));
+      expect(h.flow.canHint.value).toBe(true);
+      await h.flow.place(pos("K10"));
+      expect(h.records[2]).toEqual({ mateSolved: 1 });
+    });
+
+    it("相手が四を打った局面では、探さずに止めの点を示す", async () => {
+      const h = harness();
+      await toMate(h);
+      h.reply.mockResolvedValueOnce(pos("B1"));
+      await h.flow.place(pos("A15"));
+      await h.flow.hint();
+      expect(h.findWin).not.toHaveBeenCalled();
+      expect(hasMark(h.flow.marks.value, "hint", pos("D1"))).toBe(true);
+    });
+
+    it("探した手順の初手が打てない手（相手の四を止めない）なら、示せない", async () => {
+      const h = harness();
+      await toMate(h);
+      h.reply.mockResolvedValueOnce(pos("B1"));
+      await h.flow.place(pos("A15"));
+      // 止めの点は盤から決まるので、探索の手順は使わない（ここでは探索を呼ばない）
+      h.findWin.mockResolvedValue(["J8"].map(pos));
+      await h.flow.hint();
+      expect(hasMark(h.flow.marks.value, "hint", pos("D1"))).toBe(true);
+    });
+
+    it("手順を見るは、探した手順の受けを使い、CPU に手を求めない", async () => {
+      const h = harness();
+      await offLine(h);
+      h.reply.mockClear();
+      h.findWin.mockResolvedValue(["J8", "K8", "K10"].map(pos));
+      await h.flow.replay();
+      expect(h.reply).not.toHaveBeenCalled();
+      expect(h.flow.phase.value).toBe("done");
+      expect(h.lastSaid()).toBe("棒四ができたね。これで詰みだよ");
+      expect(h.records).toHaveLength(2);
+    });
+
+    it("手順を見るで手順が無ければ、示せないと言う", async () => {
+      const h = harness();
+      await offLine(h);
+      await h.flow.replay();
+      expect(h.lastSaid()).toBe(
+        "ここからの詰み筋は示せないよ。やり直して手順を見よう",
+      );
+      expect(h.flow.phase.value).toBe("mate");
+    });
   });
 
   it("ヒントは勝ち手順の初手に印を出す。使うと達成は記録しない", async () => {
     const h = harness();
     await toMate(h);
-    h.flow.hint();
+    await h.flow.hint();
     expect(hasMark(h.flow.marks.value, "hint", pos("J8"))).toBe(true);
     expect(h.lastSaid()).toBe("J8 はどうかな");
 
@@ -302,22 +485,22 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
   it("探索の結果を待つ間は、盤もヒントも止める", async () => {
     const h = harness();
     await toMate(h);
-    let release: (line: Position[] | null) => void = () => undefined;
-    h.findWinFrom.mockImplementation(
+    let release: (move: Position | null) => void = () => undefined;
+    h.reply.mockImplementation(
       () =>
-        new Promise<Position[] | null>((resolve) => {
+        new Promise<Position | null>((resolve) => {
           release = resolve;
         }),
     );
-    // 手順と違う三（G8。H8 I8 と並ぶ）は、探索の結果を待つ
+    // 手順と違う三（G8。H8 I8 と並ぶ）は、CPU の受けを待つ
     const placing = h.flow.place(parseMove("G8"));
     await Promise.resolve();
     expect(h.flow.canPlace.value).toBe(false);
     expect(h.flow.canHint.value).toBe(false);
-    release(null);
+    release(pos("F8"));
     await placing;
     expect(h.flow.canPlace.value).toBe(true);
-    expect(h.lastSaid()).toBe("その手だと詰み筋が見えないよ");
+    expect(h.lastSaid()).toBe("相手は F8 と受けたよ。続けて攻めよう");
   });
 
   it("再生の間に、2 本目の再生や着手が入っても、棋譜は壊れない", async () => {
@@ -355,7 +538,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
       { mateTried: 1 },
     ]);
     // 手順も最初から
-    h.flow.hint();
+    await h.flow.hint();
     expect(hasMark(h.flow.marks.value, "hint", pos(WIN_LINE[0] ?? ""))).toBe(
       true,
     );
@@ -365,7 +548,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     const h = harness();
     await toMate(h);
     await h.flow.place(pos("J8"));
-    h.flow.hint();
+    await h.flow.hint();
     h.flow.retry();
     expect(h.flow.phase.value).toBe("mate");
     await h.flow.place(pos("J8"));
@@ -421,7 +604,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
   it("詰みの最初の局面でヒントを見ただけなら、盤は最初の局面なので受け待ちに戻る", async () => {
     const h = harness();
     await toMate(h);
-    h.flow.hint();
+    await h.flow.hint();
     h.flow.retry();
     expect(h.flow.phase.value).toBe("defense");
   });
@@ -429,17 +612,17 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
   it("詰みの最初の局面でも、判定を待つ間のやり直しは詰みの最初の局面に戻る", async () => {
     const h = harness();
     await toMate(h);
-    let release: (line: Position[] | null) => void = () => undefined;
-    h.findWinFrom.mockImplementation(
+    let release: (move: Position | null) => void = () => undefined;
+    h.reply.mockImplementation(
       () =>
-        new Promise<Position[] | null>((resolve) => {
+        new Promise<Position | null>((resolve) => {
           release = resolve;
         }),
     );
     const placing = h.flow.place(parseMove("G8"));
     await Promise.resolve();
     h.flow.retry();
-    release(null);
+    release(pos("F8"));
     await placing;
     expect(h.flow.phase.value).toBe("mate");
     expect(h.flow.stones.value).toHaveLength(MATE_START.split(" ").length);
@@ -451,7 +634,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     const counterFour: EarlyMateProblem = {
       ...problem,
       mistakes: [
-        { move: "O1", kind: "VCF", mate: 5, seq: "K8", line: "J8 B1 D1" },
+        { move: "O1", kind: "VCF", mate: 3, seq: "K8", line: "J8 B1 D1" },
       ],
     };
     const h = harness();
@@ -468,9 +651,21 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
       ...problem,
       mistakes: [
         ...problem.mistakes,
-        { move: "N1", kind: "VCF", mate: 5, seq: "K8", line: "J8 K8 K10" },
+        { move: "N1", kind: "VCF", mate: 3, seq: "K8", line: "J8 K8 K10" },
       ],
     };
+
+    it("1 つ詰ませたら、詰みの台詞に続けて、次の誤着を案内する", async () => {
+      const h = harness();
+      h.flow.start(two);
+      await h.flow.place(pos("G10"));
+      h.flow.startMate();
+      await h.flow.place(pos("K10"));
+      expect(h.flow.phase.value).toBe("answered");
+      expect(h.lastSaid()).toBe(
+        "棒四ができたね。1 手で詰み、最短だよ。N1 と受けた場合も詰ませてみよう",
+      );
+    });
 
     it("1 つ詰ませた後のやり直しは、その誤着の詰みの最初に戻る", async () => {
       const h = harness();

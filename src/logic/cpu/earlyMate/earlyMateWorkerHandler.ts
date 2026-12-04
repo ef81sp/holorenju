@@ -13,7 +13,7 @@ import { createBoardFromRecord } from "@/logic/gameRecordParser";
 
 import { encodeEvalOptions, type WasmSearchEngine } from "../wasm/searchEngine";
 import { EARLY_MATE_REPLY } from "./earlyMateLimits";
-import { findHintLine, findWinFrom } from "./findWin";
+import { findHintLine } from "./findWin";
 
 /**
  * @param getEngine WASM を読み込んで探索エンジンを返す（worker 側でキャッシュする）
@@ -67,22 +67,9 @@ export async function handleEarlyMateRequest(
         console.error("Early Mate Worker error:", error);
         return { mode: "earlyMateLine", requestId, line: null };
       }
-    case "findWinFrom":
-      break;
     default: {
       const exhaustive: never = request;
       return exhaustive;
     }
-  }
-  try {
-    const engine = await getEngine();
-    const { board, nextColor } = createBoardFromRecord(request.history);
-    const attacker = nextColor as "black" | "white";
-    const line = findWinFrom(board, attacker, request.move, engine);
-    return { mode: "earlyMateLine", requestId, line };
-  } catch (error) {
-    // 探索の失敗は「手順なし」で返す（画面は「見つからない」として扱う）。
-    console.error("Early Mate Worker error:", error);
-    return { mode: "earlyMateLine", requestId, line: null };
   }
 }
