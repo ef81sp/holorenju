@@ -246,6 +246,8 @@ export function statementOf(
       return `${SIDE_NAME[attackSideOf(problem)]}番。詰ませよ。`;
     case "done":
       return "詰み。";
+    case "lost":
+      return "相手の勝ち。";
     default: {
       const exhaustive: never = phase;
       return exhaustive;

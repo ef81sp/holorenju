@@ -17,6 +17,7 @@ import {
   EMPTY_RECORD,
   type EarlyMateRecord,
   isUntried,
+  normalizeRecord,
   type RecordDelta,
 } from "@/logic/earlyMate/earlyMateRecord";
 import { positionKeyOf } from "@/logic/earlyMate/problemCode";
@@ -30,7 +31,13 @@ function load(): Records {
     const stored = localStorage.getItem(EARLY_MATE_PROGRESS_KEY);
     const parsed: unknown = stored ? JSON.parse(stored) : null;
     if (typeof parsed === "object" && parsed !== null) {
-      return parsed as Records;
+      // 古い形の記録（後から足した項目が無い）も、ここで今の形にそろえる
+      return Object.fromEntries(
+        Object.entries(parsed).map(([key, record]) => [
+          key,
+          normalizeRecord(record),
+        ]),
+      );
     }
   } catch {
     console.warn("序盤即詰み問題の記録を読み込めませんでした");
@@ -54,6 +61,8 @@ export interface EarlyMateSummary {
   defenseRight: number;
   /** 詰みを 1 回でも自力で達成した問題の数 */
   mateSolved: number;
+  /** 詰みを 1 回でも自力で、最短で達成した問題の数 */
+  mateShortest: number;
 }
 
 export const useEarlyMateProgressStore = defineStore(
@@ -93,6 +102,7 @@ export const useEarlyMateProgressStore = defineStore(
         tried: all.filter((r) => !isUntried(r)).length,
         defenseRight: all.filter((r) => r.defenseRight > 0).length,
         mateSolved: all.filter((r) => r.mateSolved > 0).length,
+        mateShortest: all.filter((r) => r.mateShortest > 0).length,
       };
     }
 

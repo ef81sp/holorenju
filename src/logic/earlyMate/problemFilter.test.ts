@@ -119,9 +119,21 @@ describe("filterProblems", () => {
   it("記録: 未挑戦のみ・受けが未正解のみ・詰みが未達成のみ", () => {
     const records: Record<number, EarlyMateRecord> = {
       // 1: 受けを当て、詰みも自力で達成
-      1: { defenseTried: 1, defenseRight: 1, mateTried: 1, mateSolved: 1 },
+      1: {
+        defenseTried: 1,
+        defenseRight: 1,
+        mateTried: 1,
+        mateSolved: 1,
+        mateShortest: 0,
+      },
       // 2: 受けを外し、詰みは始めたが未達成
-      2: { defenseTried: 2, defenseRight: 0, mateTried: 1, mateSolved: 0 },
+      2: {
+        defenseTried: 2,
+        defenseRight: 0,
+        mateTried: 1,
+        mateSolved: 0,
+        mateShortest: 0,
+      },
       // 3: 未挑戦
     };
     const get = (p: EarlyMateProblem): EarlyMateRecord =>

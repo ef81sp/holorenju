@@ -99,7 +99,13 @@ describe("EarlyMatePlayer", () => {
       localStorage.getItem(EARLY_MATE_PROGRESS_KEY) ?? "{}",
     ) as Record<string, unknown>;
     expect(Object.values(saved)).toEqual([
-      { defenseTried: 1, defenseRight: 1, mateTried: 1, mateSolved: 0 },
+      {
+        defenseTried: 1,
+        defenseRight: 1,
+        mateTried: 1,
+        mateSolved: 0,
+        mateShortest: 0,
+      },
     ]);
   }, 60_000);
 

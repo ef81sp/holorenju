@@ -265,7 +265,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     expect(h.lastSaid()).toBe("棒四ができたね。これで詰みだよ");
     expect(h.flow.statement.value).toBe("詰み。");
     expect(h.flow.finished.value).toBe(true);
-    expect(h.records[2]).toEqual({ mateSolved: 1 });
+    expect(h.records[2]).toEqual({ mateSolved: 1, mateShortest: 1 });
   });
 
   it("手順を飛ばして、いきなり棒四を打っても終了する", async () => {
@@ -273,7 +273,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     await toMate(h);
     await h.flow.place(pos("K10"));
     expect(h.flow.phase.value).toBe("done");
-    expect(h.records[2]).toEqual({ mateSolved: 1 });
+    expect(h.records[2]).toEqual({ mateSolved: 1, mateShortest: 1 });
     expect(h.findWinFrom).not.toHaveBeenCalled();
   });
 
@@ -388,7 +388,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     expect(h.records).toEqual([
       { defenseTried: 1, defenseRight: 1 },
       { mateTried: 1 },
-      { mateSolved: 1 },
+      { mateSolved: 1, mateShortest: 1 },
     ]);
   });
 

@@ -7,7 +7,6 @@
  */
 import { computed, nextTick, ref } from "vue";
 
-import type { EarlyMateRecord } from "@/logic/earlyMate/earlyMateRecord";
 import type { EarlyMateProblem, ThreeShape } from "@/types/earlyMate";
 
 import CloseIcon from "@/assets/icons/close.svg?component";
@@ -17,6 +16,10 @@ import {
   defenseSideOf,
   shortestMateOf,
 } from "@/logic/earlyMate/earlyMateProblem";
+import {
+  type EarlyMateRecord,
+  mateMarkOf,
+} from "@/logic/earlyMate/earlyMateRecord";
 import {
   jushuCounts,
   type ProblemFilter,
@@ -58,7 +61,12 @@ function markState(done: number, tried: number): "done" | "tried" | "none" {
   }
   return tried > 0 ? "tried" : "none";
 }
-const MARK_TEXT = { done: "済み", tried: "挑戦のみ", none: "未挑戦" } as const;
+const MARK_TEXT = {
+  shortest: "最短で済み",
+  done: "済み",
+  tried: "挑戦のみ",
+  none: "未挑戦",
+} as const;
 
 const rows = computed(() =>
   filtered.map((problem) => {
@@ -68,7 +76,7 @@ const rows = computed(() =>
       side: defenseSideOf(problem),
       mate: shortestMateOf(problem),
       defense: markState(record.defenseRight, record.defenseTried),
-      mateState: markState(record.mateSolved, record.mateTried),
+      mateState: mateMarkOf(record),
     };
   }),
 );
@@ -232,7 +240,7 @@ defineExpose({
             class="row-mark"
             :class="`row-mark--${row.mateState}`"
           >
-            詰み
+            {{ row.mateState === "shortest" ? "詰み・最短" : "詰み" }}
             <span class="visually-hidden">{{ MARK_TEXT[row.mateState] }}</span>
           </span>
         </button>
@@ -398,7 +406,8 @@ defineExpose({
   color: var(--color-text-secondary);
 }
 
-.row-mark--done {
+.row-mark--done,
+.row-mark--shortest {
   border-color: var(--color-fubuki-600);
   background: var(--color-fubuki-600);
   color: var(--color-bg-white);

@@ -53,6 +53,7 @@ import {
   type EarlyMateSession,
   hasJustMated,
   isJustAnswered,
+  pliesFrom,
   type SessionEvent,
   type SessionPhase,
   step,
@@ -538,7 +539,10 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
         marks.value = [];
         history.value = `${before} ${formatMove(target)}`;
         line.value = [];
-        dispatch({ type: "mateDone" });
+        dispatch({
+          type: "mateDone",
+          plies: pliesFrom(mateStartHistory() ?? before, history.value),
+        });
         if (!replaying.value) {
           deps.cutin("win");
         }
