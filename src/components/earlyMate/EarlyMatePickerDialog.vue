@@ -57,6 +57,9 @@ const PROGRESS: { value: ProgressFilter; label: string }[] = [
 ];
 
 /** 一覧の印の読み上げ（`defenseMarkOf` / `mateMarkOf` の値ごと）。 */
+/** ★の縁取りの層（奥から）。影・白系・黒系の縁を重ね、いちばん上に★を置く */
+const STAR_LAYERS = ["shadow", "light", "dark", "fill"] as const;
+
 const MARK_TEXT = {
   shortest: "最短で済み",
   done: "済み",
@@ -237,11 +240,17 @@ defineExpose({
             :class="`row-mark--${row.mateState}`"
           >
             詰み
-            <StarIcon
+            <span
               v-if="row.mateState === 'shortest'"
               class="row-mark-star"
               aria-hidden="true"
-            />
+            >
+              <StarIcon
+                v-for="layer in STAR_LAYERS"
+                :key="layer"
+                :class="`star-layer star-layer--${layer}`"
+              />
+            </span>
             <span class="visually-hidden">{{ MARK_TEXT[row.mateState] }}</span>
           </span>
         </button>
@@ -419,23 +428,48 @@ defineExpose({
   position: relative;
 }
 
+/*
+ * ★の縁取りは、同じ★を太い線で重ねて描く（奥から 影 → 白系 → 黒系 → ★）。
+ * filter（drop-shadow）は使わない: 別の描画層になり、隣の「詰み」の文字の位置の
+ * 丸めが変わって縦にずれて見える
+ */
 .row-mark-star {
   position: absolute;
   top: calc(var(--size-6) * -1);
   right: calc(var(--size-6) * -1);
   width: var(--size-14);
   height: var(--size-14);
+}
+
+.star-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: visible;
-  color: var(--color-warning);
-  /*
-   * 地（バッジの青・行の白）のどちらでも浮くよう、濃い琥珀色で縁取る。
-   * filter（影）は使わない: 別の描画層になり、隣の「詰み」の文字の位置の丸めが
-   * 変わって縦にずれて見える
-   */
-  stroke: var(--color-warning-dark);
-  stroke-width: 70;
+  stroke: currentColor;
   stroke-linejoin: round;
-  paint-order: stroke;
+}
+
+.star-layer--shadow {
+  top: var(--size-1);
+  color: rgb(0 0 0 / 25%);
+  stroke-width: 200;
+}
+
+.star-layer--light {
+  color: var(--color-bg-white);
+  stroke-width: 150;
+}
+
+.star-layer--dark {
+  color: var(--color-text-primary);
+  stroke-width: 70;
+}
+
+.star-layer--fill {
+  color: var(--color-warning);
+  stroke: none;
 }
 
 .empty {
