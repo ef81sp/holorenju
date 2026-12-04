@@ -6,8 +6,11 @@ import { describe, expect, test } from "vitest";
 
 import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 
-import { preloadForbiddenWasm } from "../wasm/forbiddenAdapter";
-import { fivePoints, fourBlock, withStone } from "./coachBoard";
+import {
+  isForbiddenForBlack,
+  preloadForbiddenWasm,
+} from "../wasm/forbiddenAdapter";
+import { fivePoints, fourBlock, fourMoves, withStone } from "./coachBoard";
 
 await preloadForbiddenWasm();
 
@@ -60,5 +63,36 @@ describe("fivePoints / fourBlock", () => {
     );
     expect(fivePoints(board, "white")).toEqual([p("L9")]);
     expect(fourBlock(board, "white")).toEqual({ kind: "unstoppable" });
+  });
+});
+
+describe("fourMoves", () => {
+  test("四になる手を、相手の止める点と組で挙げる", () => {
+    // 黒 H8 I8 J8、左は白 G8。四になるのは K8（止めは L8）と L8（止めは K8）
+    const { board } = createBoardFromRecord("H8 G8 I8 A15 J8 O1");
+    expect(fourMoves(board, "black")).toEqual([
+      { point: p("K8"), four: { kind: "block", block: p("L8") } },
+      { point: p("L8"), four: { kind: "block", block: p("K8") } },
+    ]);
+  });
+
+  test("達四になる手は unstoppable", () => {
+    const { board } = createBoardFromRecord("H8 A1 I8 A15 J8 O1");
+    expect(
+      fourMoves(board, "black")
+        .filter(({ four }) => four.kind === "unstoppable")
+        .map(({ point }) => point),
+    ).toEqual(expect.arrayContaining([p("G8"), p("K8")]));
+  });
+
+  test("黒の禁手の点は挙げない", () => {
+    // K8 は横（H8 I8 J8、左は白 G8）と縦（K9 K10 K11、上は白 K12）の四四
+    const { board } = createBoardFromRecord(
+      "H8 G8 I8 K12 J8 A1 K9 A15 K10 O1 K11",
+    );
+    expect(isForbiddenForBlack(board, p("K8").row, p("K8").col)).toBe(true);
+    const points = fourMoves(board, "black").map(({ point }) => point);
+    expect(points).not.toContainEqual(p("K8"));
+    expect(points).toContainEqual(p("L8"));
   });
 });

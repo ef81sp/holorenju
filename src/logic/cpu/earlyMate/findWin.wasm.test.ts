@@ -25,7 +25,7 @@ import { WasmSearchEngine } from "../wasm/searchEngine";
 import { preloadThreatWasm } from "../wasm/threatAdapter";
 import { EARLY_MATE_LIMITS, type EarlyMateLimits } from "./earlyMateLimits";
 import { findWin, findWinFrom } from "./findWin";
-import { verifyLine } from "./verifyLine";
+import { isWellFormedLine, verifyLine } from "./verifyLine";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
@@ -93,6 +93,25 @@ describe("verifyLine", () => {
         true,
       );
       expect(verifyLine(board, attacker, line ?? [], engine, 0)).toBe(false);
+    });
+  });
+
+  test("形の検査（isWellFormedLine）は反撃の四を見ない: 崩れる手順でも形が整っていれば通す", () => {
+    at(BROKEN_HISTORY, (board, attacker) => {
+      const line = "I8 K8 H7 G6 I7 K7 H6 H4 K9".split(" ").map(parseMove);
+      expect(isWellFormedLine(board, attacker, line)).toBe(true);
+      expect(verifyLine(board, attacker, line, engine, AMPLE_MS)).toBe(false);
+    });
+  });
+
+  test("攻め手の後に相手の五の点が残る手順は、形の検査でも通さない", () => {
+    // 白 A1〜A4 の四（五の点は A5）を止めずに、黒が K8 を打つ
+    at("H8 A1 I8 A2 J8 A3 B15 A4", (board, attacker) => {
+      const line = [parseMove("K8")];
+      expect(isWellFormedLine(board, attacker, line)).toBe(false);
+      expect(verifyLine(board, attacker, line, engine, AMPLE_MS)).toBe(false);
+      // 止めれば通る
+      expect(isWellFormedLine(board, attacker, [parseMove("A5")])).toBe(true);
     });
   });
 
