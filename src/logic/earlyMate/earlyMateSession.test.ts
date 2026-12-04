@@ -6,6 +6,8 @@ import {
   createSession,
   currentMistake,
   isJustAnswered,
+  pliesFrom,
+  retryTargetOf,
   type EarlyMateSession,
   type SessionEvent,
   step,
@@ -121,10 +123,131 @@ describe("earlyMateSession", () => {
     const { session, records } = run(problem, [
       answer(problem, "G9"),
       { type: "startMate" },
-      { type: "mateDone" },
+      { type: "mateDone", plies: 9 },
     ]);
     expect(session.phase).toBe("done");
+    expect(records[2]).toEqual({ mateSolved: 1, mateShortest: 1 });
+  });
+
+  it("詰み手数より長くかかって詰ませると、達成だけで最短は記録しない", () => {
+    const { records } = run(problem, [
+      answer(problem, "G9"),
+      { type: "startMate" },
+      { type: "mateDone", plies: 11 },
+    ]);
     expect(records[2]).toEqual({ mateSolved: 1 });
+  });
+
+  it("詰み手数ちょうどなら最短", () => {
+    const { records } = run(problem, [
+      answer(problem, "G9"),
+      { type: "startMate" },
+      { type: "mateDone", plies: m1.mate },
+    ]);
+    expect(records[2]).toEqual({ mateSolved: 1, mateShortest: 1 });
+  });
+
+  describe("CPU に勝たれる（lost）", () => {
+    const lost = (): EarlyMateSession =>
+      run(problem, [
+        answer(problem, "G9"),
+        { type: "startMate" },
+        { type: "lost" },
+      ]).session;
+
+    it("詰みの途中で CPU に勝たれると lost。記録は出さない", () => {
+      const { session, records } = run(problem, [
+        answer(problem, "G9"),
+        { type: "startMate" },
+        { type: "lost" },
+      ]);
+      expect(session.phase).toBe("lost");
+      expect(records).toHaveLength(2);
+    });
+
+    it("lost から詰みを出し直すと、同じ誤着の詰みに戻る。記録は続ける（自力なら達成になる）", () => {
+      const again = step(lost(), { type: "restartMate" });
+      expect(again.record).toBeNull();
+      expect(again.session.phase).toBe("mate");
+      expect(currentMistake(again.session)).toEqual(m1);
+      expect(
+        step(again.session, { type: "mateDone", plies: 9 }).record,
+      ).toEqual({ mateSolved: 1, mateShortest: 1 });
+    });
+
+    it("ヒントを使った後に負けて出し直しても、自力の記録には戻らない", () => {
+      const helped = run(problem, [
+        answer(problem, "G9"),
+        { type: "startMate" },
+        { type: "help" },
+        { type: "lost" },
+        { type: "restartMate" },
+        { type: "mateDone", plies: 9 },
+      ]);
+      expect(helped.records).toHaveLength(2);
+    });
+
+    it("詰みの途中でなければ lost は何も変えない。lost でなければ restartMate も", () => {
+      const answered = run(problem, [answer(problem, "G9")]).session;
+      expect(step(answered, { type: "lost" }).session).toBe(answered);
+      expect(step(answered, { type: "restartMate" }).session).toBe(answered);
+    });
+  });
+
+  describe("retryTargetOf（やり直すの行き先）", () => {
+    it("詰みの途中: イベントなしで詰みの最初の局面へ", () => {
+      const mating = run(problem, [
+        answer(problem, "G9"),
+        { type: "startMate" },
+      ]).session;
+      expect(retryTargetOf(mating, false)).toEqual({
+        event: null,
+        show: "mateStart",
+      });
+    });
+
+    it("詰みの最初の局面: 受け待ちへ", () => {
+      const mating = run(problem, [
+        answer(problem, "G9"),
+        { type: "startMate" },
+      ]).session;
+      expect(retryTargetOf(mating, true)).toEqual({
+        event: { type: "retry" },
+        show: "defense",
+      });
+    });
+
+    it("lost: 詰みの最初の局面へ（restartMate）", () => {
+      const lost = run(problem, [
+        answer(problem, "G9"),
+        { type: "startMate" },
+        { type: "lost" },
+      ]).session;
+      expect(retryTargetOf(lost, false)).toEqual({
+        event: { type: "restartMate" },
+        show: "mateStart",
+      });
+    });
+
+    it("詰ませた後: いま詰ませた詰みの最初の局面へ（retryMate）", () => {
+      const done = run(problem, [
+        answer(problem, "G9"),
+        { type: "startMate" },
+        { type: "mateDone", plies: 9 },
+      ]).session;
+      expect(retryTargetOf(done, false)).toEqual({
+        event: { type: "retryMate" },
+        show: "mateStart",
+      });
+    });
+
+    it("答え合わせ（まだ詰ませていない）: 受け待ちへ", () => {
+      const answered = run(problem, [answer(problem, "G9")]).session;
+      expect(retryTargetOf(answered, false)).toEqual({
+        event: { type: "retry" },
+        show: "defense",
+      });
+    });
   });
 
   it("ヒントや手順の再生を使うと、達成の記録は出ない", () => {
@@ -132,7 +255,7 @@ describe("earlyMateSession", () => {
       answer(problem, "G9"),
       { type: "startMate" },
       { type: "help" },
-      { type: "mateDone" },
+      { type: "mateDone", plies: 9 },
     ]);
     expect(session.phase).toBe("done");
     expect(records).toHaveLength(2);
@@ -164,7 +287,7 @@ describe("earlyMateSession", () => {
       { type: "retry" },
       answer(problem, "G9"),
       { type: "startMate" },
-      { type: "mateDone" },
+      { type: "mateDone", plies: 9 },
     ]);
     expect(session.phase).toBe("done");
     expect(session.answer?.move).toBe("G9");
@@ -177,14 +300,14 @@ describe("earlyMateSession", () => {
       session: answered,
       record: null,
     });
-    expect(step(answered, { type: "mateDone" })).toEqual({
+    expect(step(answered, { type: "mateDone", plies: 9 })).toEqual({
       session: answered,
       record: null,
     });
     const done = run(problem, [
       answer(problem, "G9"),
       { type: "startMate" },
-      { type: "mateDone" },
+      { type: "mateDone", plies: 9 },
     ]).session;
     expect(step(done, { type: "startMate" })).toEqual({
       session: done,
@@ -196,7 +319,7 @@ describe("earlyMateSession", () => {
     const { session } = run(problem, [
       answer(problem, "G9"),
       { type: "startMate" },
-      { type: "mateDone" },
+      { type: "mateDone", plies: 9 },
       { type: "retry" },
     ]);
     expect(session.phase).toBe("defense");
@@ -207,16 +330,16 @@ describe("earlyMateSession", () => {
     const { session, records } = run(problem, [
       answer(problem, "G9"),
       { type: "startMate" },
-      { type: "mateDone" },
+      { type: "mateDone", plies: 9 },
       { type: "retryMate" },
-      { type: "mateDone" },
+      { type: "mateDone", plies: 9 },
     ]);
     expect(session.phase).toBe("done");
     expect(session.answer?.move).toBe("G9");
     expect(records).toEqual([
       { defenseTried: 1, defenseRight: 1 },
       { mateTried: 1 },
-      { mateSolved: 1 },
+      { mateSolved: 1, mateShortest: 1 },
     ]);
   });
 
@@ -257,7 +380,7 @@ describe("earlyMateSession", () => {
       const afterFirst = run(two, [
         answer(two, "G9"),
         { type: "startMate" },
-        { type: "mateDone" },
+        { type: "mateDone", plies: 9 },
       ]);
       expect(afterFirst.session.phase).toBe("answered");
       expect(isJustAnswered(afterFirst.session)).toBe(false);
@@ -272,7 +395,7 @@ describe("earlyMateSession", () => {
       const first = run(two, [
         answer(two, "G9"),
         { type: "startMate" },
-        { type: "mateDone" },
+        { type: "mateDone", plies: 9 },
       ]);
       expect(first.session.phase).toBe("answered");
       expect(currentMistake(first.session)).toEqual(m2);
@@ -280,9 +403,9 @@ describe("earlyMateSession", () => {
       const second = run(two, [
         answer(two, "G9"),
         { type: "startMate" },
-        { type: "mateDone" },
+        { type: "mateDone", plies: 9 },
         { type: "startMate" },
-        { type: "mateDone" },
+        { type: "mateDone", plies: 9 },
       ]);
       expect(second.session.phase).toBe("done");
 
@@ -293,8 +416,15 @@ describe("earlyMateSession", () => {
       expect(second.records).toEqual([
         { defenseTried: 1, defenseRight: 1 },
         { mateTried: 1 },
-        { mateSolved: 1 },
+        { mateSolved: 1, mateShortest: 1 },
       ]);
     });
+  });
+});
+
+describe("pliesFrom", () => {
+  it("詰みの最初の局面からの手数（両者の手）", () => {
+    expect(pliesFrom("H8 H9 I9", "H8 H9 I9 A1 B2 C3")).toBe(3);
+    expect(pliesFrom("H8 H9 I9", "H8 H9 I9")).toBe(0);
   });
 });

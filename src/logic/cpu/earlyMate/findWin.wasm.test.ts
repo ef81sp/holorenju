@@ -23,9 +23,14 @@ import { preloadForbiddenWasm } from "../wasm/forbiddenAdapter";
 import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
 import { preloadThreatWasm } from "../wasm/threatAdapter";
-import { EARLY_MATE_LIMITS, type EarlyMateLimits } from "./earlyMateLimits";
-import { findWin, findWinFrom } from "./findWin";
-import { verifyLine } from "./verifyLine";
+import {
+  EARLY_MATE_HINT_LIMITS,
+  EARLY_MATE_LIMITS,
+  type EarlyMateLimits,
+  worstHintMs,
+} from "./earlyMateLimits";
+import { findHintLine, findWin, findWinRaw } from "./findWin";
+import { isWellFormedLine, verifyLine } from "./verifyLine";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
@@ -44,8 +49,6 @@ const AMPLE: EarlyMateLimits = {
   miseVcf: { ...EARLY_MATE_LIMITS.miseVcf, timeLimit: AMPLE_MS },
   vcf: { ...EARLY_MATE_LIMITS.vcf, timeLimit: AMPLE_MS },
   vct: { ...EARLY_MATE_LIMITS.vct, timeLimit: AMPLE_MS },
-  vcfFrom: { ...EARLY_MATE_LIMITS.vcfFrom, timeLimit: AMPLE_MS },
-  vctFrom: { ...EARLY_MATE_LIMITS.vctFrom, timeLimit: AMPLE_MS },
   verifyMs: AMPLE_MS,
   prolongMs: AMPLE_MS,
 };
@@ -96,6 +99,25 @@ describe("verifyLine", () => {
     });
   });
 
+  test("形の検査（isWellFormedLine）は反撃の四を見ない: 崩れる手順でも形が整っていれば通す", () => {
+    at(BROKEN_HISTORY, (board, attacker) => {
+      const line = "I8 K8 H7 G6 I7 K7 H6 H4 K9".split(" ").map(parseMove);
+      expect(isWellFormedLine(board, attacker, line)).toBe(true);
+      expect(verifyLine(board, attacker, line, engine, AMPLE_MS)).toBe(false);
+    });
+  });
+
+  test("攻め手の後に相手の五の点が残る手順は、形の検査でも通さない", () => {
+    // 白 A1〜A4 の四（五の点は A5）を止めずに、黒が K8 を打つ
+    at("H8 A1 I8 A2 J8 A3 B15 A4", (board, attacker) => {
+      const line = [parseMove("K8")];
+      expect(isWellFormedLine(board, attacker, line)).toBe(false);
+      expect(verifyLine(board, attacker, line, engine, AMPLE_MS)).toBe(false);
+      // 止めれば通る
+      expect(isWellFormedLine(board, attacker, [parseMove("A5")])).toBe(true);
+    });
+  });
+
   test("四だけの手順（四追い）は、予算が無くても通す", () => {
     const problem = problems.find((p) => p.mistakes[0]?.kind === "VCF");
     const mistake = problem?.mistakes[0];
@@ -128,16 +150,10 @@ describe("verifyLine: 相手の四を残す手順", () => {
     });
   });
 
-  test("findWinFrom が返す手順は、どの攻め手の後にも相手の五の点を残さない", () => {
+  test("findWin が返す手順は、どの攻め手の後にも相手の五の点を残さない", () => {
     at(COUNTER_FOUR_HISTORY, (board, attacker) => {
       const defender = attacker === "black" ? "white" : "black";
-      const line = findWinFrom(
-        board,
-        attacker,
-        parseMove("J10"),
-        engine,
-        AMPLE,
-      );
+      const line = findWin(board, attacker, engine, AMPLE);
       // 手順が出るなら、並べて確かめる（出なければ、それも認めない側で正しい）
       const replay = (index: number): void => {
         const move = line?.[index];
@@ -198,18 +214,16 @@ describe("findWin", () => {
   });
 });
 
-// 実際の出題局面（誤着 J6 の後。黒番）。F8 は両ミセ（四三の点が 2 つできる）で、
-// 四でも三でもない
-const DOUBLE_MISE_HISTORY = "H8 H9 H7 G8 F7 I9 I7 J7 G9 J6";
-
-describe("両ミセ・ミセ手からの勝ち", () => {
-  test("両ミセの手を指定すると、その手から始まる検査済みの手順を返す", () => {
-    at(DOUBLE_MISE_HISTORY, (board, attacker) => {
-      expect(attacker).toBe("black");
-      const line = findWinFrom(board, attacker, parseMove("F8"), engine, AMPLE);
-      expect(fmt(line).startsWith("F8 ")).toBe(true);
-      // 攻め手で終わる（長さが奇数）。両ミセ → 受け → 四三… と続く
-      expect((line ?? []).length).toBeGreaterThanOrEqual(3);
+describe("findHintLine（ヒントの探索）", () => {
+  test("誤着の後の局面で、攻め手から始まる検査済みの手順を返す（受けは差し替えない）", () => {
+    const [problem] = problems;
+    const mistake = problem?.mistakes[0];
+    at(`${problem?.moves} ${mistake?.move}`, (board, attacker) => {
+      const line = findHintLine(board, attacker, engine, {
+        ...AMPLE,
+        deadlineMs: AMPLE_MS,
+      });
+      expect(line).not.toBeNull();
       expect((line ?? []).length % 2).toBe(1);
       expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
         true,
@@ -217,64 +231,59 @@ describe("両ミセ・ミセ手からの勝ち", () => {
     });
   });
 
-  test("ミセ手にも両ミセにもならない静かな手は null", () => {
-    at(DOUBLE_MISE_HISTORY, (board, attacker) => {
+  test("WASM の絶対デッドラインは走っている探索も止め、抜けたら解除される", () => {
+    const [problem] = problems;
+    const mistake = problem?.mistakes[0];
+    at(`${problem?.moves} ${mistake?.move}`, (board, attacker) => {
       expect(
-        findWinFrom(board, attacker, parseMove("A1"), engine, AMPLE),
+        engine.withDeadline(0, () =>
+          findWinRaw(board, attacker, engine, AMPLE),
+        ),
       ).toBeNull();
+      expect(findWinRaw(board, attacker, engine, AMPLE)).not.toBeNull();
+    });
+  });
+
+  test("期限を過ぎたら、次の候補を始めない（期限 0 なら最初の候補も始めない）", () => {
+    const [problem] = problems;
+    const mistake = problem?.mistakes[0];
+    at(`${problem?.moves} ${mistake?.move}`, (board, attacker) => {
+      expect(
+        findHintLine(board, attacker, engine, {
+          ...EARLY_MATE_HINT_LIMITS,
+          deadlineMs: 0,
+        }),
+      ).toBeNull();
+    });
+  });
+
+  test("勝ちの無い局面では null を、最悪の待ち時間の内に返す", () => {
+    const problem = problems.find(
+      (p) => p.rightMate[p.right[0] ?? ""] === null,
+    );
+    at(`${problem?.moves} ${problem?.right[0]}`, (board, attacker) => {
+      const started = performance.now();
+      expect(findHintLine(board, attacker, engine)).toBeNull();
+      expect(performance.now() - started).toBeLessThan(worstHintMs());
     });
   });
 });
 
-describe("findWinFrom", () => {
-  const [problem] = problems;
-  const mistake = problem?.mistakes[0];
-  const history = `${problem?.moves} ${mistake?.move}`;
+// 実際の出題局面（誤着 J6 の後。黒番）。F8 は両ミセ（四三の点が 2 つできる）で、
+// 四でも三でもない
+const DOUBLE_MISE_HISTORY = "H8 H9 H7 G8 F7 I9 I7 J7 G9 J6";
 
-  test("勝ち手順の初手を指定すると、その手から始まる手順を返す", () => {
-    at(history, (board, attacker) => {
-      const win = findWin(board, attacker, engine, AMPLE);
-      const [first] = win ?? [];
-      expect(first).toBeDefined();
-      if (!first) {
-        return;
-      }
-      const line = findWinFrom(board, attacker, first, engine, AMPLE);
-      expect(line?.[0]).toEqual(first);
+describe("両ミセからの勝ち", () => {
+  test("両ミセのある局面で、検査済みの手順を返す", () => {
+    at(DOUBLE_MISE_HISTORY, (board, attacker) => {
+      expect(attacker).toBe("black");
+      const line = findWin(board, attacker, engine, AMPLE);
+      // 攻め手で終わる（長さが奇数）
+      expect((line ?? []).length).toBeGreaterThanOrEqual(3);
       expect((line ?? []).length % 2).toBe(1);
-    });
-  });
-
-  test("四でも三でもない手は null", () => {
-    at(history, (board, attacker) => {
-      expect(
-        findWinFrom(board, attacker, parseMove("A1"), engine, AMPLE),
-      ).toBeNull();
-    });
-  });
-
-  // 黒 G6 で G 列が三。白が上を G9 で止めると E9 F9 G9 _ I9 の四になり、黒は H9 で止めるしかない。
-  // その後は白の手番で、白に詰みがある（Rapfi: 白の 13 手）。よって G6 は勝ち手ではない
-  // （この局面の黒の勝ち手は、G9 に先に打つ手。Rapfi: 黒の 9 手）。
-  test("止めた石が四になり、受けた後に相手の攻めが続く手は認めない", () => {
-    at("H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9", (board, attacker) => {
-      const line = findWinFrom(board, attacker, parseMove("G6"), engine, AMPLE);
-      expect(fmt(line)).toBe("null");
-    });
-  });
-
-  test("同じ局面の勝ち手 G9（先に止める点に打つ手）は認める", () => {
-    at("H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9", (board, attacker) => {
-      const line = findWinFrom(board, attacker, parseMove("G9"), engine, AMPLE);
-      expect(line?.[0]).toEqual(parseMove("G9"));
-    });
-  });
-
-  test("石のある点は null", () => {
-    at(history, (board, attacker) => {
-      expect(
-        findWinFrom(board, attacker, parseMove("H8"), engine, AMPLE),
-      ).toBeNull();
+      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
+        true,
+      );
     });
   });
 });
@@ -300,34 +309,6 @@ describe("盤の向きに依らない探索", () => {
     );
     const turned = at(rotated(HISTORY), (board, attacker) =>
       findWin(board, attacker, engine, AMPLE),
-    );
-    expect(original).not.toBeNull();
-    expect(fmt(turned)).toBe(rotated(fmt(original)));
-  });
-
-  test("回した局面では、回した手順を返す（findWinFrom）", () => {
-    const [first] = problems
-      .flatMap((p) => p.mistakes.map((m) => ({ p, m })))
-      .slice(0, 1);
-    const history = `${first?.p.moves} ${first?.m.move}`;
-    const line = at(history, (board, attacker) =>
-      findWin(board, attacker, engine, AMPLE),
-    );
-    const [head] = line ?? [];
-    expect(head).toBeDefined();
-    if (!head) {
-      return;
-    }
-    const original = at(history, (board, attacker) =>
-      findWinFrom(board, attacker, head, engine, AMPLE),
-    );
-    const turned = at(rotated(history), (board, attacker) =>
-      findWinFrom(
-        board,
-        attacker,
-        parseMove(rotated(formatMove(head))),
-        engine,
-      ),
     );
     expect(original).not.toBeNull();
     expect(fmt(turned)).toBe(rotated(fmt(original)));

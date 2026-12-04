@@ -169,6 +169,22 @@ export class WasmSearchEngine {
     this.wasm.ttClear();
   }
 
+  /**
+   * `run` の間だけ、WASM の探索すべてに絶対デッドライン（いまから `ms` 後）を立てる。
+   * 個々の探索の時間上限とは別に、全体の天井を置く。終われば必ず解除する。
+   *
+   * 入れ子にしないこと。`run` の中で `withDeadline` や `findBestMove` 系（自前の
+   * デッドラインを立てて、抜けるときに解除する）を呼ぶと、外側の天井が消える。
+   */
+  withDeadline<T>(ms: number, run: () => T): T {
+    this.wasm.setAbsoluteDeadlineWasm(Math.round(performance.now() + ms));
+    try {
+      return run();
+    } finally {
+      this.wasm.setAbsoluteDeadlineWasm(0);
+    }
+  }
+
   findBestMove(
     board: BoardState,
     color: "black" | "white",

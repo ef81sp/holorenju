@@ -1,7 +1,8 @@
 /**
  * 1 問の進行の状態遷移
  *
- * 受け待ち → 答え合わせ →（任意）詰み → 終了。純粋な reducer で、盤・探索・台詞・
+ * 受け待ち → 答え合わせ →（任意）詰み → 終了。詰みの途中で CPU に勝たれると失敗
+ * （lost）になり、詰みの最初の局面から出し直せる。純粋な reducer で、盤・探索・台詞・
  * 設定は知らない。遷移と同時に、記録に足す分（`record`）を返す。
  *
  * 記録するのは、問題を開いてから最初の回答・最初の詰みだけ。「やり直す」の後は
@@ -9,15 +10,17 @@
  * 後（`retryMate`）も同じ。
  *
  * 呼び出し側の決まり:
- * - `startMate` は、詰みの最初の局面の勝ち手順が手元に届いてから送る。手順を
- *   出せなかった問題では送らない（答え合わせのまま、次の問題へ進ませる）。
- *   こうしておけば、始められなかった詰みが「始めた回数」に数えられない。
  * - 次の問題へ進むときは、新しい問題で `createSession` を呼ぶ（イベントは無い）。
  */
 import type { EarlyMateMistake, EarlyMateProblem } from "@/types/earlyMate";
 
 import type { RecordDelta } from "./earlyMateRecord";
 import type { AnswerVerdict, DefenseVerdict } from "./judgeDefense";
+
+import {
+  isShortestMate,
+  mateStartOf as mateStartOfMistake,
+} from "./earlyMateProblem";
 
 export type SessionPhase =
   /** 受け待ち（第 1 段） */
@@ -27,7 +30,9 @@ export type SessionPhase =
   /** 詰み（第 2 段） */
   | "mate"
   /** 詰ませて終了 */
-  | "done";
+  | "done"
+  /** 詰みの途中で CPU に勝たれた（盤は最後の局面のまま、打てない） */
+  | "lost";
 
 export interface EarlyMateSession {
   problem: EarlyMateProblem;
@@ -49,8 +54,15 @@ export type SessionEvent =
   | { type: "startMate" }
   /** ヒント・手順の再生を使った */
   | { type: "help" }
-  /** 詰ませた（五ができた、または受けが無くなった） */
-  | { type: "mateDone" }
+  /**
+   * 詰ませた（五か、止められない四ができた）。plies = 詰みの最初の局面から、その手
+   * までの手数（両者の手。`pliesFrom`）
+   */
+  | { type: "mateDone"; plies: number }
+  /** CPU（受け側）に勝たれた */
+  | { type: "lost" }
+  /** 勝たれた詰みを、最初の局面から出し直す（記録は続ける） */
+  | { type: "restartMate" }
   /** この問題を受け待ちから出し直す（答える前は何も起きない） */
   | { type: "retry" }
   /** いま詰ませた誤着の詰みを、最初から出し直す（詰ませる前は何も起きない） */
@@ -106,6 +118,13 @@ const unchanged = (session: EarlyMateSession): StepResult => ({
   session,
   record: null,
 });
+
+/** 自力で詰ませたときの記録。誤着の詰み手数以内なら最短にも数える。 */
+function solvedRecord(session: EarlyMateSession, plies: number): RecordDelta {
+  const mistake = currentMistake(session);
+  const shortest = mistake !== null && isShortestMate(plies, mistake.mate);
+  return shortest ? { mateSolved: 1, mateShortest: 1 } : { mateSolved: 1 };
+}
 
 export function step(
   session: EarlyMateSession,
@@ -168,9 +187,21 @@ export function step(
           phase: mateIndex < session.queue.length ? "answered" : "done",
           mateIndex,
         },
-        record: recordsMate && !session.helped ? { mateSolved: 1 } : null,
+        record:
+          recordsMate && !session.helped
+            ? solvedRecord(session, event.plies)
+            : null,
       };
     }
+    case "lost":
+      return session.phase === "mate"
+        ? { session: { ...session, phase: "lost" }, record: null }
+        : unchanged(session);
+    case "restartMate":
+      // 詰みの途中でやり直すのと同じ扱い（ヒントを使ったかは戻さない）
+      return session.phase === "lost"
+        ? { session: { ...session, phase: "mate" }, record: null }
+        : unchanged(session);
     case "retry":
       // 答える前のやり直しは受け付けない（記録の対象から外れてしまうため）
       if (session.phase === "defense") {
@@ -200,4 +231,45 @@ export function step(
       return exhaustive;
     }
   }
+}
+
+/** 盤に出す局面: 詰みの最初の局面か、受け待ち。 */
+export type RetryShow = "mateStart" | "defense";
+
+/**
+ * 「やり直す」の行き先。盤に出ている段の最初に戻る。
+ * - 詰みの途中: 詰みの最初の局面へ（受けの答えと記録はそのまま。イベントなし）
+ * - CPU に勝たれた後: 詰みの最初の局面へ（`restartMate`。記録は続ける）
+ * - 詰ませた後: いま詰ませた詰みの最初の局面へ（`retryMate`。もう一度詰ませても記録しない）
+ * - 受けの答え合わせ、または詰みの最初の局面: 受け待ちへ（`retry`。その後は記録しない）
+ *
+ * @param atMateStart 盤が詰みの最初の局面のままで、待ちが無いか
+ */
+export function retryTargetOf(
+  session: EarlyMateSession,
+  atMateStart: boolean,
+): { event: SessionEvent | null; show: RetryShow } {
+  if (session.phase === "mate" && !atMateStart) {
+    return { event: null, show: "mateStart" };
+  }
+  if (session.phase === "lost") {
+    return { event: { type: "restartMate" }, show: "mateStart" };
+  }
+  if (hasJustMated(session)) {
+    return { event: { type: "retryMate" }, show: "mateStart" };
+  }
+  return { event: { type: "retry" }, show: "defense" };
+}
+
+/** いま（または次に）詰ませる誤着の、詰みの最初の局面の棋譜。無ければ null。 */
+export function mateStartOf(session: EarlyMateSession): string | null {
+  const mistake = currentMistake(session);
+  return mistake ? mateStartOfMistake(session.problem, mistake) : null;
+}
+
+/** 詰みの最初の局面の棋譜から、いまの棋譜までの手数（両者の手）。 */
+export function pliesFrom(mateStart: string, history: string): number {
+  const count = (record: string): number =>
+    record.split(" ").filter(Boolean).length;
+  return count(history) - count(mateStart);
 }

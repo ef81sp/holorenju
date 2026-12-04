@@ -277,6 +277,7 @@ onUnmounted(() => {
             <button
               type="button"
               class="action"
+              :class="{ 'is-primary': flow.phase.value === 'lost' }"
               :disabled="!flow.canRetry.value"
               @click="flow.retry()"
             >

@@ -5,8 +5,11 @@ import type { EarlyMateProblem } from "@/types/earlyMate";
 import {
   attackFeedback,
   defenseFeedback,
+  lostLine,
   mateDoneLine,
   matePrompt,
+  noHintLine,
+  replyFailedLine,
   replyLine,
   statementOf,
 } from "./earlyMateDialogues";
@@ -103,22 +106,19 @@ describe("matePrompt（第 2 段の出題）", () => {
   const [mistake] = problem.mistakes;
   it("利用者が選んだ誤着なら「受けた局面」", () => {
     expect(mistake && matePrompt(problem, mistake, true).text).toBe(
-      "G13 と受けた局面だよ。黒で詰ませてみよう",
+      "G13 と受けた局面だよ。黒で詰ませてみよう。最短は 9 手",
     );
   });
 
   it("利用者が選んでいない誤着なら「受けた場合の局面」", () => {
     expect(mistake && matePrompt(problem, mistake, false).text).toBe(
-      "G13 と受けた場合の局面だよ。黒で詰ませてみよう",
+      "G13 と受けた場合の局面だよ。黒で詰ませてみよう。最短は 9 手",
     );
   });
 });
 
-describe("attackFeedback（第 2 段で認めなかった手）", () => {
+describe("attackFeedback（第 2 段で打たせない手）", () => {
   it("理由ごとの台詞", () => {
-    expect(attackFeedback("notFound").text).toBe(
-      "その手だと詰み筋が見えないよ",
-    );
     expect(attackFeedback("fourNotBlocked").text).toBe(
       "相手の四を止めないと負けちゃうよ",
     );
@@ -127,21 +127,80 @@ describe("attackFeedback（第 2 段で認めなかった手）", () => {
 });
 
 describe("第 2 段の進行の台詞", () => {
-  it("認めた手に相手が受けたら、受けた点を言う", () => {
-    expect(replyLine("H9").text).toBe("相手は H9 と受けたよ。続けて攻めよう");
+  it("相手が受けたら、受けた点を言う", () => {
+    expect(replyLine("H9", false).text).toBe(
+      "相手は H9 と受けたよ。続けて攻めよう",
+    );
+    // 受けが四なら、利用者は次に止めるしかない
+    expect(replyLine("H9", true).text).toBe(
+      "相手は H9 で四を打ったよ。まず止めよう",
+    );
   });
 
-  it("詰みの終わりは、何ができたかを言う（棒四・四四・禁手で止められない）", () => {
-    expect(mateDoneLine("straightFour").text).toBe(
-      "棒四ができたね。これで詰みだよ",
+  describe("詰みの終わり", () => {
+    it("何ができたかと、手数を言う。最短なら最短と言う", () => {
+      expect(mateDoneLine("straightFour", { plies: 7, shortest: 7 }).text).toBe(
+        "棒四ができたね。7 手で詰み、最短だよ",
+      );
+      expect(mateDoneLine("doubleFour", { plies: 5, shortest: 7 }).text).toBe(
+        "四四ができたね。5 手で詰み、最短だよ",
+      );
+    });
+
+    it("最短より長くかかったら、最短の手数を添える", () => {
+      expect(
+        mateDoneLine("forbiddenBlock", { plies: 11, shortest: 7 }).text,
+      ).toBe("相手は禁手で止められないね。11 手で詰みだよ（最短は 7 手）");
+      expect(mateDoneLine("five", { plies: 9, shortest: 7 }).text).toBe(
+        "五ができたね。9 手で詰みだよ（最短は 7 手）",
+      );
+    });
+
+    it("手順の再生で終えたときは、手数を言わない", () => {
+      expect(mateDoneLine("straightFour", null).text).toBe(
+        "棒四ができたね。これで詰みだよ",
+      );
+    });
+
+    it("次の誤着があれば、続けて案内する", () => {
+      const [next] = problem.mistakes;
+      expect(
+        next &&
+          mateDoneLine("straightFour", { plies: 9, shortest: 9 }, next).text,
+      ).toBe(
+        "棒四ができたね。9 手で詰み、最短だよ。G13 と受けた場合も詰ませてみよう",
+      );
+    });
+  });
+
+  it("CPU に勝たれたら、何を作られたかを言い、やり直しを促す", () => {
+    expect(lostLine("five").text).toBe(
+      "相手に五を作られちゃった。やり直してみよう",
     );
-    expect(mateDoneLine("doubleFour").text).toBe(
-      "四四ができたね。これで詰みだよ",
+    expect(lostLine("straightFour").text).toBe(
+      "相手に棒四を作られちゃった。やり直してみよう",
     );
-    expect(mateDoneLine("forbiddenBlock").text).toBe(
-      "相手は禁手で止められないね。これで詰みだよ",
+    expect(lostLine("doubleFour").text).toBe(
+      "相手に四四を作られちゃった。やり直してみよう",
     );
-    expect(mateDoneLine("five").text).toBe("五ができたね。これで詰みだよ");
+    expect(lostLine("forbiddenBlock").text).toBe(
+      "相手の四は、禁手で止められないね。やり直してみよう",
+    );
+  });
+
+  it("ヒントを示せないとき", () => {
+    expect(noHintLine().text).toBe(
+      "ここからの詰み筋は示せないよ。やり直して手順を見よう",
+    );
+  });
+
+  it("CPU の手が取れなかったとき。続けて取れなければ、やり直しを促す", () => {
+    expect(replyFailedLine(false).text).toBe(
+      "うまく考えられなかったよ。もう一度打ってね",
+    );
+    expect(replyFailedLine(true).text).toBe(
+      "うまく考えられなかったよ。別の手を打ってみよう",
+    );
   });
 });
 
@@ -151,5 +210,6 @@ describe("statementOf（問題文）", () => {
     expect(statementOf(problem, "answered")).toBe("白番。正しく受けよ。");
     expect(statementOf(problem, "mate")).toBe("黒番。詰ませよ。");
     expect(statementOf(problem, "done")).toBe("詰み。");
+    expect(statementOf(problem, "lost")).toBe("相手の勝ち。");
   });
 });
