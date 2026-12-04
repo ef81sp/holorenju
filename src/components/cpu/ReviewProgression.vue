@@ -102,7 +102,7 @@ function branchAriaLabel(moveNum: number): string {
     <TabList
       :tabs="topTabs"
       :active-id="activeTabId ?? ''"
-      aria-label="進行系統"
+      label="進行系統"
       :tab-class="tabExtraClass"
       @change="switchTab"
     >
