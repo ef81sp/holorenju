@@ -44,11 +44,11 @@
     "profile:review": "node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./scripts/register-loader.mjs scripts/profile-review.ts"
   },
   "dependencies": {
-    "@vueuse/core": "14.1.0",
+    "@vueuse/core": "15.1.0",
     "konva": "10.12.0",
-    "pinia": "3.0.4",
+    "pinia": "4.1.0",
     "vue": "3.5.46",
-    "vue-konva": "3.2.6"
+    "vue-konva": "4.0.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
