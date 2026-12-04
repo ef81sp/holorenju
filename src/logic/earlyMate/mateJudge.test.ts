@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 
-import { judgeAttack, judgeReply, outcomeOf } from "./mateJudge";
+import {
+  forcedMove,
+  isPlayableAttack,
+  isPlayableReply,
+  judgeAttack,
+  judgeReply,
+  outcomeOf,
+} from "./mateJudge";
 
 type Side = "black" | "white";
 
@@ -175,5 +182,59 @@ describe("judgeReply（CPU＝受け側の手の後）", () => {
       kind: "continue",
       replyIsFour: true,
     });
+  });
+});
+
+// 黒: H8 I8（横）と J10 J11（縦）。J8 は三三（禁手）。黒番
+const BLACK_DOUBLE_THREE = "H8 A1 I8 C1 J10 E1 J11 O1";
+
+/** 棋譜の局面と、次に打つ側。 */
+function at(history: string): {
+  board: ReturnType<typeof createBoardFromRecord>["board"];
+  side: Side;
+} {
+  const { board, nextColor } = createBoardFromRecord(history);
+  return { board, side: nextColor as Side };
+}
+
+describe("isPlayableAttack（攻め側の手として打てるか）", () => {
+  it("空点の普通の手は打てる", () => {
+    const { board, side } = at(BLACK_TWO);
+    expect(isPlayableAttack(board, side, parseMove("J8"))).toBe(true);
+  });
+
+  it("石のある点・禁手・相手の四を止めない手は打てない", () => {
+    const two = at(BLACK_TWO);
+    expect(isPlayableAttack(two.board, two.side, parseMove("H8"))).toBe(false);
+    const doubleThree = at(BLACK_DOUBLE_THREE);
+    expect(
+      isPlayableAttack(doubleThree.board, doubleThree.side, parseMove("J8")),
+    ).toBe(false);
+    // 白番で、黒の達四を止めない手
+    const four = at(`${BLACK_OPEN_FOUR} O14`);
+    expect(isPlayableAttack(four.board, four.side, parseMove("A15"))).toBe(
+      false,
+    );
+  });
+});
+
+describe("isPlayableReply（CPU の受けとして置けるか）", () => {
+  it("空点なら置ける。石のある点と、黒の禁手は置けない", () => {
+    const { board, side } = at(BLACK_DOUBLE_THREE);
+    expect(isPlayableReply(board, side, parseMove("A15"))).toBe(true);
+    expect(isPlayableReply(board, side, parseMove("H8"))).toBe(false);
+    expect(isPlayableReply(board, side, parseMove("J8"))).toBe(false);
+  });
+});
+
+describe("forcedMove（盤から決まる次の一手）", () => {
+  it("自分に五の点があれば五、相手に五の点があれば止め、無ければ null", () => {
+    const four = at(BLACK_OPEN_FOUR);
+    const five = forcedMove(four.board, "black");
+    const block = forcedMove(four.board, "white");
+    expect(["G8", "L8"].map(parseMove)).toContainEqual(five);
+    expect(["G8", "L8"].map(parseMove)).toContainEqual(block);
+    const two = at(BLACK_TWO);
+    expect(forcedMove(two.board, two.side)).toBeNull();
   });
 });

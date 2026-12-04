@@ -42,6 +42,7 @@ import {
   EARLY_MATE_HINT_LIMITS,
   EARLY_MATE_LIMITS,
   type EarlyMateLimits,
+  worstHintMs,
 } from "./earlyMateLimits";
 import { prolongDefense } from "./prolongDefense";
 import { verifyLine } from "./verifyLine";
@@ -222,7 +223,11 @@ export function findHintLine(
   limits: EarlyMateLimits = EARLY_MATE_HINT_LIMITS,
 ): Position[] | null {
   const frame = canonicalFrame(board, attacker);
-  const line = findWinRaw(frame.board, attacker, engine, limits);
+  // 期限（deadlineMs）は候補を始める前にしか見ないので、走っている探索は WASM の
+  // 絶対デッドラインで止める（ミセ手からの四追いは、内側の四追いごとに時間上限を使う）
+  const line = engine.withDeadline(worstHintMs(limits), () =>
+    findWinRaw(frame.board, attacker, engine, limits),
+  );
   return line?.map(frame.fromFrame) ?? null;
 }
 

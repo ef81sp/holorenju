@@ -29,7 +29,7 @@ import {
   type EarlyMateLimits,
   worstHintMs,
 } from "./earlyMateLimits";
-import { findHintLine, findWin } from "./findWin";
+import { findHintLine, findWin, findWinRaw } from "./findWin";
 import { isWellFormedLine, verifyLine } from "./verifyLine";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
@@ -228,6 +228,19 @@ describe("findHintLine（ヒントの探索）", () => {
       expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
         true,
       );
+    });
+  });
+
+  test("WASM の絶対デッドラインは走っている探索も止め、抜けたら解除される", () => {
+    const [problem] = problems;
+    const mistake = problem?.mistakes[0];
+    at(`${problem?.moves} ${mistake?.move}`, (board, attacker) => {
+      expect(
+        engine.withDeadline(0, () =>
+          findWinRaw(board, attacker, engine, AMPLE),
+        ),
+      ).toBeNull();
+      expect(findWinRaw(board, attacker, engine, AMPLE)).not.toBeNull();
     });
   });
 

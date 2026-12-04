@@ -317,7 +317,7 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     expect(h.flow.stones.value).toHaveLength(10);
     expect(h.lastSaid()).toBe("うまく考えられなかったよ。もう一度打ってね");
     await h.flow.place(pos("A15"));
-    expect(h.lastSaid()).toBe("うまく考えられなかったよ。やり直してみよう");
+    expect(h.lastSaid()).toBe("うまく考えられなかったよ。別の手を打ってみよう");
     expect(h.flow.canPlace.value).toBe(true);
   });
 
@@ -435,15 +435,36 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
       expect(hasMark(h.flow.marks.value, "hint", pos("D1"))).toBe(true);
     });
 
-    it("探した手順の初手が打てない手（相手の四を止めない）なら、示せない", async () => {
+    it("相手に四があれば、ヒントは止めの点（盤から決まるので探索しない）", async () => {
       const h = harness();
       await toMate(h);
       h.reply.mockResolvedValueOnce(pos("B1"));
       await h.flow.place(pos("A15"));
-      // 止めの点は盤から決まるので、探索の手順は使わない（ここでは探索を呼ばない）
-      h.findWin.mockResolvedValue(["J8"].map(pos));
+      h.findWin.mockClear();
       await h.flow.hint();
       expect(hasMark(h.flow.marks.value, "hint", pos("D1"))).toBe(true);
+      expect(h.findWin).not.toHaveBeenCalled();
+    });
+
+    it("手順を見るで、止めの後の受けが CPU から取れなければ、再生を止めて示せないと言う", async () => {
+      const h = harness();
+      await toMate(h);
+      h.reply.mockResolvedValueOnce(pos("B1"));
+      await h.flow.place(pos("A15"));
+      const before = h.flow.stones.value.length;
+      h.reply.mockResolvedValueOnce(null);
+      await h.flow.replay();
+      expect(h.lastSaid()).toBe(
+        "ここからの詰み筋は示せないよ。やり直して手順を見よう",
+      );
+      expect(h.flow.stones.value).toHaveLength(before);
+      expect(h.flow.phase.value).toBe("mate");
+      // 置けなかった再生は、手を借りたことにしない（やり直して自力で詰ませれば記録する）
+      h.flow.retry();
+      await h.flow.place(pos("J8"));
+      await h.flow.place(pos("K10"));
+      expect(h.flow.phase.value).toBe("done");
+      expect(h.records[2]).toEqual({ mateSolved: 1, mateShortest: 1 });
     });
 
     it("手順を見るは、探した手順の受けを使い、CPU に手を求めない", async () => {

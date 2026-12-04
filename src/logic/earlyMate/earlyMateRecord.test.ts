@@ -4,6 +4,7 @@ import {
   addRecord,
   EMPTY_RECORD,
   isUntried,
+  defenseMarkOf,
   mateMarkOf,
   normalizeRecord,
 } from "./earlyMateRecord";
@@ -83,5 +84,15 @@ describe("mateMarkOf（一覧の詰みの印）", () => {
     expect(mateMarkOf(tried)).toBe("tried");
     expect(mateMarkOf(solved)).toBe("done");
     expect(mateMarkOf(addRecord(solved, { mateShortest: 1 }))).toBe("shortest");
+  });
+});
+
+describe("defenseMarkOf（一覧の受けの印）", () => {
+  it("当てた / 答えたのみ / 未挑戦", () => {
+    expect(defenseMarkOf(EMPTY_RECORD)).toBe("none");
+    expect(defenseMarkOf({ ...EMPTY_RECORD, defenseTried: 1 })).toBe("tried");
+    expect(
+      defenseMarkOf({ ...EMPTY_RECORD, defenseTried: 1, defenseRight: 1 }),
+    ).toBe("done");
   });
 });

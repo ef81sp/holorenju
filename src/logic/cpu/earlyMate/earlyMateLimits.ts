@@ -65,7 +65,12 @@ export const EARLY_MATE_HINT_LIMITS: EarlyMateLimits = {
 /**
  * ヒントの探索の、最悪の待ち時間（ms）。期限の直前に始めた候補 1 本が走り切る:
  * 期限 + いちばん重い候補（探索 + 検査 1 回）。検査は予算を超えて走りうる
- * （`counterFourOverrunMs`）。両ミセの列挙（候補を作る前の盤の走査）は数えていない。
+ * （`counterFourOverrunMs`）。
+ *
+ * ミセ手からの四追いは、内側の四追いごとに時間上限を使い、全体の上限が無い。そのため
+ * `findHintLine` はこの値を WASM の絶対デッドラインとしても立て、走っている探索を
+ * ここで止める。数えていないのは、両ミセの列挙（脅威分類の WASM での盤の走査）と、
+ * 打ち切られた後の TypeScript 側の後始末だけ。
  */
 export function worstHintMs(
   limits: EarlyMateLimits = EARLY_MATE_HINT_LIMITS,

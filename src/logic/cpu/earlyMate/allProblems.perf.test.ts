@@ -49,6 +49,11 @@ const problems = problemsJson as EarlyMateProblem[];
 
 /** CPU の受けの探索の、時間の上限を超えてよい分（盤の受け渡しなど）。 */
 const REPLY_SLACK_MS = 500;
+/**
+ * ヒントの探索の、最悪の見積もりを超えてよい分。WASM の天井は探索の中で立てるので、
+ * 盤の組み立てと、天井に当たった後の後始末（脅威分類の WASM での走査）が外に出る。
+ */
+const HINT_SLACK_MS = 200;
 
 const replyMs: number[] = [];
 const hintMs: number[] = [];
@@ -149,12 +154,18 @@ describe("全問の通し", () => {
       expect(move).not.toBeNull();
       const played = `${start} ${formatMove(move ?? { row: 0, col: 0 })}`;
 
+      // 置換表を前の問から持ち越さない（温まった表で速く出ないように）
+      engine.clearTT();
       let t = performance.now();
       const reply = await handleEarlyMateRequest(
         { earlyMate: "reply", requestId: 1, history: played },
         getEngine,
       );
-      replyMs.push(performance.now() - t);
+      const replyTime = performance.now() - t;
+      replyMs.push(replyTime);
+      expect(replyTime, "CPU の受けの時間").toBeLessThanOrEqual(
+        EARLY_MATE_REPLY.timeLimitMs + REPLY_SLACK_MS,
+      );
       expect(reply.mode === "earlyMateReply" && reply.move).toBeTruthy();
       if (reply.mode !== "earlyMateReply" || !reply.move) {
         return;
@@ -169,7 +180,11 @@ describe("全問の通し", () => {
         },
         getEngine,
       );
-      hintMs.push(performance.now() - t);
+      const hintTime = performance.now() - t;
+      hintMs.push(hintTime);
+      expect(hintTime, "ヒントの探索の時間").toBeLessThanOrEqual(
+        worstHintMs() + HINT_SLACK_MS,
+      );
       if (hint.mode === "earlyMateLine" && hint.line) {
         hintFound++;
       }
@@ -177,8 +192,8 @@ describe("全問の通し", () => {
     30_000,
   );
 
-  // 全問の後に走る（test.each の後に定義した順）
-  test("時間の上限", () => {
+  // 全問の後に走る（test.each の後に定義した順）。上限は各問で確かめてある
+  test("所要時間の統計", () => {
     const stats = (values: number[]): string => {
       const sorted = [...values].sort((a, b) => a - b);
       const at = (ratio: number): string =>
@@ -190,9 +205,10 @@ describe("全問の通し", () => {
     console.log(
       `ヒントの手順が見つかった局面: ${hintFound} / ${hintMs.length}`,
     );
-    expect(Math.max(...replyMs)).toBeLessThanOrEqual(
-      EARLY_MATE_REPLY.timeLimitMs + REPLY_SLACK_MS,
-    );
-    expect(Math.max(...hintMs)).toBeLessThanOrEqual(worstHintMs());
+    // 全問を測った（-t で絞った・順序が変わったときに、測らずに通らないように）
+    expect(replyMs).toHaveLength(cases.length);
+    expect(hintMs).toHaveLength(cases.length);
+    // ヒントが見つからない局面（最悪の経路）を通った
+    expect(hintFound).toBeLessThan(hintMs.length);
   });
 });

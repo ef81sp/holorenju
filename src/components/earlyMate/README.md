@@ -19,6 +19,7 @@
 | `EarlyMateProblemInfo.vue`        | 見出し（問番号・問題の説明・問題文・「考え中」）                  |
 | `EarlyMatePickerDialog.vue`       | 絞り込みと問題一覧のダイアログ                                    |
 | `composables/earlyMateFlow.ts`    | 画面の進行（第 1 段、問題の選択、盤に出す石と印、記録）           |
+| `composables/flowTypes.ts`        | 進行と第 2 段が共に使う型（盤の石・印、待ち時間、カットイン）     |
 | `composables/mateStage.ts`        | 第 2 段の進行（判定、CPU の受け、ヒント、手順の再生、詰みと失敗） |
 | `composables/useEarlyMateFlow.ts` | 進行に、探索の worker・台詞・記録・設定の実物をつなぐ             |
 | `EarlyMatePlayer.browser.test.ts` | 1 問の通し（実際の盤・worker・探索）                              |

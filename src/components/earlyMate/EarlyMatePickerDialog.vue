@@ -18,6 +18,7 @@ import {
 } from "@/logic/earlyMate/earlyMateProblem";
 import {
   type EarlyMateRecord,
+  defenseMarkOf,
   mateMarkOf,
 } from "@/logic/earlyMate/earlyMateRecord";
 import {
@@ -54,13 +55,7 @@ const PROGRESS: { value: ProgressFilter; label: string }[] = [
   { value: "mateUnsolved", label: "詰みが未達成のみ" },
 ];
 
-/** 記録の印の状態: 達成 / 挑戦のみ / なし。 */
-function markState(done: number, tried: number): "done" | "tried" | "none" {
-  if (done > 0) {
-    return "done";
-  }
-  return tried > 0 ? "tried" : "none";
-}
+/** 一覧の印の読み上げ（`defenseMarkOf` / `mateMarkOf` の値ごと）。 */
 const MARK_TEXT = {
   shortest: "最短で済み",
   done: "済み",
@@ -75,7 +70,7 @@ const rows = computed(() =>
       problem,
       side: defenseSideOf(problem),
       mate: shortestMateOf(problem),
-      defense: markState(record.defenseRight, record.defenseTried),
+      defense: defenseMarkOf(record),
       mateState: mateMarkOf(record),
     };
   }),

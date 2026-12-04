@@ -36,13 +36,11 @@ export function addRecord(
   base: EarlyMateRecord,
   delta: RecordDelta,
 ): EarlyMateRecord {
-  return {
-    defenseTried: base.defenseTried + (delta.defenseTried ?? 0),
-    defenseRight: base.defenseRight + (delta.defenseRight ?? 0),
-    mateTried: base.mateTried + (delta.mateTried ?? 0),
-    mateSolved: base.mateSolved + (delta.mateSolved ?? 0),
-    mateShortest: base.mateShortest + (delta.mateShortest ?? 0),
-  };
+  const sum = { ...base };
+  for (const key of KEYS) {
+    sum[key] += delta[key] ?? 0;
+  }
+  return sum;
 }
 
 /**
@@ -64,17 +62,27 @@ export function normalizeRecord(stored: unknown): EarlyMateRecord {
   return record;
 }
 
+/** 一覧の受けの印: 当てた / 答えたのみ / 未挑戦。 */
+export type DefenseMark = "done" | "tried" | "none";
+
+export function defenseMarkOf(record: EarlyMateRecord): DefenseMark {
+  return progressMark(record.defenseRight, record.defenseTried);
+}
+
 /** 一覧の詰みの印: 最短で達成 / 達成 / 挑戦のみ / 未挑戦。 */
-export type MateMark = "shortest" | "done" | "tried" | "none";
+export type MateMark = "shortest" | DefenseMark;
 
 export function mateMarkOf(record: EarlyMateRecord): MateMark {
-  if (record.mateShortest > 0) {
-    return "shortest";
-  }
-  if (record.mateSolved > 0) {
+  return record.mateShortest > 0
+    ? "shortest"
+    : progressMark(record.mateSolved, record.mateTried);
+}
+
+function progressMark(done: number, tried: number): DefenseMark {
+  if (done > 0) {
     return "done";
   }
-  return record.mateTried > 0 ? "tried" : "none";
+  return tried > 0 ? "tried" : "none";
 }
 
 /** 未挑戦か（受けも詰みも記録が無い）。 */

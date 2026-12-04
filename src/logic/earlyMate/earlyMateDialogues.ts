@@ -16,7 +16,11 @@ import type { SessionPhase } from "./earlyMateSession";
 import type { DefenseVerdict } from "./judgeDefense";
 import type { AttackJudgement, UnstoppableFour } from "./mateJudge";
 
-import { attackSideOf, defenseSideOf } from "./earlyMateProblem";
+import {
+  attackSideOf,
+  defenseSideOf,
+  isShortestMate,
+} from "./earlyMateProblem";
 
 /** フブキの表情（指導対局の台詞と同じ ID を使う）。 */
 const EMOTION = {
@@ -212,10 +216,9 @@ export function mateDoneLine(
 ): GuideLine {
   let tail = "これで詰みだよ";
   if (count) {
-    tail =
-      count.plies <= count.shortest
-        ? `${count.plies} 手で詰み、最短だよ`
-        : `${count.plies} 手で詰みだよ（最短は ${count.shortest} 手）`;
+    tail = isShortestMate(count.plies, count.shortest)
+      ? `${count.plies} 手で詰み、最短だよ`
+      : `${count.plies} 手で詰みだよ（最短は ${count.shortest} 手）`;
   }
   const following = next
     ? spaced(`。${next.move}と受けた場合も詰ませてみよう`)
@@ -255,7 +258,7 @@ export function noHintLine(): GuideLine {
 export function replyFailedLine(again: boolean): GuideLine {
   return {
     text: again
-      ? "うまく考えられなかったよ。やり直してみよう"
+      ? "うまく考えられなかったよ。別の手を打ってみよう"
       : "うまく考えられなかったよ。もう一度打ってね",
     emotion: EMOTION.think,
   };

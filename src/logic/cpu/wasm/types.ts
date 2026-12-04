@@ -86,6 +86,8 @@ export interface WasmModuleContext {
   ) => void;
   getResultBuffer: () => number;
   ttClear: () => void;
+  /** 絶対デッドライン（`performance.now()` の ms 軸）を立てる。0 で解除 */
+  setAbsoluteDeadlineWasm: (deadlineMs: number) => void;
 
   // 探索統計バッファ（12フィールド×u32=48バイト。append-only で getSearchFeatures() bit1
   // の wasm では 60 バイト以上（+48 pre_search_nodes / +52 probe_nodes / +56 absolute_deadline_hit）、

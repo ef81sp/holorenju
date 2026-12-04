@@ -18,8 +18,7 @@ import { computed, shallowRef, type ComputedRef } from "vue";
 import type { EarlyMateEngine } from "@/types/earlyMate";
 import type { Position } from "@/types/game";
 
-import { fivePoints, opponentOf } from "@/logic/cpu/coach/coachBoard";
-import { isForbiddenForBlack } from "@/logic/cpu/wasm/forbiddenAdapter";
+import { BOARD_SIZE } from "@/constants/board";
 import {
   attackFeedback,
   type GuideLine,
@@ -35,10 +34,14 @@ import { attackSideOf } from "@/logic/earlyMate/earlyMateProblem";
 import {
   currentMistake,
   type EarlyMateSession,
+  mateStartOf,
   pliesFrom,
   type SessionEvent,
 } from "@/logic/earlyMate/earlyMateSession";
 import {
+  forcedMove,
+  isPlayableAttack,
+  isPlayableReply,
   judgeAttack,
   judgeReply,
   type UnstoppableFour,
@@ -52,7 +55,12 @@ import {
 } from "@/logic/earlyMate/mateLine";
 import { createBoardFromRecord, formatMove } from "@/logic/gameRecordParser";
 
-import type { FlowCutin, FlowDelays, FlowMark } from "./earlyMateFlow";
+import {
+  type FlowCutin,
+  type FlowDelays,
+  type FlowMark,
+  markAt,
+} from "./flowTypes";
 
 /** 進行から受け取るもの。盤や待ちの状態は、読み書きの関数で受ける。 */
 export interface MateStageContext {
@@ -64,7 +72,6 @@ export interface MateStageContext {
   /** 詰みの最初の局面（誤着の石に「誤」と書く）を盤に出す */
   showMateStartBoard: (history: string) => void;
   setMarks: (marks: FlowMark[]) => void;
-  markAt: (kind: FlowMark["kind"], position: Position) => FlowMark;
   say: (line: GuideLine) => void;
   cutin: (type: FlowCutin) => void;
   engine: EarlyMateEngine;
@@ -72,7 +79,6 @@ export interface MateStageContext {
   generation: () => number;
   setBusy: (busy: boolean) => void;
   setReplaying: (replaying: boolean) => void;
-  replaying: () => boolean;
   /** 探索の結果を待つ。長引いたら「考え中」を出す */
   whileThinking: <T>(run: () => Promise<T>) => Promise<T>;
   flashForbidden: (position: Position) => Promise<void>;
@@ -93,14 +99,12 @@ export interface MateStage {
   reset: () => void;
 }
 
-/** 手順の再生の上限（攻めと受けの組の数）。探した手順も含め、これより長い詰みは無い */
-const MAX_REPLAY_TURNS = 40;
-
-/** 詰みの最初の局面（誤着を打った局面）の棋譜。 */
-function mateStartOf(session: EarlyMateSession): string | null {
-  const mistake = currentMistake(session);
-  return mistake ? `${session.problem.moves} ${mistake.move}` : null;
-}
+/**
+ * 手順の再生の上限（攻めと受けの組の数）。1 組で石が 2 つ増えるので、盤が埋まる
+ * までの数。再生は詰み・失敗・手順切れで抜けるので、ここに達することは無い（無限の
+ * 繰り返しを防ぐ安全弁）。
+ */
+const MAX_REPLAY_TURNS = Math.ceil((BOARD_SIZE * BOARD_SIZE) / 2);
 
 export function createMateStage(ctx: MateStageContext): MateStage {
   const line = shallowRef<MateLine>({ source: "unknown" });
@@ -132,15 +136,14 @@ export function createMateStage(ctx: MateStageContext): MateStage {
     ctx.say(matePrompt(session.problem, mistake, picked));
   }
 
-  /** CPU の手として置けるか（空点で、黒なら禁手でない）。 */
-  function isPlayable(history: string, move: Position): boolean {
-    const { board, nextColor } = createBoardFromRecord(history);
-    if (board[move.row]?.[move.col] !== null) {
-      return false;
+  /**
+   * 再生の手を盤に置くときに、手を借りたと記録する（何度送っても同じ）。置けなかった
+   * 再生（「示せない」で止まる）は記録しない。詰みの記録（`mateDone`）より先に送る。
+   */
+  function markHelped(replayed: boolean): void {
+    if (replayed) {
+      ctx.dispatch({ type: "help" });
     }
-    return !(
-      nextColor === "black" && isForbiddenForBlack(board, move.row, move.col)
-    );
   }
 
   /** 詰ませた。手順の再生で終えたら、手数を言わない（`replayed`）。 */
@@ -193,10 +196,12 @@ export function createMateStage(ctx: MateStageContext): MateStage {
    * 攻めの 1 手を打ち、受けを置く。置けたら true。
    *
    * @param preset 受けを決めてある（手順の再生）。無ければ手順か CPU から取る
+   * @param replayed 手順の再生の手（詰んでも手数を言わず、カットインも出さない）
    */
   async function step(
     target: Position,
     preset: Position | null,
+    replayed: boolean,
   ): Promise<boolean> {
     const session = ctx.session();
     if (!session || session.phase !== "mate") {
@@ -219,12 +224,14 @@ export function createMateStage(ctx: MateStageContext): MateStage {
         ctx.say(attackFeedback("fourNotBlocked"));
         return false;
       case "five":
+        markHelped(replayed);
         ctx.setHistory(`${before} ${formatMove(target)}`);
-        finish("five", ctx.replaying());
+        finish("five", replayed);
         return true;
       case "mate":
+        markHelped(replayed);
         ctx.setHistory(`${before} ${formatMove(target)}`);
-        finish(judgement.by, ctx.replaying());
+        finish(judgement.by, replayed);
         return true;
       case "play":
         break;
@@ -253,14 +260,24 @@ export function createMateStage(ctx: MateStageContext): MateStage {
       if (mine !== ctx.generation()) {
         return false;
       }
-      if (!reply || !isPlayable(played, reply)) {
-        // 利用者の手を取り消す（手順は進めない）
+      const { board, nextColor } = createBoardFromRecord(played);
+      if (
+        !reply ||
+        !isPlayableReply(board, nextColor as "black" | "white", reply)
+      ) {
+        // 攻めの手を取り消す（手順は進めない）
         ctx.setHistory(before);
+        if (replayed) {
+          // 再生の受けが取れない（盤から決まる止めの後の受けを、CPU に求めて失敗）
+          ctx.say(noHintLine());
+          return false;
+        }
         replyFailures++;
         ctx.say(replyFailedLine(replyFailures > 1));
         return false;
       }
       replyFailures = 0;
+      markHelped(replayed);
       placeReply(target, reply);
       return true;
     } finally {
@@ -271,19 +288,7 @@ export function createMateStage(ctx: MateStageContext): MateStage {
   }
 
   async function play(target: Position): Promise<void> {
-    await step(target, null);
-  }
-
-  /**
-   * 盤から決まる次の一手: 自分に五の点があれば五、相手に五の点があれば（受けが四）
-   * 止め。どちらも無ければ null。
-   */
-  function forcedMove(history: string): Position | null {
-    const { board, nextColor } = createBoardFromRecord(history);
-    const attacker = nextColor as "black" | "white";
-    const [five] = fivePoints(board, attacker);
-    const [block] = fivePoints(board, opponentOf(attacker));
-    return five ?? block ?? null;
+    await step(target, null, false);
   }
 
   /** いまの局面の手順。無ければ探す（探した結果は、次の着手まで覚える）。 */
@@ -293,7 +298,14 @@ export function createMateStage(ctx: MateStageContext): MateStage {
       return current;
     }
     const history = ctx.history();
-    const forced = forcedMove(history);
+    const session = ctx.session();
+    if (!session) {
+      return current;
+    }
+    const attacker = attackSideOf(session.problem);
+    // 盤から決まる手（自分の五・相手の四の止め）は探さない。受けは入らないので、
+    // 手順の再生では、この手の後の受けだけ CPU に求める
+    const forced = forcedMove(createBoardFromRecord(history).board, attacker);
     if (forced) {
       return { source: "searched", moves: [forced] };
     }
@@ -304,19 +316,11 @@ export function createMateStage(ctx: MateStageContext): MateStage {
       if (mine !== ctx.generation()) {
         return { source: "unknown" };
       }
-      const session = ctx.session();
       const [first] = found ?? [];
       // 探した手順の初手も、打てる手か確かめる（打てなければ、示せない）
-      const kind =
-        session && first
-          ? judgeAttack(
-              createBoardFromRecord(history).board,
-              attackSideOf(session.problem),
-              first,
-            ).kind
-          : null;
       const playable =
-        kind !== null && kind !== "forbidden" && kind !== "fourNotBlocked";
+        first !== undefined &&
+        isPlayableAttack(createBoardFromRecord(history).board, attacker, first);
       line.value =
         found && playable
           ? { source: "searched", moves: found }
@@ -341,7 +345,7 @@ export function createMateStage(ctx: MateStageContext): MateStage {
       return;
     }
     ctx.dispatch({ type: "help" });
-    ctx.setMarks([ctx.markAt("hint", first)]);
+    ctx.setMarks([markAt("hint", first)]);
     ctx.say(hintLine(formatMove(first)));
   }
 
@@ -361,11 +365,8 @@ export function createMateStage(ctx: MateStageContext): MateStage {
           ctx.say(noHintLine());
           return;
         }
-        if (turn === 0) {
-          ctx.dispatch({ type: "help" });
-        }
         // oxlint-disable-next-line no-await-in-loop
-        const placed = await step(attack, reply ?? null);
+        const placed = await step(attack, reply ?? null, true);
         if (
           mine !== ctx.generation() ||
           !placed ||

@@ -10,15 +10,17 @@
  * 後（`retryMate`）も同じ。
  *
  * 呼び出し側の決まり:
- * - `startMate` は、詰みの最初の局面の勝ち手順が手元に届いてから送る。手順を
- *   出せなかった問題では送らない（答え合わせのまま、次の問題へ進ませる）。
- *   こうしておけば、始められなかった詰みが「始めた回数」に数えられない。
  * - 次の問題へ進むときは、新しい問題で `createSession` を呼ぶ（イベントは無い）。
  */
 import type { EarlyMateMistake, EarlyMateProblem } from "@/types/earlyMate";
 
 import type { RecordDelta } from "./earlyMateRecord";
 import type { AnswerVerdict, DefenseVerdict } from "./judgeDefense";
+
+import {
+  isShortestMate,
+  mateStartOf as mateStartOfMistake,
+} from "./earlyMateProblem";
 
 export type SessionPhase =
   /** 受け待ち（第 1 段） */
@@ -119,7 +121,8 @@ const unchanged = (session: EarlyMateSession): StepResult => ({
 
 /** 自力で詰ませたときの記録。誤着の詰み手数以内なら最短にも数える。 */
 function solvedRecord(session: EarlyMateSession, plies: number): RecordDelta {
-  const shortest = plies <= (currentMistake(session)?.mate ?? 0);
+  const mistake = currentMistake(session);
+  const shortest = mistake !== null && isShortestMate(plies, mistake.mate);
   return shortest ? { mateSolved: 1, mateShortest: 1 } : { mateSolved: 1 };
 }
 
@@ -256,6 +259,12 @@ export function retryTargetOf(
     return { event: { type: "retryMate" }, show: "mateStart" };
   }
   return { event: { type: "retry" }, show: "defense" };
+}
+
+/** いま（または次に）詰ませる誤着の、詰みの最初の局面の棋譜。無ければ null。 */
+export function mateStartOf(session: EarlyMateSession): string | null {
+  const mistake = currentMistake(session);
+  return mistake ? mateStartOfMistake(session.problem, mistake) : null;
 }
 
 /** 詰みの最初の局面の棋譜から、いまの棋譜までの手数（両者の手）。 */

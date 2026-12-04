@@ -141,8 +141,9 @@ export function judgeAttack(
   attacker: Color,
   move: Position,
 ): AttackJudgement {
-  if (withStone(board, move, attacker, () => checkWin(board, move, attacker))) {
-    return { kind: "five" };
+  const outcome = outcomeOf(board, attacker, move);
+  if (outcome?.kind === "five") {
+    return outcome;
   }
   if (attacker === "black" && isForbiddenForBlack(board, move.row, move.col)) {
     return { kind: "forbidden" };
@@ -152,7 +153,44 @@ export function judgeAttack(
   if (leavesOpponentFive(board, attacker, move)) {
     return { kind: "fourNotBlocked" };
   }
-  return outcomeOf(board, attacker, move) ?? { kind: "play" };
+  return outcome ?? { kind: "play" };
+}
+
+/** 攻め側の手として打てるか（禁手でも、相手の四を止めない手でもない）。 */
+export function isPlayableAttack(
+  board: BoardState,
+  attacker: Color,
+  move: Position,
+): boolean {
+  if (board[move.row]?.[move.col] !== null) {
+    return false;
+  }
+  const { kind } = judgeAttack(board, attacker, move);
+  return kind !== "forbidden" && kind !== "fourNotBlocked";
+}
+
+/** 受け側（CPU）の手として置けるか（空点で、黒なら禁手でない）。 */
+export function isPlayableReply(
+  board: BoardState,
+  defender: Color,
+  reply: Position,
+): boolean {
+  if (board[reply.row]?.[reply.col] !== null) {
+    return false;
+  }
+  return !(
+    defender === "black" && isForbiddenForBlack(board, reply.row, reply.col)
+  );
+}
+
+/**
+ * 盤から決まる次の一手: 自分に五の点があれば五、相手に五の点があれば（相手の四を）
+ * 止める点。どちらも無ければ null。
+ */
+export function forcedMove(board: BoardState, side: Color): Position | null {
+  const [five] = fivePoints(board, side);
+  const [block] = fivePoints(board, opponentOf(side));
+  return five ?? block ?? null;
 }
 
 /**

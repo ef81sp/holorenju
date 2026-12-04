@@ -7,7 +7,7 @@
 第 2 段は利用者に自由に打たせる（判定はしない）。ここが受け持つのは 3 つ。
 
 - **CPU の受け**（worker の `reply`）: 利用者の手が焼き込んだ手順から外れたときの、受け側の手。hard の評価設定のまま、時間の上限を 3 秒に絞る（`EARLY_MATE_REPLY`）。対局 CPU の序盤ブックは通さない。CPU は勝てるなら攻め返す。
-- **ヒントの探索**（worker の `findWin` → `findHintLine`）: 手順から外れた局面の勝ち手順。受けの差し替えはせず、全体の期限で打ち切る（最悪 3.95 秒、`worstHintMs`）。
+- **ヒントの探索**（worker の `findWin` → `findHintLine`）: 手順から外れた局面の勝ち手順。受けの差し替えはせず、全体の期限で打ち切る（最悪 3.95 秒、`worstHintMs`）。期限（`deadlineMs`）は候補を始める前に見る。走っている探索は、同じ最悪の時間を WASM の絶対デッドライン（`WasmSearchEngine.withDeadline`）として立てて止める。ミセ手からの四追いは内側の四追いごとに時間上限を使うので、候補ごとの上限だけでは天井にならないため。
 - **焼き込み**（`findWin`・`verifyLine`・`prolongDefense`）: 問題データを作るときの検査（`scripts/early-mate/`）。
 
 ## ファイル
