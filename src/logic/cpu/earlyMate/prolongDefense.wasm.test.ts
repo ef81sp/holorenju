@@ -62,6 +62,19 @@ describe("prolongDefense", () => {
     expect(fmt(line).slice(0, 2)).toEqual(["F9", "E9"]);
   });
 
+  test("受けの長さは、その先の受けも差し替えた手順で比べる", () => {
+    // 問 39 の誤着 G10 の後（黒番）。E7 の受けは、中を止める F8 がいちばん粘る
+    // （Rapfi: F8 は黒の 8 手、I11 は 5 手）。探索がそのまま返す手順は、I11 の後が
+    // F8 D6 E8、F8 の後が F6 G5 I9（G5 が悪い受け）で同じ長さになる
+    const { board } = createBoardFromRecord(
+      "H8 H9 H10 G11 G9 F10 G7 I10 G8 G10",
+    );
+    const raw = findWinRaw(board, "black", engine);
+    const line = findWin(board, "black", engine);
+    expect(fmt(line).slice(0, 2)).toEqual(["E7", "F8"]);
+    expect(line?.length).toBeGreaterThan(raw?.length ?? 0);
+  });
+
   test("勝ち手順が見つからない受けは選ばない。期限を過ぎたら差し替えない", () => {
     const { board } = createBoardFromRecord(HISTORY);
     const raw = findWinRaw(board, "white", engine) ?? [];

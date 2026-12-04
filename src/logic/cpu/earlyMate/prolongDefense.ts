@@ -6,7 +6,9 @@
  * 返すことがあるが、それだと次の棒四で終わる。活三を止めるほうが長く粘れる。
  *
  * 攻め手（四を除く）ごとに受けの候補を挙げ、受けた後の局面の勝ち手順がいちばん長い
- * ものを選ぶ。候補は、止められない四を防ぐ点（活三を止める点）と、四三の点。
+ * ものを選ぶ。長さは、その先の受けも同じように差し替えた手順で比べる（探索が返す
+ * 手順は悪い受けで早く終わることがある）。候補は、止められない四を防ぐ点（活三を
+ * 止める点）と、四三の点。
  * 勝ち手順が見つからない受けは選ばない（認めた手には必ず勝ち手順が付く、を保つ）。
  * 相手が自分の四で手数を延ばす受けは候補にしない。
  */
@@ -116,7 +118,9 @@ export interface ProlongContext {
 }
 
 /**
- * 手順の受けを、先頭から順に、いちばん長く粘れる手に差し替える。
+ * 手順の受けを、いちばん長く粘れる手に差し替える。各候補の後の手順も再帰で
+ * 差し替えてから長さを比べる（元の受けの後を先に掘るので、期限が来ると上の段の
+ * 候補が試されずに残ることがある）。
  *
  * @param line 攻め手から始まる手順（攻めと受けの交互）
  */
@@ -131,7 +135,11 @@ export function prolongDefense(
     return line;
   }
   return withStone(board, move, attacker, () => {
-    let best = { reply, rest };
+    // 受けの後の手順は、その先の受けも差し替えてから長さを比べる（探索が返す手順は
+    // 悪い受けで早く終わることがあり、そのままの長さでは粘り方を比べられない）
+    const prolongAfter = (candidate: Position, win: Position[]): Position[] =>
+      withStone(board, candidate, defender, () => prolongDefense(context, win));
+    let best = { reply, tail: prolongAfter(reply, rest) };
     // 四は止める点が決まっているので、差し替えない
     if (fivePoints(board, attacker).length === 0) {
       for (const candidate of replyCandidates(board, attacker, move)) {
@@ -142,15 +150,13 @@ export function prolongDefense(
           const win = withStone(board, candidate, defender, () =>
             findWin(board),
           );
-          if (win && win.length > best.rest.length) {
-            best = { reply: candidate, rest: win };
+          const tail = win && prolongAfter(candidate, win);
+          if (tail && tail.length > best.tail.length) {
+            best = { reply: candidate, tail };
           }
         }
       }
     }
-    const tail = withStone(board, best.reply, defender, () =>
-      prolongDefense(context, best.rest),
-    );
-    return [move, best.reply, ...tail];
+    return [move, best.reply, ...best.tail];
   });
 }
