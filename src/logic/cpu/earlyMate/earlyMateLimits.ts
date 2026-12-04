@@ -1,3 +1,7 @@
+import type { EvaluationOptions } from "@/logic/cpu/evaluation";
+
+import { DIFFICULTY_PARAMS } from "@/types/cpu";
+
 /**
  * 序盤即詰み問題の探索の上限
  *
@@ -33,6 +37,11 @@ export interface EarlyMateLimits {
    * 過ぎたら、残りの受けは探索が返したままにする
    */
   prolongMs: number;
+  /**
+   * 局面全体の探索（`findWinRaw`）の全体の期限（ms、探索の始めから）。候補を始める
+   * 前に見て、過ぎていれば打ち切る（始めた候補は止められない）。無ければ期限なし
+   */
+  deadlineMs?: number;
 }
 
 export const EARLY_MATE_LIMITS: EarlyMateLimits = {
@@ -47,6 +56,55 @@ export const EARLY_MATE_LIMITS: EarlyMateLimits = {
   },
   verifyMs: 600,
   prolongMs: 1_500,
+};
+
+/**
+ * ヒントの探索（`findHintLine`）の上限。利用者が待つので、全体の期限を置き、
+ * 受けの差し替えはしない。深さとノード数は焼き込みと同じ。
+ */
+export const EARLY_MATE_HINT_LIMITS: EarlyMateLimits = {
+  ...EARLY_MATE_LIMITS,
+  vct: { ...EARLY_MATE_LIMITS.vct, timeLimit: 1_000 },
+  verifyMs: 300,
+  deadlineMs: 1_500,
+};
+
+/**
+ * ヒントの探索の、最悪の待ち時間（ms）。期限の直前に始めた候補 1 本が走り切る:
+ * 期限 + いちばん重い候補（探索 + 検査 1 回）。検査は予算を超えて走りうる
+ * （`counterFourOverrunMs`）。両ミセの列挙（候補を作る前の盤の走査）は数えていない。
+ */
+export function worstHintMs(
+  limits: EarlyMateLimits = EARLY_MATE_HINT_LIMITS,
+): number {
+  const heaviestSearch = Math.max(
+    limits.vcf.timeLimit ?? 0,
+    limits.vct.timeLimit ?? 0,
+    limits.miseVcf.timeLimit ?? 0,
+  );
+  return (
+    (limits.deadlineMs ?? 0) +
+    heaviestSearch +
+    limits.verifyMs +
+    counterFourOverrunMs()
+  );
+}
+
+/**
+ * 第 2 段の CPU（受け側）の手の探索。hard の深さ・ノード数・評価設定のまま、時間の
+ * 上限だけを絞る（hard の 10 秒は対局向けで、1 手ごとに待たせるには長い）。対局
+ * CPU の序盤ブックは通さない（受けは利用者の手を咎めるためのもので、ブックは要らない）。
+ */
+export const EARLY_MATE_REPLY: {
+  depth: number;
+  timeLimitMs: number;
+  maxNodes: number;
+  evaluationOptions: EvaluationOptions;
+} = {
+  depth: DIFFICULTY_PARAMS.hard.depth,
+  timeLimitMs: 3_000,
+  maxNodes: DIFFICULTY_PARAMS.hard.maxNodes,
+  evaluationOptions: DIFFICULTY_PARAMS.hard.evaluationOptions,
 };
 
 /**

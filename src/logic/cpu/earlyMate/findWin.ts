@@ -47,6 +47,7 @@ import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { findDoubleMiseMoves, findMiseTargets } from "../wasm/threatAdapter";
 import {
   DOUBLE_MISE_REPLIES,
+  EARLY_MATE_HINT_LIMITS,
   EARLY_MATE_LIMITS,
   type EarlyMateLimits,
 } from "./earlyMateLimits";
@@ -64,12 +65,22 @@ interface Context {
   limits: EarlyMateLimits;
 }
 
-/** 候補を順に試し、検査を通った最初の手順を返す。 */
+/**
+ * 候補を順に試し、検査を通った最初の手順を返す。全体の期限（`limits.deadlineMs`）が
+ * あれば、候補を始める前に見て、過ぎていれば打ち切る（始めた候補は止められない）。
+ */
 function firstVerified(
   { board, attacker, engine, limits }: Context,
   candidates: Candidate[],
 ): Position[] | null {
+  const deadline =
+    limits.deadlineMs === undefined
+      ? Infinity
+      : performance.now() + limits.deadlineMs;
   for (const candidate of candidates) {
+    if (performance.now() >= deadline) {
+      return null;
+    }
     const line = candidate();
     if (
       line &&
@@ -204,6 +215,22 @@ export function findWin(
     { board: frame.board, attacker, engine, limits },
     findWinRaw(frame.board, attacker, engine, limits),
   );
+  return line?.map(frame.fromFrame) ?? null;
+}
+
+/**
+ * ヒントのための、局面（攻め番）の勝ち手順。検査を通るものが無ければ null。
+ * 利用者が待つので、受けの差し替えはせず（受けは探索が返したまま）、全体の期限
+ * （`EARLY_MATE_HINT_LIMITS`）で打ち切る。盤の向きに依らない。
+ */
+export function findHintLine(
+  board: BoardState,
+  attacker: Color,
+  engine: WasmSearchEngine,
+  limits: EarlyMateLimits = EARLY_MATE_HINT_LIMITS,
+): Position[] | null {
+  const frame = canonicalFrame(board, attacker);
+  const line = findWinRaw(frame.board, attacker, engine, limits);
   return line?.map(frame.fromFrame) ?? null;
 }
 

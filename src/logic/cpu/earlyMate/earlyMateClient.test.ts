@@ -87,6 +87,56 @@ describe("earlyMateClient", () => {
     expect(await promise).toBeNull();
   });
 
+  it("reply は局面を送り、CPU の手を返す", async () => {
+    const { create, made } = fakeWorkers();
+    const client = createEarlyMateClient(create);
+    const promise = client.reply("H8 H9 I8");
+    const [worker] = made;
+    expect(lastRequest(worker)).toMatchObject({
+      earlyMate: "reply",
+      history: "H8 H9 I8",
+    });
+    worker?.reply({ mode: "earlyMateReply", requestId: lastId(worker), move });
+    expect(await promise).toEqual(move);
+  });
+
+  it("findWin は局面を送り、勝ち手順を返す", async () => {
+    const { create, made } = fakeWorkers();
+    const client = createEarlyMateClient(create);
+    const promise = client.findWin("H8 H9 I8 I9");
+    const [worker] = made;
+    expect(lastRequest(worker)).toMatchObject({
+      earlyMate: "findWin",
+      history: "H8 H9 I8 I9",
+    });
+    worker?.reply({ mode: "earlyMateLine", requestId: lastId(worker), line });
+    expect(await promise).toEqual(line);
+  });
+
+  it("要求と種類の違う応答は null で終える（番号が同じでも、手順を手として使わない）", async () => {
+    const { create, made } = fakeWorkers();
+    const client = createEarlyMateClient(create);
+    const promise = client.reply("H8 H9 I8");
+    made[0]?.reply({ mode: "earlyMateLine", requestId: lastId(made[0]), line });
+    expect(await promise).toBeNull();
+  });
+
+  it("reset で worker を止めたら、その場で作り直して読み込ませる（dispose の後は作り直さない）", async () => {
+    const { create, made } = fakeWorkers();
+    const client = createEarlyMateClient(create);
+    const pending = client.reply("H8 H9 I8");
+    client.reset();
+    expect(await pending).toBeNull();
+    expect(made).toHaveLength(2);
+    expect(made[1]?.requests).toEqual([{ earlyMate: "warmup" }]);
+
+    const again = client.reply("H8 H9 I8");
+    client.dispose();
+    client.reset();
+    expect(await again).toBeNull();
+    expect(made).toHaveLength(2);
+  });
+
   it("番号の合わない応答は無視する", async () => {
     const { create, made } = fakeWorkers();
     const client = createEarlyMateClient(create);

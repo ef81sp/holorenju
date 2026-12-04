@@ -23,8 +23,13 @@ import { preloadForbiddenWasm } from "../wasm/forbiddenAdapter";
 import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
 import { preloadThreatWasm } from "../wasm/threatAdapter";
-import { EARLY_MATE_LIMITS, type EarlyMateLimits } from "./earlyMateLimits";
-import { findWin, findWinFrom } from "./findWin";
+import {
+  EARLY_MATE_HINT_LIMITS,
+  EARLY_MATE_LIMITS,
+  type EarlyMateLimits,
+  worstHintMs,
+} from "./earlyMateLimits";
+import { findHintLine, findWin, findWinFrom } from "./findWin";
 import { isWellFormedLine, verifyLine } from "./verifyLine";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
@@ -213,6 +218,48 @@ describe("findWin", () => {
     expect(problem).toBeDefined();
     at(`${problem?.moves} ${problem?.right[0]}`, (board, attacker) => {
       expect(findWin(board, attacker, engine)).toBeNull();
+    });
+  });
+});
+
+describe("findHintLine（ヒントの探索）", () => {
+  test("誤着の後の局面で、攻め手から始まる検査済みの手順を返す（受けは差し替えない）", () => {
+    const [problem] = problems;
+    const mistake = problem?.mistakes[0];
+    at(`${problem?.moves} ${mistake?.move}`, (board, attacker) => {
+      const line = findHintLine(board, attacker, engine, {
+        ...AMPLE,
+        deadlineMs: AMPLE_MS,
+      });
+      expect(line).not.toBeNull();
+      expect((line ?? []).length % 2).toBe(1);
+      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
+        true,
+      );
+    });
+  });
+
+  test("期限を過ぎたら、次の候補を始めない（期限 0 なら最初の候補も始めない）", () => {
+    const [problem] = problems;
+    const mistake = problem?.mistakes[0];
+    at(`${problem?.moves} ${mistake?.move}`, (board, attacker) => {
+      expect(
+        findHintLine(board, attacker, engine, {
+          ...EARLY_MATE_HINT_LIMITS,
+          deadlineMs: 0,
+        }),
+      ).toBeNull();
+    });
+  });
+
+  test("勝ちの無い局面では null を、最悪の待ち時間の内に返す", () => {
+    const problem = problems.find(
+      (p) => p.rightMate[p.right[0] ?? ""] === null,
+    );
+    at(`${problem?.moves} ${problem?.right[0]}`, (board, attacker) => {
+      const started = performance.now();
+      expect(findHintLine(board, attacker, engine)).toBeNull();
+      expect(performance.now() - started).toBeLessThan(worstHintMs());
     });
   });
 });

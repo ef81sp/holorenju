@@ -84,10 +84,14 @@ export interface EarlyMateSearcher {
  * （worker は状態を持たない）。
  *
  * - warmup: WASM を読み込むだけ
+ * - reply: 手番側（CPU）の手
+ * - findWin: 局面（攻め番）の勝ち手順（ヒントの探索）
  * - findWinFrom: move から始まる勝ち手順
  */
 export type EarlyMateWorkerRequest =
   | { earlyMate: "warmup" }
+  | { earlyMate: "reply"; requestId: number; history: string }
+  | { earlyMate: "findWin"; requestId: number; history: string }
   | {
       earlyMate: "findWinFrom";
       requestId: number;
@@ -98,4 +102,19 @@ export type EarlyMateWorkerRequest =
 /** worker の応答。line は検査済みの勝ち手順（無ければ、または失敗したら null）。 */
 export type EarlyMateWorkerResponse =
   | { mode: "earlyMateWarmup" }
-  | { mode: "earlyMateLine"; requestId: number; line: Position[] | null };
+  | { mode: "earlyMateLine"; requestId: number; line: Position[] | null }
+  | { mode: "earlyMateReply"; requestId: number; move: Position | null };
+
+/**
+ * 第 2 段の探索の口。画面の進行はこれにだけ依存する。worker 越しの窓口
+ * （src/logic/cpu/earlyMate/earlyMateClient）が実装する。
+ *
+ * どちらも、失敗や打ち切り（窓口の reset）のときは null で終わる。呼ぶ側は、自分が
+ * 古くなっていないかを確かめてから結果を使う。
+ */
+export interface EarlyMateEngine {
+  /** 棋譜の局面で、手番側（CPU＝受け側）の手 */
+  reply(history: string): Promise<Position | null>;
+  /** 棋譜の局面（攻め番）の勝ち手順（ヒントの探索）。無ければ null */
+  findWin(history: string): Promise<Position[] | null>;
+}
