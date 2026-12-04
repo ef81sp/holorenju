@@ -19,6 +19,7 @@ import { useAppStore } from "@/stores/appStore";
 import { EARLY_MATE_PROGRESS_KEY } from "@/stores/earlyMateProgressStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 import "@/style.css";
+
 import EarlyMatePlayer from "./EarlyMatePlayer.vue";
 
 const problems = problemsJson as unknown as EarlyMateProblem[];

@@ -8,6 +8,7 @@ import {
   type ScenarioDifficulty,
   type ScenarioMeta,
 } from "@/types/scenario";
+
 import ProgressSummary from "./ProgressSummary.vue";
 
 interface ScenarioWithDifficulty extends ScenarioMeta {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
 import type { BrowseFilter, GameAnalysis, Tag } from "@scripts/types/analysis";
+
+import { computed } from "vue";
 
 interface Props {
   games: GameAnalysis[];

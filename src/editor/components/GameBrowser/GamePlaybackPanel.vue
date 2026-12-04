@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import type { GameAnalysis, MoveAnalysis } from "@scripts/types/analysis";
+
 import { computed, ref } from "vue";
+
+import type { BoardState } from "@/types/game";
+
 import RenjuBoard, {
   type StoneLabel,
 } from "@/components/game/RenjuBoard/RenjuBoard.vue";
 import { boardStateToStringArray } from "@/editor/logic/boardCalculator";
-import type { BoardState } from "@/types/game";
-import type { GameAnalysis, MoveAnalysis } from "@scripts/types/analysis";
 
 interface Props {
   game: GameAnalysis;

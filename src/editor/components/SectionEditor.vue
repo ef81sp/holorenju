@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { PropType } from "vue";
+
 import { useEditorStore } from "@/editor/stores/editorStore";
+
 import DemoSectionEditor from "./DemoSectionEditor.vue";
 import QuestionSectionEditor from "./QuestionSectionEditor.vue";
 

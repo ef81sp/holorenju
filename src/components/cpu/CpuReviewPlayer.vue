@@ -7,36 +7,38 @@
 
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 
+import type { Position } from "@/types/game";
+
 import InfoIcon from "@/assets/icons/info.svg?component";
 import RefreshIcon from "@/assets/icons/refresh.svg?component";
 import UploadFileIcon from "@/assets/icons/upload_file.svg?component";
-import IconButton from "@/components/common/IconButton.vue";
-import BackButton from "@/components/common/BackButton.vue";
-import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
-import SettingsControl from "@/components/common/SettingsControl.vue";
-import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
-import DialogText from "@/components/common/DialogText.vue";
 import CharacterSprite from "@/components/character/CharacterSprite.vue";
-import ReviewControls from "./ReviewControls.vue";
-import ReviewStatus from "./ReviewStatus.vue";
-import ReviewEvalPanel from "./ReviewEvalPanel.vue";
-import ReviewEvalHelpDialog from "./ReviewEvalHelpDialog.vue";
-// oxlint-disable-next-line consistent-type-imports
-import GameRecordImportDialog from "./GameRecordImportDialog.vue";
-import { useReviewEvaluator } from "./composables/useReviewEvaluator";
-import { useReviewDialogue } from "./composables/useReviewDialogue";
-import { useReviewBoardOverlay } from "./composables/useReviewBoardOverlay";
-import { buildEvaluatedMove } from "@/logic/reviewLogic";
+import BackButton from "@/components/common/BackButton.vue";
+import DialogText from "@/components/common/DialogText.vue";
+import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
+import IconButton from "@/components/common/IconButton.vue";
+import SettingsControl from "@/components/common/SettingsControl.vue";
+import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
 import { parseGameRecord } from "@/logic/gameRecordParser";
+import { buildEvaluatedMove } from "@/logic/reviewLogic";
 import { useAppStore } from "@/stores/appStore";
-import { useCpuReviewStore } from "@/stores/cpuReviewStore";
-import { useCpuRecordStore } from "@/stores/cpuRecordStore";
-import { useDialogStore } from "@/stores/dialogStore";
 import { useAudioStore } from "@/stores/audioStore";
 import { useBoardStore } from "@/stores/boardStore";
+import { useCpuRecordStore } from "@/stores/cpuRecordStore";
+import { useCpuReviewStore } from "@/stores/cpuReviewStore";
+import { useDialogStore } from "@/stores/dialogStore";
 import { useReviewBoardPreviewStore } from "@/stores/reviewBoardPreviewStore";
-import type { Position } from "@/types/game";
 import { isInteractiveClick } from "@/utils/isInteractiveClick";
+
+import { useReviewBoardOverlay } from "./composables/useReviewBoardOverlay";
+import { useReviewDialogue } from "./composables/useReviewDialogue";
+import { useReviewEvaluator } from "./composables/useReviewEvaluator";
+// oxlint-disable-next-line consistent-type-imports
+import GameRecordImportDialog from "./GameRecordImportDialog.vue";
+import ReviewControls from "./ReviewControls.vue";
+import ReviewEvalHelpDialog from "./ReviewEvalHelpDialog.vue";
+import ReviewEvalPanel from "./ReviewEvalPanel.vue";
+import ReviewStatus from "./ReviewStatus.vue";
 
 const appStore = useAppStore();
 const boardStore = useBoardStore();

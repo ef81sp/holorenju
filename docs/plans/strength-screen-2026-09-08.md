@@ -108,17 +108,17 @@ Texel 再学習はコーパス再構築（Rapfi ラベリング＋多様な対�
 
 `extractProspectFeatures`（差分カウント: 手番側カテゴリ +1 / 相手側カテゴリ −1）を当てた非ゼロ率:
 
-| 特徴                                  | 非ゼロ率   | 備考                                                            |
+| 特徴 | 非ゼロ率 | 備考 |
 | ------------------------------------- | ---------- | --------------------------------------------------------------- | --- | ----------------------------------------- |
-| NONE_WAIT / NONE_TURN                 | 0.0%       | NONE は `.dead`（禁手級の死点）の畳み込み先。空点の主体ではない |
-| WEAK_WAIT / WEAK_TURN                 | 100%       | 空点の主体（平均                                                | v   | ≈ 195）。差分特徴なのでほぼ定数オフセット |
-| SOLO_F3 / SOLO_F2 / SOLO_B2           | 84〜99%    | Texel 回帰済み                                                  |
-| DOUBLE_F2 / SOLO_B3 / F3_F2 / SOLO_B4 | 38〜77%    | 同上                                                            |
-| SOLO_F4_WAIT                          | 40.7%      | 回帰値 646                                                      |
-| DOUBLE_THREE_BLACK_RISK_WAIT/TURN     | 6.5 / 2.0% | S4 対象（希少だが重み大）                                       |
-| DOUBLE_THREE_WHITE_WAIT/TURN          | 3.0 / 1.1% | S4' 対象                                                        |
-| FOUR_THREE_TURN / SOLO_F4_TURN        | 0.0 / 0.4% | **アンカーは実質発火しない**（quiescence/プローブが先に解決）   |
-| DOUBLE_FOUR_WHITE / WIN_TURN          | 0.0%       | 同上                                                            |
+| NONE_WAIT / NONE_TURN | 0.0% | NONE は `.dead`（禁手級の死点）の畳み込み先。空点の主体ではない |
+| WEAK_WAIT / WEAK_TURN | 100% | 空点の主体（平均 | v | ≈ 195）。差分特徴なのでほぼ定数オフセット |
+| SOLO_F3 / SOLO_F2 / SOLO_B2 | 84〜99% | Texel 回帰済み |
+| DOUBLE_F2 / SOLO_B3 / F3_F2 / SOLO_B4 | 38〜77% | 同上 |
+| SOLO_F4_WAIT | 40.7% | 回帰値 646 |
+| DOUBLE_THREE_BLACK_RISK_WAIT/TURN | 6.5 / 2.0% | S4 対象（希少だが重み大） |
+| DOUBLE_THREE_WHITE_WAIT/TURN | 3.0 / 1.1% | S4' 対象 |
+| FOUR_THREE_TURN / SOLO_F4_TURN | 0.0 / 0.4% | **アンカーは実質発火しない**（quiescence/プローブが先に解決） |
+| DOUBLE_FOUR_WHITE / WIN_TURN | 0.0% | 同上 |
 
 判定: S1/S2（アンカー）は評価葉で発火しないので削除。S3（NONE）は死点カテゴリでレバーにならないので削除。
 WEAK は差分特徴として相殺されるため触らない。残す eval 系は S4/S4' のみ（希少だが局所選好を反転させる実績＝r3 の J6 反転）。

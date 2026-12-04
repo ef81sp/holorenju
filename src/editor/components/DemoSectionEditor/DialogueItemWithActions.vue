@@ -1,16 +1,11 @@
 <script setup lang="ts">
-import type { DemoSection, DemoDialogue } from "@/types/scenario";
-import type { CharacterType, EmotionId } from "@/types/character";
 import { computed, ref, watch, useId } from "vue";
+
+import type { CharacterType, EmotionId } from "@/types/character";
+import type { DemoSection, DemoDialogue } from "@/types/scenario";
+
 import CharacterSprite from "@/components/character/CharacterSprite.vue";
-import EmotionPickerDialog from "../EmotionPickerDialog.vue";
-import BoardActionsList from "./BoardActionsList.vue";
 import { astToText } from "@/editor/logic/textUtils";
-import {
-  parseDialogueText,
-  stringifyText,
-  parseText,
-} from "@/logic/textParser";
 import { useEditorStore } from "@/editor/stores/editorStore";
 import {
   countDisplayCharacters,
@@ -19,6 +14,14 @@ import {
   DIALOGUE_MAX_LENGTH_PER_LINE,
   DIALOGUE_MAX_LINES,
 } from "@/logic/scenarioFileHandler";
+import {
+  parseDialogueText,
+  stringifyText,
+  parseText,
+} from "@/logic/textParser";
+
+import EmotionPickerDialog from "../EmotionPickerDialog.vue";
+import BoardActionsList from "./BoardActionsList.vue";
 
 const CHARACTERS: CharacterType[] = ["fubuki", "miko", "narration"];
 

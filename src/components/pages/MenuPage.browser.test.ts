@@ -12,6 +12,7 @@ import { page, userEvent } from "vitest/browser";
 import { useAppStore } from "@/stores/appStore";
 // 大きさの変数（--size-*）は全体のスタイルにある。読み込まないとボタンの大きさが 0 になる
 import "@/style.css";
+
 import MenuPage from "./MenuPage.vue";
 
 /** マスコットが下へずれている量（自分の高さに対する %）。大きいほど隠れている。 */

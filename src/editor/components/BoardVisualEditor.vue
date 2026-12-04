@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+
+import type { Position, BoardState, StoneColor } from "@/types/game";
+
 import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
 import { cycleBoardCell, boardToASCII } from "@/logic/scenarioFileHandler";
-import type { Position, BoardState, StoneColor } from "@/types/game";
 
 // Props
 interface Props {

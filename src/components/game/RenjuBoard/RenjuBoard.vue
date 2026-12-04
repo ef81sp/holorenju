@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import type { BoardState, Position, StoneColor } from "@/types/game";
 import { computed, onMounted, onBeforeUnmount } from "vue";
+
+import type { BoardState, Position, StoneColor } from "@/types/game";
+
+import { BOARD_COLORS } from "@/constants/colors";
 import { useBoardStore, type Mark, type Line } from "@/stores/boardStore";
 import { useScenarioAnimationStore } from "@/stores/scenarioAnimationStore";
-import { useRenjuBoardLayout } from "./composables/useRenjuBoardLayout";
-import { useRenjuBoardInteraction } from "./composables/useRenjuBoardInteraction";
+
 import { useRenjuBoardAnimation } from "./composables/useRenjuBoardAnimation";
+import { useRenjuBoardInteraction } from "./composables/useRenjuBoardInteraction";
+import { useRenjuBoardLayout } from "./composables/useRenjuBoardLayout";
 import {
   generateGridLines,
   generateCursorCorners,
   generateCoordinateLabels,
   STAR_POINTS,
 } from "./logic/boardRenderUtils";
-import { BOARD_COLORS } from "@/constants/colors";
 import { glyphCenterShift } from "./logic/glyphCentering";
 
 /**

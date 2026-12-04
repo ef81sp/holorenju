@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
+
 import { DIFFICULTY_LABELS } from "@/editor/logic/indexFileHandler";
 import { useEditorStore } from "@/editor/stores/editorStore";
-import { DIFFICULTIES } from "@/types/scenario";
 import { TITLE_MAX_LENGTH } from "@/logic/scenarioFileHandler";
+import { DIFFICULTIES } from "@/types/scenario";
 
 const editorStore = useEditorStore();
 

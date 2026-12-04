@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, TransitionGroup } from "vue";
+
+import PageHeader from "@/components/common/PageHeader.vue";
 import { useAppStore } from "@/stores/appStore";
 import { useProgressStore } from "@/stores/progressStore";
 import { useScenarioIndexStore } from "@/stores/scenarioIndexStore";
+
 import ScenarioCard from "./ScenarioCard.vue";
-import PageHeader from "@/components/common/PageHeader.vue";
 
 const appStore = useAppStore();
 const progressStore = useProgressStore();

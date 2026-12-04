@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useId } from "vue";
-import { useAppStore } from "@/stores/appStore";
-import PageHeader from "@/components/common/PageHeader.vue";
-import FullscreenButton from "@/components/common/FullscreenButton.vue";
-import InfoControl from "@/components/common/InfoControl.vue";
-import TitleLogo from "@/components/common/TitleLogo.vue";
+
 import miniFubuki from "@/assets/characters/mini-fubuki.png";
 import miniMiko from "@/assets/characters/mini-miko.png";
+import FullscreenButton from "@/components/common/FullscreenButton.vue";
+import InfoControl from "@/components/common/InfoControl.vue";
+import PageHeader from "@/components/common/PageHeader.vue";
+import TitleLogo from "@/components/common/TitleLogo.vue";
+import { useAppStore } from "@/stores/appStore";
 
 const appStore = useAppStore();
 const trainingDescId = useId();

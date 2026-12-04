@@ -10,11 +10,12 @@
 
 import { computed } from "vue";
 
-import type { EvaluatedMove } from "@/types/review";
 import type { Position } from "@/types/game";
-import ReviewVerdict from "./ReviewVerdict.vue";
+import type { EvaluatedMove } from "@/types/review";
+
 import ReviewCandidateGrid from "./ReviewCandidateGrid.vue";
 import ReviewProgression from "./ReviewProgression.vue";
+import ReviewVerdict from "./ReviewVerdict.vue";
 
 const props = defineProps<{
   evaluation: EvaluatedMove | null;

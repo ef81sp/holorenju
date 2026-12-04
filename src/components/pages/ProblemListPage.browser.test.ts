@@ -9,6 +9,7 @@ import { page } from "vitest/browser";
 import { useAppStore } from "@/stores/appStore";
 // 大きさの変数（--size-*）は全体のスタイルにある
 import "@/style.css";
+
 import ProblemListPage from "./ProblemListPage.vue";
 
 function mount(): ReturnType<typeof createPinia> {

@@ -11,12 +11,13 @@
 
 import { computed, useId } from "vue";
 
-import type { EvaluatedMove } from "@/types/review";
 import type { Position } from "@/types/game";
+import type { EvaluatedMove } from "@/types/review";
+
+import { formatScore as formatScoreUtil } from "@/logic/cpu/evaluation/breakdownUtils";
 import { CPU_WIN_LABELS, SHORT_LABELS } from "@/logic/forcedTypeLabels";
 import { formatMove } from "@/logic/gameRecordParser";
 import { getQualityLabel, getQualityColor } from "@/logic/reviewLogic";
-import { formatScore as formatScoreUtil } from "@/logic/cpu/evaluation/breakdownUtils";
 
 const verdictHeadingId = `${useId()}-verdict`;
 

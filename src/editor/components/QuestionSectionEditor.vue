@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, type PropType } from "vue";
-import { useEditorStore } from "@/editor/stores/editorStore";
-import BoardVisualEditor from "./BoardVisualEditor.vue";
-import SuccessConditionsEditor from "./QuestionSectionEditor/SuccessConditionsEditor.vue";
-import FeedbackEditor from "./QuestionSectionEditor/FeedbackEditor.vue";
-import DialogueListEditor from "./QuestionSectionEditor/DialogueListEditor.vue";
-import { useDialogueEditor } from "@/editor/composables/useDialogueEditor";
-import { parseText, stringifyText } from "@/logic/textParser";
+
 import type { QuestionSection } from "@/types/scenario";
+
+import { useDialogueEditor } from "@/editor/composables/useDialogueEditor";
+import { useEditorStore } from "@/editor/stores/editorStore";
+import { parseText, stringifyText } from "@/logic/textParser";
+
+import BoardVisualEditor from "./BoardVisualEditor.vue";
+import DialogueListEditor from "./QuestionSectionEditor/DialogueListEditor.vue";
+import FeedbackEditor from "./QuestionSectionEditor/FeedbackEditor.vue";
+import SuccessConditionsEditor from "./QuestionSectionEditor/SuccessConditionsEditor.vue";
 
 const editorStore = useEditorStore();
 
