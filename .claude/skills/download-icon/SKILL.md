@@ -55,11 +55,12 @@ SVGコンポーネントはVueコンポーネントとして振る舞うため�
 
 ## 既存アイコン一覧
 
-| ファイル名         | Material Symbol名 | 用途             |
-| ------------------ | ----------------- | ---------------- |
-| `info.svg`         | info              | 情報ボタン       |
-| `settings.svg`     | settings          | 設定ボタン       |
-| `close.svg`        | close             | ダイアログ閉じる |
-| `content_copy.svg` | content_copy      | コピー           |
-| `check.svg`        | check             | チェックマーク   |
-| `visibility.svg`   | visibility        | 表示切替         |
+| ファイル名         | Material Symbol名               | 用途                           |
+| ------------------ | ------------------------------- | ------------------------------ |
+| `info.svg`         | info                            | 情報ボタン                     |
+| `settings.svg`     | settings                        | 設定ボタン                     |
+| `close.svg`        | close                           | ダイアログ閉じる               |
+| `content_copy.svg` | content_copy                    | コピー                         |
+| `check.svg`        | check                           | チェックマーク                 |
+| `visibility.svg`   | visibility                      | 表示切替                       |
+| `star.svg`         | star（塗り, `star_fill1_24px`） | 序盤即詰の一覧の「最短で詰み」 |

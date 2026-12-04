@@ -99,8 +99,44 @@ describe("EarlyMatePlayer", () => {
       localStorage.getItem(EARLY_MATE_PROGRESS_KEY) ?? "{}",
     ) as Record<string, unknown>;
     expect(Object.values(saved)).toEqual([
-      { defenseTried: 1, defenseRight: 1, mateTried: 1, mateSolved: 0 },
+      {
+        defenseTried: 1,
+        defenseRight: 1,
+        mateTried: 1,
+        mateSolved: 0,
+        mateShortest: 0,
+      },
     ]);
+  }, 60_000);
+
+  it("詰みで手順から外れた手を打つと、worker の CPU が受けの手を置く", async () => {
+    expect(first).toBeDefined();
+    if (!first) {
+      return;
+    }
+    const [right] = first.right;
+    // 盤の隅の空点（手順の手でも、出題局面の石でもない）
+    const offLine = "A15";
+    expect(`${first.moves} ${first.mistakes[0]?.line}`).not.toContain(offLine);
+    await render(EarlyMatePlayer, {
+      global: { plugins: [createPinia(), VueKonva] },
+    });
+    const text = (selector: string): string =>
+      document.querySelector(selector)?.textContent?.replace(/\s+/g, " ") ?? "";
+    await expect.poll(() => text(".statement")).toContain("正しく受けよ。");
+    await placeByKeys(right ?? "");
+    const startMate = page.getByRole("button", { name: "詰ます" });
+    await expect.element(startMate).toBeEnabled();
+    await startMate.click();
+    await expect.poll(() => text(".statement")).toContain("詰ませよ。");
+    // カットインを閉じておく（開いたままだと、盤の操作をふさぐ）
+    await userEvent.keyboard("{Escape}");
+
+    await placeByKeys(offLine);
+    await expect
+      .poll(() => text(".dialog-bubble"), { timeout: 15_000 })
+      .toMatch(/相手は [A-O]\d{1,2} (と受けた|で四を打った)よ/);
+    expect(text(".statement")).toContain("詰ませよ。");
   }, 60_000);
 
   it("受けを誤ったら、開いた瞬間から「ざんねん」を出す（「あっぱれ」を挟まない）", async () => {

@@ -12,11 +12,15 @@
  */
 import type { EarlyMateMistake, EarlyMateProblem } from "@/types/earlyMate";
 
-import type { AttackJudgement, UnstoppableFour } from "./attackJudge";
 import type { SessionPhase } from "./earlyMateSession";
 import type { DefenseVerdict } from "./judgeDefense";
+import type { AttackJudgement, UnstoppableFour } from "./mateJudge";
 
-import { attackSideOf, defenseSideOf } from "./earlyMateProblem";
+import {
+  attackSideOf,
+  defenseSideOf,
+  isShortestMate,
+} from "./earlyMateProblem";
 
 /** フブキの表情（指導対局の台詞と同じ ID を使う）。 */
 const EMOTION = {
@@ -146,25 +150,17 @@ export function matePrompt(
   const side = SIDE_NAME[attackSideOf(problem)];
   return {
     text: spaced(
-      `${mistake.move}と受けた${picked ? "" : "場合の"}局面だよ。${side}で詰ませてみよう`,
+      `${mistake.move}と受けた${picked ? "" : "場合の"}局面だよ。${side}で詰ませてみよう。最短は ${mistake.mate} 手`,
     ),
     emotion: EMOTION.present,
   };
 }
 
-/** 第 2 段で認めなかった手。 */
+/** 第 2 段で打たせない手。 */
 export function attackFeedback(
-  kind: Extract<
-    AttackJudgement["kind"],
-    "notFound" | "fourNotBlocked" | "forbidden"
-  >,
+  kind: Extract<AttackJudgement["kind"], "fourNotBlocked" | "forbidden">,
 ): GuideLine {
   switch (kind) {
-    case "notFound":
-      return {
-        text: "その手だと詰み筋が見えないよ",
-        emotion: EMOTION.think,
-      };
     case "fourNotBlocked":
       return {
         text: "相手の四を止めないと負けちゃうよ",
@@ -180,7 +176,7 @@ export function attackFeedback(
 }
 
 /**
- * 第 2 段で、認めた手に相手が受けた。受けが四なら（反撃の四）、利用者は次に止める
+ * 第 2 段で、利用者の手に相手が受けた。受けが四なら（反撃の四）、利用者は次に止める
  * しかないので、そう言う。
  */
 export function replyLine(reply: string, isFour: boolean): GuideLine {
@@ -200,15 +196,71 @@ const MATE_DONE: Record<UnstoppableFour | "five", string> = {
   five: "五ができたね",
 };
 
+/** 詰ませた手数と、最短の手数（誤着の詰み手数）。 */
+export interface MateCount {
+  plies: number;
+  shortest: number;
+}
+
 /**
  * 第 2 段の終わり。詰みは、止められない四（棒四・四四）ができたところで終える。
  *
  * @param by 何ができたか
+ * @param count 手数（手順の再生で終えたときは null。手数を言わない）
+ * @param next 続けて詰ませる誤着（誤着が複数ある問題）
  */
-export function mateDoneLine(by: UnstoppableFour | "five"): GuideLine {
+export function mateDoneLine(
+  by: UnstoppableFour | "five",
+  count: MateCount | null,
+  next?: EarlyMateMistake,
+): GuideLine {
+  let tail = "これで詰みだよ";
+  if (count) {
+    tail = isShortestMate(count.plies, count.shortest)
+      ? `${count.plies} 手で詰み、最短だよ`
+      : `${count.plies} 手で詰みだよ（最短は ${count.shortest} 手）`;
+  }
+  const following = next
+    ? spaced(`。${next.move}と受けた場合も詰ませてみよう`)
+    : "";
   return {
-    text: `${MATE_DONE[by]}。これで詰みだよ`,
+    text: `${MATE_DONE[by]}。${tail}${following}`,
     emotion: EMOTION.approve,
+  };
+}
+
+/** CPU に勝たれたときの言い方（何を作られたか）。 */
+const LOST: Record<UnstoppableFour | "five", string> = {
+  straightFour: "相手に棒四を作られちゃった",
+  doubleFour: "相手に四四を作られちゃった",
+  forbiddenBlock: "相手の四は、禁手で止められないね",
+  five: "相手に五を作られちゃった",
+};
+
+/** 第 2 段で CPU（受け側）に勝たれた。 */
+export function lostLine(by: UnstoppableFour | "five"): GuideLine {
+  return { text: `${LOST[by]}。やり直してみよう`, emotion: EMOTION.think };
+}
+
+/** ヒントの手順を示せない（手順から外れて、探索でも見つからない）。 */
+export function noHintLine(): GuideLine {
+  return {
+    text: "ここからの詰み筋は示せないよ。やり直して手順を見よう",
+    emotion: EMOTION.think,
+  };
+}
+
+/**
+ * CPU の手が取れなかった（探索の失敗）。利用者の手は取り消す。
+ *
+ * @param again 同じ局面で続けて取れなかった（同じ手を打っても同じ結果になりうる）
+ */
+export function replyFailedLine(again: boolean): GuideLine {
+  return {
+    text: again
+      ? "うまく考えられなかったよ。別の手を打ってみよう"
+      : "うまく考えられなかったよ。もう一度打ってね",
+    emotion: EMOTION.think,
   };
 }
 
@@ -225,14 +277,6 @@ export function noProblemLine(): GuideLine {
   };
 }
 
-/** 誤着が複数ある問題で、1 つ詰ませた後。 */
-export function nextMistakeLine(mistake: EarlyMateMistake): GuideLine {
-  return {
-    text: spaced(`${mistake.move}と受けた場合も詰ませてみよう`),
-    emotion: EMOTION.present,
-  };
-}
-
 /** 問題文。 */
 export function statementOf(
   problem: EarlyMateProblem,
@@ -246,6 +290,8 @@ export function statementOf(
       return `${SIDE_NAME[attackSideOf(problem)]}番。詰ませよ。`;
     case "done":
       return "詰み。";
+    case "lost":
+      return "相手の勝ち。";
     default: {
       const exhaustive: never = phase;
       return exhaustive;

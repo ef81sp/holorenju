@@ -106,7 +106,7 @@ export function useEarlyMateFlow(
   }
 
   const flow = createEarlyMateFlow({
-    searcher: client,
+    engine: client,
     say,
     cutin: showCutin,
     record: progressStore.add,

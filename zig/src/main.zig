@@ -360,6 +360,13 @@ fn writeStats(stats: minimax.SearchStats) void {
     }
 }
 
+/// 絶対デッドラインを外から立てる（0 で解除。時刻は `getTimestampMsExternal` と同じ軸）。
+/// `findBestMove` を通らない探索（序盤即詰みのヒントの探索）の全体に天井を置くため。
+/// 立てた側が、終わったら必ず 0 で解除する。
+export fn setAbsoluteDeadlineWasm(deadline_ms: u32) void {
+    @import("deadline.zig").set(deadline_ms);
+}
+
 /// TT をクリア
 export fn ttClear() void {
     tt_mod.global_tt.clear();
