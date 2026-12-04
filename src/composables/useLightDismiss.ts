@@ -19,7 +19,7 @@ export function useLightDismiss(
     }
 
     // closedby をネイティブサポートしている場合はフォールバック不要
-    if ("closedBy" in dialog) {
+    if (Reflect.has(dialog, "closedBy")) {
       return;
     }
 

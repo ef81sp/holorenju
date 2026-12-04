@@ -9,35 +9,36 @@ import {
   watch,
 } from "vue";
 
-import BackButton from "@/components/common/BackButton.vue";
-import FeatureConfirmDialog from "@/components/common/FeatureConfirmDialog.vue";
-import ControlInfo from "./ControlInfo.vue";
-import ScenarioInfoPanel from "./ScenarioInfoPanel.vue";
-import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
-import DialogSection from "./DialogSection.vue";
-import CutinOverlay from "@/components/common/CutinOverlay.vue";
-import SettingsControl from "@/components/common/SettingsControl.vue";
-import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
+import type { Position } from "@/types/game";
+import type { QuestionSection } from "@/types/scenario";
+import type { TextNode } from "@/types/text";
+
 import CompactCharacterDialog from "@/components/character/CompactCharacterDialog.vue";
-import DebugReloadButton from "./DebugReloadButton.vue";
-import { useScenarioNavigation } from "./composables/useScenarioNavigation";
+import BackButton from "@/components/common/BackButton.vue";
+import CutinOverlay from "@/components/common/CutinOverlay.vue";
+import FeatureConfirmDialog from "@/components/common/FeatureConfirmDialog.vue";
+import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
+import SettingsControl from "@/components/common/SettingsControl.vue";
+import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
 import { useBoardAnnouncer } from "@/composables/useBoardAnnouncer";
-import { useKeyboardNavigation } from "@/composables/useKeyboardNavigation";
-import { useQuestionRouter } from "./composables/useQuestionRouter";
 import { useCutinDisplay } from "@/composables/useCutinDisplay";
-import { scenarioNavKey } from "./composables/useScenarioNavProvide";
+import { useKeyboardNavigation } from "@/composables/useKeyboardNavigation";
+import { useAudioStore } from "@/stores/audioStore";
 import { useBoardStore } from "@/stores/boardStore";
 import { useDialogStore } from "@/stores/dialogStore";
-import { useAudioStore } from "@/stores/audioStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 import { useScenarioAnimationStore } from "@/stores/scenarioAnimationStore";
-
-import type { QuestionSection } from "@/types/scenario";
-import type { Position } from "@/types/game";
-import type { TextNode } from "@/types/text";
-import { getSectionDisplayTitle } from "@/utils/sectionUtils";
 import { getPlayerColorFromConditions } from "@/utils/conditionUtils";
 import { isInteractiveClick } from "@/utils/isInteractiveClick";
+import { getSectionDisplayTitle } from "@/utils/sectionUtils";
+
+import { useQuestionRouter } from "./composables/useQuestionRouter";
+import { useScenarioNavigation } from "./composables/useScenarioNavigation";
+import { scenarioNavKey } from "./composables/useScenarioNavProvide";
+import ControlInfo from "./ControlInfo.vue";
+import DebugReloadButton from "./DebugReloadButton.vue";
+import DialogSection from "./DialogSection.vue";
+import ScenarioInfoPanel from "./ScenarioInfoPanel.vue";
 
 // Props
 interface Props {

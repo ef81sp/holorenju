@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import type { DialogueLine } from "@/types/scenario";
+
 import type { CharacterType, EmotionId } from "@/types/character";
+import type { DialogueLine } from "@/types/scenario";
+
 import CharacterSprite from "@/components/character/CharacterSprite.vue";
-import EmotionPickerDialog from "../EmotionPickerDialog.vue";
 import { astToText } from "@/editor/logic/textUtils";
 import { parseDialogueText } from "@/logic/textParser";
+
+import EmotionPickerDialog from "../EmotionPickerDialog.vue";
 
 const CHARACTERS: CharacterType[] = ["fubuki", "miko", "narration"];
 

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref } from "vue";
 import { useEventListener } from "@vueuse/core";
-import IconButton from "./IconButton.vue";
+import { ref } from "vue";
+
 import FullscreenIcon from "@/assets/icons/fullscreen.svg?component";
 import FullscreenExitIcon from "@/assets/icons/fullscreen_exit.svg?component";
+
+import IconButton from "./IconButton.vue";
 
 const isSupported = document.fullscreenEnabled;
 const isFullscreen = ref(Boolean(document.fullscreenElement));

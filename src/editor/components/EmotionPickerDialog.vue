@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+
+import CloseIcon from "@/assets/icons/close.svg?component";
+import CharacterSprite from "@/components/character/CharacterSprite.vue";
+import IconButton from "@/components/common/IconButton.vue";
+import { useLightDismiss } from "@/composables/useLightDismiss";
 import {
   type CharacterType,
   type EmotionId,
   EMOTION_LABELS,
 } from "@/types/character";
-import CharacterSprite from "@/components/character/CharacterSprite.vue";
-import { useLightDismiss } from "@/composables/useLightDismiss";
-import IconButton from "@/components/common/IconButton.vue";
-import CloseIcon from "@/assets/icons/close.svg?component";
 
 interface Props {
   character: CharacterType;

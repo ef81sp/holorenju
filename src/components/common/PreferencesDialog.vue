@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ref } from "vue";
+
+import CloseIcon from "@/assets/icons/close.svg?component";
+import { useLightDismiss } from "@/composables/useLightDismiss";
+import { useAudioStore } from "@/stores/audioStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 import { useProgressStore } from "@/stores/progressStore";
-import { useAudioStore } from "@/stores/audioStore";
+
 // oxlint-disable-next-line consistent-type-imports
 import ConfirmDialog from "./ConfirmDialog.vue";
 import IconButton from "./IconButton.vue";
-import CloseIcon from "@/assets/icons/close.svg?component";
-import { useLightDismiss } from "@/composables/useLightDismiss";
 
 const preferencesStore = usePreferencesStore();
 const progressStore = useProgressStore();

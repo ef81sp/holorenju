@@ -379,7 +379,7 @@ describe("buildRedoGuideMarks", () => {
 
 describe("buildExplanation: 相手の攻めの分岐（追い詰め）", () => {
   // 攻め G9 に受けが 2 つ: F9 → K9 で決まる ／ K9 → F9 で決まる。
-  const tree: ForcedWinNode = {
+  const branchingTree: ForcedWinNode = {
     attackerMove: p("G9"),
     defenses: [
       {
@@ -393,20 +393,23 @@ describe("buildExplanation: 相手の攻めの分岐（追い詰め）", () => {
     ],
   };
   const withTree = (): CoachIntervention =>
-    allowedLoss({ opponentThreat: "vct", opponentThreatTree: tree });
+    allowedLoss({ opponentThreat: "vct", opponentThreatTree: branchingTree });
 
   test("詰み木があれば、相手の攻めのビューで自分の受けを選べる", () => {
     const threat = buildExplanation(withTree(), "fubuki", {
       playerColor: "black",
     }).views[1]!;
-    expect(threat.flowTree).toEqual({ tree, firstColor: "white" });
+    expect(threat.flowTree).toEqual({
+      tree: branchingTree,
+      firstColor: "white",
+    });
     expect(threat.messages[0]!.text).toContain("受けは右で選べる");
   });
 
   test("受けが 1 通りだけの木なら、選べるとは言わない", () => {
     const single: ForcedWinNode = {
       attackerMove: p("G9"),
-      defenses: [tree.defenses[0]!],
+      defenses: [branchingTree.defenses[0]!],
     };
     const threat = buildExplanation(
       allowedLoss({ opponentThreat: "vct", opponentThreatTree: single }),
@@ -419,7 +422,7 @@ describe("buildExplanation: 相手の攻めの分岐（追い詰め）", () => {
     const threat = buildExplanation(
       allowedLoss({
         opponentThreat: "vct",
-        opponentThreatTree: tree,
+        opponentThreatTree: branchingTree,
         opponentNori: { block: p("G9"), reply: p("F9"), shape: "three" },
       }),
       "fubuki",

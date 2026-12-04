@@ -7,14 +7,15 @@
 
 import { ref } from "vue";
 
-import IconButton from "@/components/common/IconButton.vue";
+import type { PlayerSide } from "@/types/review";
+
 import CloseIcon from "@/assets/icons/close.svg?component";
+import IconButton from "@/components/common/IconButton.vue";
 import { useLightDismiss } from "@/composables/useLightDismiss";
 import { validateGameRecord } from "@/logic/gameRecordValidator";
 import { convertSgfToRecord, isSgfFormat } from "@/logic/sgfParser";
 import { useAppStore } from "@/stores/appStore";
 import { useCpuReviewStore } from "@/stores/cpuReviewStore";
-import type { PlayerSide } from "@/types/review";
 
 const appStore = useAppStore();
 const reviewStore = useCpuReviewStore();

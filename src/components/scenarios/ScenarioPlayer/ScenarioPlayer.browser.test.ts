@@ -82,8 +82,8 @@ describe("ScenarioPlayer", () => {
     setActivePinia(createPinia());
   });
 
-  it("クラッシュせずにマウントできる", () => {
-    const { container } = render(ScenarioPlayer, {
+  it("クラッシュせずにマウントできる", async () => {
+    const { container } = await render(ScenarioPlayer, {
       props: {
         scenarioId: "test-scenario",
       },

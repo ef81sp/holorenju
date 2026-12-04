@@ -13,8 +13,9 @@ import type {
   DepthResult,
   SearchStats,
 } from "@/types/cpu";
-import { useBoardStore } from "@/stores/boardStore";
+
 import { formatScore } from "@/logic/cpu/evaluation/breakdownUtils";
+import { useBoardStore } from "@/stores/boardStore";
 
 const props = defineProps<{
   /** 最後のCPUレスポンス */
@@ -45,9 +46,7 @@ function formatPosition(row: number, col: number): string {
  * PV（予想手順）をフォーマット
  * 各手を番号付きで表示（1. H8 2. G9 ...）
  */
-function formatPV(
-  pv: Array<{ row: number; col: number }> | undefined,
-): string[] {
+function formatPV(pv: { row: number; col: number }[] | undefined): string[] {
   if (!pv || pv.length === 0) {
     return [];
   }

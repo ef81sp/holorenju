@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
-import ControlInfo from "./ControlInfo.vue";
 import type { BoardState, Position } from "@/types/game";
+
+import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
+
+import ControlInfo from "./ControlInfo.vue";
 
 interface Props {
   boardState: BoardState;

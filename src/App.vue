@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef, watch } from "vue";
-import MainView from "./components/MainView.vue";
-import FullscreenPrompt from "./components/common/FullscreenPrompt.vue";
+
 import FeatureConfirmDialog from "./components/common/FeatureConfirmDialog.vue";
+import FullscreenPrompt from "./components/common/FullscreenPrompt.vue";
+import MainView from "./components/MainView.vue";
 import { useFullscreenPrompt } from "./logic/useFullscreenPrompt";
-import { usePreferencesStore } from "./stores/preferencesStore";
 import { useAudioStore } from "./stores/audioStore";
+import { usePreferencesStore } from "./stores/preferencesStore";
 
 const fullscreenPromptRef = useTemplateRef<
   InstanceType<typeof FullscreenPrompt>

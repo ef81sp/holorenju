@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import CharacterDialog from "@/components/character/CharacterDialog.vue";
+
 import type {
   DialogMessage,
   CharacterType,
   EmotionId,
 } from "@/types/character";
+
+import CharacterDialog from "@/components/character/CharacterDialog.vue";
 
 interface Props {
   message: DialogMessage | null;

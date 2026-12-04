@@ -213,38 +213,38 @@ describe("selectProblems", () => {
     ): EarlyMateCandidate =>
       candidate({ rapfiLine: [{ ply: 7, best: "J8", before, after }] });
     // 評価を持たない項目で舐めプ・ぬるい受けだけを見るので、幅は当てない
-    const selectProblems = (
+    const selectWithMargin = (
       candidates: EarlyMateCandidate[],
       margin: number | null = null,
     ): ReturnType<typeof selectAll> => selectAll(candidates, margin);
 
     it("即詰みを打たず、勝ちを手放した手（舐めプ）があれば採用しない", () => {
-      expect(selectProblems([withLine(13, null)])).toEqual([]);
-      expect(selectProblems([withLine(13, -20)])).toEqual([]);
+      expect(selectWithMargin([withLine(13, null)])).toEqual([]);
+      expect(selectWithMargin([withLine(13, -20)])).toEqual([]);
     });
 
     it("即詰みを打たず、勝ちを 2 手以上遅らせた手（舐めプ）があれば採用しない", () => {
       // 最善を打てば、打った後は 12 手
-      expect(selectProblems([withLine(13, 14)])).toEqual([]);
-      expect(selectProblems([withLine(13, 12)])).toHaveLength(1);
+      expect(selectWithMargin([withLine(13, 14)])).toEqual([]);
+      expect(selectWithMargin([withLine(13, 12)])).toHaveLength(1);
     });
 
     it("逃した勝ちが即詰みでなければ採用する", () => {
       // Rapfi の 15 手（五まで）は、止められない四までで 13 手
-      expect(selectProblems([withLine(15, null)])).toHaveLength(1);
+      expect(selectWithMargin([withLine(15, null)])).toHaveLength(1);
     });
 
     it("相手に即詰みを許した手（ぬるい受け）があれば採用しない", () => {
-      expect(selectProblems([withLine(null, -13)])).toEqual([]);
-      expect(selectProblems([withLine(-20, -13)])).toEqual([]);
+      expect(selectWithMargin([withLine(null, -13)])).toEqual([]);
+      expect(selectWithMargin([withLine(-20, -13)])).toEqual([]);
       // 最善の受けなら、打った後は 15 手で負ける
-      expect(selectProblems([withLine(-16, -13)])).toEqual([]);
-      expect(selectProblems([withLine(25, -9)])).toEqual([]);
+      expect(selectWithMargin([withLine(-16, -13)])).toEqual([]);
+      expect(selectWithMargin([withLine(25, -9)])).toEqual([]);
     });
 
     it("許した勝ちが即詰みでないか、打つ前から同じ速さで負けていれば採用する", () => {
-      expect(selectProblems([withLine(null, -15)])).toHaveLength(1);
-      expect(selectProblems([withLine(-14, -13)])).toHaveLength(1);
+      expect(selectWithMargin([withLine(null, -15)])).toHaveLength(1);
+      expect(selectWithMargin([withLine(-14, -13)])).toHaveLength(1);
     });
 
     it("評価の損（勝率の差）が幅を超える手があれば、実戦的でないので採用しない", () => {
@@ -265,17 +265,17 @@ describe("selectProblems", () => {
           ],
         });
       // 互角から評価 400 落とす手は、勝率で約 0.38 の損
-      expect(selectProblems([withEval(0, -400)], 0.2)).toEqual([]);
-      expect(selectProblems([withEval(0, -40)], 0.2)).toHaveLength(1);
+      expect(selectWithMargin([withEval(0, -400)], 0.2)).toEqual([]);
+      expect(selectWithMargin([withEval(0, -40)], 0.2)).toHaveLength(1);
       // 幅を決めていない間（null）は判定しない
-      expect(selectProblems([withEval(0, -400)], null)).toHaveLength(1);
+      expect(selectWithMargin([withEval(0, -400)], null)).toHaveLength(1);
     });
 
     it("損が幅ちょうどなら採用する", () => {
       const entry = { ply: 7, best: "J8", before: null, after: null };
       const loss = 1 / (1 + Math.exp(2));
       expect(
-        selectProblems(
+        selectWithMargin(
           [
             candidate({
               rapfiLine: [{ ...entry, beforeEval: 0, afterEval: -400 }],
@@ -318,7 +318,7 @@ describe("selectProblems", () => {
 
     it("幅を当てるとき、評価を測っていない手があれば誤りとして止める", () => {
       expect(() =>
-        selectProblems(
+        selectWithMargin(
           [
             candidate({
               rapfiLine: [{ ply: 7, best: "J8", before: null, after: null }],
@@ -331,7 +331,7 @@ describe("selectProblems", () => {
 
     it("測っていない候補は誤りとして止める", () => {
       expect(() =>
-        selectProblems([candidate({ rapfiLine: undefined })]),
+        selectWithMargin([candidate({ rapfiLine: undefined })]),
       ).toThrow("Rapfi");
     });
   });

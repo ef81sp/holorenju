@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
 
+import type { ScenarioDifficulty } from "@/types/scenario";
+
 import PageHeader from "@/components/common/PageHeader.vue";
 import { useAppStore } from "@/stores/appStore";
 import { useProgressStore } from "@/stores/progressStore";
 import { useScenarioIndexStore } from "@/stores/scenarioIndexStore";
-import type { ScenarioDifficulty } from "@/types/scenario";
 
 const appStore = useAppStore();
 const progressStore = useProgressStore();

@@ -10,8 +10,8 @@ describe("RenjuBoard", () => {
     setActivePinia(createPinia());
   });
 
-  it("クラッシュせずにマウントできる", () => {
-    const { container } = render(RenjuBoard, {
+  it("クラッシュせずにマウントできる", async () => {
+    const { container } = await render(RenjuBoard, {
       props: {
         stageSize: 480,
       },
@@ -26,13 +26,13 @@ describe("RenjuBoard", () => {
     expect(container.querySelector(".renju-board")).toBeTruthy();
   });
 
-  it("カスタムの盤面状態でレンダリングできる", () => {
+  it("カスタムの盤面状態でレンダリングできる", async () => {
     const boardState = new Array(15)
       .fill(null)
       .map(() => new Array(15).fill(null));
     boardState[7][7] = "black";
 
-    const { container } = render(RenjuBoard, {
+    const { container } = await render(RenjuBoard, {
       props: {
         stageSize: 480,
         boardState,
@@ -45,8 +45,8 @@ describe("RenjuBoard", () => {
     expect(container.querySelector(".renju-board")).toBeTruthy();
   });
 
-  it("disabled時もマウントできる", () => {
-    const { container } = render(RenjuBoard, {
+  it("disabled時もマウントできる", async () => {
+    const { container } = await render(RenjuBoard, {
       props: {
         stageSize: 480,
         disabled: true,

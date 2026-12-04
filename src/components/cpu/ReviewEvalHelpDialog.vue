@@ -4,8 +4,9 @@
  */
 
 import { ref } from "vue";
-import IconButton from "@/components/common/IconButton.vue";
+
 import CloseIcon from "@/assets/icons/close.svg?component";
+import IconButton from "@/components/common/IconButton.vue";
 import { useLightDismiss } from "@/composables/useLightDismiss";
 
 const dialogRef = ref<HTMLDialogElement | null>(null);

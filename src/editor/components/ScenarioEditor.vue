@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { watch, onMounted, ref } from "vue";
+
 import { useEditorStore } from "@/editor/stores/editorStore";
 import { validateScenarioCompletely } from "@/logic/scenarioFileHandler";
-import { useScenarioFileOperations } from "./composables/useScenarioFileOperations";
-import { useScenarioExport } from "./composables/useScenarioExport";
+
 import { useScenarioDirectory } from "./composables/useScenarioDirectory";
+import { useScenarioExport } from "./composables/useScenarioExport";
+import { useScenarioFileOperations } from "./composables/useScenarioFileOperations";
 import { useScenarioIndexManagement } from "./composables/useScenarioIndexManagement";
+import FileListDialog from "./FileListDialog.vue";
+import GameBrowserDialog from "./GameBrowser/GameBrowserDialog.vue";
+import PreviewPanel from "./PreviewPanel.vue";
 import ScenarioEditorForm from "./ScenarioEditorForm.vue";
+import ScenarioReorderDialog from "./ScenarioReorderDialog.vue";
 import SectionEditor from "./SectionEditor.vue";
 import ValidationPanel from "./ValidationPanel.vue";
-import PreviewPanel from "./PreviewPanel.vue";
-import FileListDialog from "./FileListDialog.vue";
-import ScenarioReorderDialog from "./ScenarioReorderDialog.vue";
-import GameBrowserDialog from "./GameBrowser/GameBrowserDialog.vue";
 
 // File System Access API の型定義
 declare global {

@@ -8,10 +8,10 @@
 
 import { ref, watch } from "vue";
 
+import CloseIcon from "@/assets/icons/close.svg?component";
+import IconButton from "@/components/common/IconButton.vue";
 import { useLightDismiss } from "@/composables/useLightDismiss";
 import { DIAGONAL_PATTERNS, ORTHOGONAL_PATTERNS } from "@/logic/cpu/opening";
-import IconButton from "@/components/common/IconButton.vue";
-import CloseIcon from "@/assets/icons/close.svg?component";
 
 type TabType = "orthogonal" | "diagonal";
 

@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): 'mise-vcf-#18' 1`] = `
+exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): mise-vcf-#18 1`] = `
 [
   {
     "col": 8,
@@ -10,9 +10,9 @@ exports[`review 図形プリミティブ出力スナップショット (#43 PR-3
 ]
 `;
 
-exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): 'white29-m20' 1`] = `[]`;
+exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): white29-m20 1`] = `[]`;
 
-exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): 'white29-m24' 1`] = `[]`;
+exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): white29-m24 1`] = `[]`;
 
 exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > findWinningMove: 活四 1`] = `
 {
@@ -46,9 +46,9 @@ exports[`review 図形プリミティブ出力スナップショット (#43 PR-3
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: 'mise-vcf-#18' 1`] = `[]`;
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: mise-vcf-#18 1`] = `[]`;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: 'white29-m20' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: white29-m20 1`] = `
 [
   {
     "fukumiDepth": null,
@@ -77,7 +77,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 ]
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: 'white29-m24' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: white29-m24 1`] = `
 [
   {
     "fukumiDepth": null,
@@ -106,9 +106,9 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 ]
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: 'mise-vcf-#18' 1`] = `[]`;
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: mise-vcf-#18 1`] = `[]`;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: 'white29-m20' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: white29-m20 1`] = `
 [
   {
     "loss": null,
@@ -134,7 +134,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 ]
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: 'white29-m24' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: white29-m24 1`] = `
 [
   {
     "loss": null,
@@ -192,7 +192,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 ]
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > counterThreatGuards: 'mise-vcf-#18' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > counterThreatGuards: mise-vcf-#18 1`] = `
 {
   "hasFourThreeOpponent": false,
   "hasFourThreeSelf": false,
@@ -201,7 +201,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > counterThreatGuards: 'white29-m20' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > counterThreatGuards: white29-m20 1`] = `
 {
   "hasFourThreeOpponent": false,
   "hasFourThreeSelf": false,
@@ -210,7 +210,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > counterThreatGuards: 'white29-m24' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > counterThreatGuards: white29-m24 1`] = `
 {
   "hasFourThreeOpponent": true,
   "hasFourThreeSelf": true,
@@ -219,7 +219,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > detectOpponentThreats: 'mise-vcf-#18' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > detectOpponentThreats: mise-vcf-#18 1`] = `
 {
   "opponent": {
     "doubleThrees": [],
@@ -243,7 +243,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > detectOpponentThreats: 'white29-m20' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > detectOpponentThreats: white29-m20 1`] = `
 {
   "opponent": {
     "doubleThrees": [],
@@ -262,7 +262,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > detectOpponentThreats: 'white29-m24' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > detectOpponentThreats: white29-m24 1`] = `
 {
   "opponent": {
     "doubleThrees": [],
@@ -291,21 +291,21 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > findDoubleMiseMoves: 'mise-vcf-#18' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > findDoubleMiseMoves: mise-vcf-#18 1`] = `
 {
   "opponent": [],
   "self": [],
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > findDoubleMiseMoves: 'white29-m20' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > findDoubleMiseMoves: white29-m20 1`] = `
 {
   "opponent": [],
   "self": [],
 }
 `;
 
-exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > findDoubleMiseMoves: 'white29-m24' 1`] = `
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > findDoubleMiseMoves: white29-m24 1`] = `
 {
   "opponent": [
     {
@@ -317,7 +317,7 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
-exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss: 'mise-vcf-#18' 1`] = `
+exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss: mise-vcf-#18 1`] = `
 {
   "sequence": [
     {
@@ -353,7 +353,7 @@ exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss:
 }
 `;
 
-exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss: 'white29-m20' 1`] = `
+exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss: white29-m20 1`] = `
 {
   "sequence": [
     {
@@ -616,7 +616,7 @@ exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss:
 }
 `;
 
-exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss: 'white29-m24' 1`] = `
+exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss: white29-m24 1`] = `
 {
   "sequence": [
     {
@@ -636,7 +636,7 @@ exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss:
 }
 `;
 
-exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin: 'mise-vcf-#18' 1`] = `
+exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin: mise-vcf-#18 1`] = `
 {
   "doubleMiseBestMove": null,
   "doubleMiseMoves": [],
@@ -757,7 +757,7 @@ exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin:
 }
 `;
 
-exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin: 'white29-m20' 1`] = `
+exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin: white29-m20 1`] = `
 {
   "doubleMiseBestMove": null,
   "doubleMiseMoves": [],
@@ -1029,7 +1029,7 @@ exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin:
 }
 `;
 
-exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin: 'white29-m24' 1`] = `
+exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin: white29-m24 1`] = `
 {
   "doubleMiseBestMove": null,
   "doubleMiseMoves": [],

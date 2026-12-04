@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { useProgressStore } from "@/stores/progressStore";
 import { computed } from "vue";
+
+import { useProgressStore } from "@/stores/progressStore";
 
 // Props
 const props = defineProps<{

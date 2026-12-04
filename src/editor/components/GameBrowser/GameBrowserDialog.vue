@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+
+import CloseIcon from "@/assets/icons/close.svg?component";
+import IconButton from "@/components/common/IconButton.vue";
 import { useLightDismiss } from "@/composables/useLightDismiss";
 import { useGameBrowser } from "@/editor/composables/useGameBrowser";
+
 import GameListPanel from "./GameListPanel.vue";
 import GamePlaybackPanel from "./GamePlaybackPanel.vue";
-import IconButton from "@/components/common/IconButton.vue";
-import CloseIcon from "@/assets/icons/close.svg?component";
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
 useLightDismiss(dialogRef);

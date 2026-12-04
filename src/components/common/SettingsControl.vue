@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import IconButton from "./IconButton.vue";
+
 import SettingsIcon from "@/assets/icons/settings.svg?component";
+
+import IconButton from "./IconButton.vue";
 // oxlint-disable-next-line consistent-type-imports
 import PreferencesDialog from "./PreferencesDialog.vue";
 

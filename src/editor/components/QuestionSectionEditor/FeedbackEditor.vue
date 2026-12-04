@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { QuestionSection } from "@/types/scenario";
+
 import { useFeedbackEditor } from "@/editor/composables/useFeedbackEditor";
+
 import FeedbackLineItem from "./FeedbackLineItem.vue";
 
 type FeedbackKey = "success" | "failure" | "progress";

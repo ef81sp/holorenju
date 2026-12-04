@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, Transition, watch } from "vue";
-import { useAppStore, type AppState, type Scene } from "@/stores/appStore";
+
 import { APP_NAME, SCENE_TITLES } from "@/constants/sceneTitles";
-import MenuPage from "./pages/MenuPage.vue";
-import DifficultyPage from "./pages/DifficultyPage.vue";
-import ScenarioListPage from "./pages/ScenarioListPage.vue";
-import { ScenarioPlayer } from "./scenarios/ScenarioPlayer";
+import { useAppStore, type AppState, type Scene } from "@/stores/appStore";
+
 // oxlint-disable-next-line consistent-type-imports
 import ConfirmDialog from "./common/ConfirmDialog.vue";
-import CpuSetupPage from "./cpu/CpuSetupPage.vue";
 import CpuGamePlayer from "./cpu/CpuGamePlayer.vue";
 import CpuReviewPlayer from "./cpu/CpuReviewPlayer.vue";
+import CpuSetupPage from "./cpu/CpuSetupPage.vue";
 import EarlyMatePlayer from "./earlyMate/EarlyMatePlayer.vue";
+import DifficultyPage from "./pages/DifficultyPage.vue";
+import MenuPage from "./pages/MenuPage.vue";
 import ProblemListPage from "./pages/ProblemListPage.vue";
+import ScenarioListPage from "./pages/ScenarioListPage.vue";
+import { ScenarioPlayer } from "./scenarios/ScenarioPlayer";
 
 const appStore = useAppStore();
 const confirmDialogRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);

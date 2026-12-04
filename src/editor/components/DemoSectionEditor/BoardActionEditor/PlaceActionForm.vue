@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
+
 import PositionInput from "@/editor/components/common/PositionInput.vue";
+
 import type { PlaceAction } from "./types";
 
 const props = defineProps<{

@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useEditorStore } from "@/editor/stores/editorStore";
-import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
+
+import type { CharacterType, EmotionId } from "@/types/character";
+import type { DemoSection, QuestionSection } from "@/types/scenario";
+
 import CharacterSprite from "@/components/character/CharacterSprite.vue";
 import DialogText from "@/components/common/DialogText.vue";
 import RichText from "@/components/common/RichText.vue";
-import type { DemoSection, QuestionSection } from "@/types/scenario";
-import type { CharacterType, EmotionId } from "@/types/character";
+import RenjuBoard from "@/components/game/RenjuBoard/RenjuBoard.vue";
+import {
+  stringArrayToBoardState,
+  applyBoardAction,
+} from "@/editor/logic/boardCalculator";
+import { useEditorStore } from "@/editor/stores/editorStore";
 import {
   isMarkMatching,
   isLineMatching,
@@ -15,10 +21,6 @@ import {
 } from "@/stores/boardStore";
 import { assertNever } from "@/utils/assertNever";
 import { getSectionDisplayTitle } from "@/utils/sectionUtils";
-import {
-  stringArrayToBoardState,
-  applyBoardAction,
-} from "@/editor/logic/boardCalculator";
 
 const editorStore = useEditorStore();
 const dialoguePageIndex = computed(() => editorStore.previewDialogueIndex);

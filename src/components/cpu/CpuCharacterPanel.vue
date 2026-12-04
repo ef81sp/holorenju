@@ -7,8 +7,9 @@
 
 import { computed } from "vue";
 
-import CharacterSprite from "@/components/character/CharacterSprite.vue";
 import type { CharacterType, EmotionId } from "@/types/character";
+
+import CharacterSprite from "@/components/character/CharacterSprite.vue";
 
 interface Props {
   character: CharacterType;

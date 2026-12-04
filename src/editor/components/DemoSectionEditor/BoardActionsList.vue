@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { BoardAction, DemoSection, DemoDialogue } from "@/types/scenario";
-import BoardActionEditor from "./BoardActionEditor/BoardActionEditor.vue";
+
 import { useBoardActions } from "@/editor/composables/useBoardActions";
+
+import BoardActionEditor from "./BoardActionEditor/BoardActionEditor.vue";
 
 const props = defineProps<{
   dialogueIndex: number;

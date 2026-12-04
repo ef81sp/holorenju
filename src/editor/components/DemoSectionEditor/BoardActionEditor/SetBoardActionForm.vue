@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import BoardVisualEditor from "../../BoardVisualEditor.vue";
+
 import type { SetBoardAction } from "./types";
+
+import BoardVisualEditor from "../../BoardVisualEditor.vue";
 
 const props = defineProps<{
   action: SetBoardAction;

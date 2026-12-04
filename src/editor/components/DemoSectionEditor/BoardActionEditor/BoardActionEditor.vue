@@ -1,13 +1,8 @@
 <script setup lang="ts">
-import { BOARD_ACTION_TYPES, type BoardAction } from "@/types/scenario";
 import { computed } from "vue";
-import PlaceActionForm from "./PlaceActionForm.vue";
-import RemoveActionForm from "./RemoveActionForm.vue";
-import SetBoardActionForm from "./SetBoardActionForm.vue";
-import MarkActionForm from "./MarkActionForm.vue";
-import LineActionForm from "./LineActionForm.vue";
-import ResetAllActionForm from "./ResetAllActionForm.vue";
-import ResetMarkLineActionForm from "./ResetMarkLineActionForm.vue";
+
+import { BOARD_ACTION_TYPES, type BoardAction } from "@/types/scenario";
+
 import type {
   PlaceAction,
   RemoveAction,
@@ -16,6 +11,14 @@ import type {
   LineAction,
   ResetAllAction,
 } from "./types";
+
+import LineActionForm from "./LineActionForm.vue";
+import MarkActionForm from "./MarkActionForm.vue";
+import PlaceActionForm from "./PlaceActionForm.vue";
+import RemoveActionForm from "./RemoveActionForm.vue";
+import ResetAllActionForm from "./ResetAllActionForm.vue";
+import ResetMarkLineActionForm from "./ResetMarkLineActionForm.vue";
+import SetBoardActionForm from "./SetBoardActionForm.vue";
 
 const props = defineProps<{
   action: BoardAction;

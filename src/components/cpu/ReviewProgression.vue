@@ -12,9 +12,10 @@
 import { toRef } from "vue";
 
 import type { EvaluatedMove } from "@/types/review";
+
 import BranchOptions from "./BranchOptions.vue";
-import TabList from "./TabList.vue";
 import { useReviewProgression } from "./composables/useReviewProgression";
+import TabList from "./TabList.vue";
 
 const props = defineProps<{
   evaluation: EvaluatedMove;
@@ -102,7 +103,7 @@ function branchAriaLabel(moveNum: number): string {
     <TabList
       :tabs="topTabs"
       :active-id="activeTabId ?? ''"
-      aria-label="進行系統"
+      label="進行系統"
       :tab-class="tabExtraClass"
       @change="switchTab"
     >
@@ -353,10 +354,7 @@ function branchAriaLabel(moveNum: number): string {
   height: var(--size-16);
   box-sizing: border-box;
   border-radius: 50%;
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
+  font-family: system-ui, -apple-system, sans-serif;
   /* 丸は固定サイズなので、文字倍率をかけない固定値にしてはみ出しを防ぐ */
   font-size: var(--size-9);
   font-weight: 500;

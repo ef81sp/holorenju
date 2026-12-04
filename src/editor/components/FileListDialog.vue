@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
-import { regenerateScenarioIndex } from "@/editor/logic/indexFileHandler";
-import { useLightDismiss } from "@/composables/useLightDismiss";
+
 import type { ScenarioDifficulty } from "@/types/scenario";
+
+import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import { useLightDismiss } from "@/composables/useLightDismiss";
+import { regenerateScenarioIndex } from "@/editor/logic/indexFileHandler";
 
 interface ScenarioItem {
   id: string;

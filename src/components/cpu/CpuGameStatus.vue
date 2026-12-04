@@ -7,11 +7,11 @@
 
 import { computed, ref } from "vue";
 
+import CheckIcon from "@/assets/icons/check.svg?component";
+import ContentCopyIcon from "@/assets/icons/content_copy.svg?component";
+import IconButton from "@/components/common/IconButton.vue";
 import { useCpuGameStore } from "@/stores/cpuGameStore";
 import { DIFFICULTY_ARIA_LABELS, DIFFICULTY_LABELS } from "@/types/cpu";
-import IconButton from "@/components/common/IconButton.vue";
-import ContentCopyIcon from "@/assets/icons/content_copy.svg?component";
-import CheckIcon from "@/assets/icons/check.svg?component";
 
 // 座標を棋譜形式に変換
 function formatPosition(row: number, col: number): string {
