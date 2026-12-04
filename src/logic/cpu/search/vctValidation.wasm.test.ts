@@ -9,9 +9,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { parseInitialBoard } from "@/logic/boardParser";
+import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 
 import { BOARD_ISSUE_140 } from "../review/vctBlockFiveFixture";
 import { BOARD_ISSUE_146 } from "../review/vctBlockForbiddenFixture";
+import { preloadForbiddenWasm } from "../wasm/forbiddenAdapter";
 import {
   hasFourThreeAvailable,
   hasOpenThree,
@@ -56,6 +58,7 @@ const BOARD_AFTER_BLOCK_NO_THREE = BOARD_AFTER_BLOCK.map((line, row) =>
 
 beforeAll(async () => {
   await preloadThreatWasm();
+  await preloadForbiddenWasm();
 });
 
 describe("blockThreatContinues（issue #117）", () => {
@@ -196,5 +199,56 @@ describe("validateVCTSequence: ブロック点が黒の禁手なら手順は無�
       { row: 6, col: 9 },
     ];
     expect(validateVCTSequence(board, "black", sequence)).toBe(false);
+  });
+});
+
+/**
+ * 序盤即詰み問題（旧問 18）の局面。黒 G6 で G 列が三、白 G9 は三を止めつつ
+ * E9 F9 G9 _ I9 の四。黒は H9 で止めるしかなく、H9 は E6 _ G8 H9 の三を作る。
+ * ところが白 C9 の四を黒が D9 で止めると、三の四の点 F7 が四四の禁手になり、
+ * 黒の三は消える（白に詰みがある。Rapfi: 白の 13 手）。Zig 側にも同じ局面のテストがある。
+ */
+describe("classifyBlock: 止めた石の三が反撃の四で消えるなら stop", () => {
+  it("止めた後に禁手で三が消える筋は stop（盤面は復元される）", () => {
+    const { board } = createBoardFromRecord(
+      "H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9 G6 G9",
+    );
+    const before = JSON.stringify(board);
+    expect(classifyBlock(board, parseMove("H9"), "black")).toBe("stop");
+    expect(JSON.stringify(board)).toBe(before);
+  });
+
+  it("その手順（G6 G9 H9 …）は無効", () => {
+    const { board } = createBoardFromRecord(
+      "H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9",
+    );
+    const sequence = ["G6", "G9", "H9", "I10", "F7"].map(parseMove);
+    expect(validateVCTSequence(board, "black", sequence)).toBe(false);
+  });
+});
+
+describe("classifyBlock: 止めた石の三の生死", () => {
+  it("止めた石の三がはじめから禁手で死んでいるなら stop", () => {
+    // 白 C9・黒 D9 を先に置いた局面（F7 は黒の四四の禁手。白 G9 の四の止めは H9）
+    const { board } = createBoardFromRecord(
+      "H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9 G6 G9",
+    );
+    const c9 = parseMove("C9");
+    const d9 = parseMove("D9");
+    board[c9.row]![c9.col] = "white";
+    board[d9.row]![d9.col] = "black";
+    expect(classifyBlock(board, parseMove("H9"), "black")).toBe("stop");
+  });
+
+  it("止めた石の三が生きていて反撃の四でも消えないなら continue_search（白の攻め）", () => {
+    // issue #117 の局面から黒の活三を除き、白の止め (3,12) を打つ前の局面
+    const board = parseInitialBoard(
+      BOARD_AFTER_BLOCK_NO_THREE.map((line, row) =>
+        row === 3 ? `${line.slice(0, 12)}-${line.slice(13)}` : line,
+      ),
+    );
+    expect(classifyBlock(board, { row: 3, col: 12 }, "white")).toBe(
+      "continue_search",
+    );
   });
 });

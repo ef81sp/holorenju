@@ -543,7 +543,8 @@ fn blockIsPlayable(cells: []Cell, bp: Position, color: Cell) bool {
 
 /// カウンター四をブロックしたあとの分岐（issue #145）
 pub const BlockOutcome = enum {
-    /// ブロックできない（禁手 / 脅威なし / 三しか作らず受け手に反撃がある）＝この筋は不成立
+    /// ブロックできない（禁手 / 脅威なし / 三しか作らず受け手に反撃がある /
+    /// 三が禁手込みで死んでいるか、受け手の反撃の四で消える）＝この筋は不成立
     stop,
     /// ブロック石が五連 → その場で勝ち。受けの列挙に進まない（issue #140）
     win_now,
@@ -593,7 +594,98 @@ fn classifyBlock(
     if (ct == .win) return .win_now;
     // 脅威なし / 三しか作らず受け手が活三・ミセ手・浅い VCF を持つ（issue #117 / #118）
     if (!blockThreatContinues(ct, cells, color.opposite(), node_depth, limiter)) return .stop;
+    // 三しか作らないブロック石は、その三が禁手込みで生きていて、受け手の反撃の四でも
+    // 消えないときだけ攻めを続けられる（`blockThreeIsDead`）
+    if (ct == .three and blockThreeIsDead(cells, bp, color)) return .stop;
     return .continue_search;
+}
+
+/// 石 `pos` の脅威が、禁手を込みで生きているか（`cells` は `pos` を配置済み）
+///
+/// - 五 / 四: 受けは強制なので生きている
+/// - 三: `pos` を通る線の上（4 路以内）に、`color` が打ってその線の達四（受け点 2 つの四）
+///   になり、かつ打てる（黒は禁手でない）点があるときだけ生きている。
+///   `checkDefenseCounterThreat` の三は禁手を見ないので、達四の点が黒の禁手の三
+///   （連珠では三ではない）も三に数える。ここで落とす。
+///   白の四四・三三（白には勝ち）は数えない（stop 側に倒れる）。
+///
+/// 禁手判定（重い）は、達四になった点だけで行う。
+///
+/// TS 側 `vctValidation.ts` の `threatIsLive` と同じ意味論（二重実装のため両方を直すこと）。
+fn threatIsLive(cells: []Cell, pos: Position, color: Cell) bool {
+    switch (checkDefenseCounterThreat(cells, pos.row, pos.col, color)) {
+        .win, .four => return true,
+        .none => return false,
+        .three => {},
+    }
+    for (DIRECTIONS, 0..) |dir, i| {
+        var k: i16 = -4;
+        while (k <= 4) : (k += 1) {
+            if (k == 0) continue;
+            const r = @as(i16, pos.row) + k * dir.dr;
+            const c = @as(i16, pos.col) + k * dir.dc;
+            if (r < 0 or r >= BOARD_SIZE or c < 0 or c >= BOARD_SIZE) continue;
+            const qr: u8 = @intCast(r);
+            const qc: u8 = @intCast(c);
+            const q_idx = @as(u16, qr) * BOARD_SIZE + qc;
+            if (cells[q_idx] != .empty) continue;
+            cells[q_idx] = color;
+            bitboard.placeStone(qr, qc, color);
+            const result = ll.queryPatternByCell(qr, qc, i, color);
+            const open_four = threats.classifyFourInDirection(cells, qr, qc, i, color, result, null) == .unstoppable;
+            cells[q_idx] = .empty;
+            bitboard.removeStone(qr, qc);
+            // isPlayable は空点で判定する（石を外した後）
+            if (open_four and forbidden.isPlayable(cells, qr, qc, color)) return true;
+        }
+    }
+    return false;
+}
+
+/// 三しか作らないブロック石 `bp` で、攻めが続かないか（`cells` は `bp` を配置済み）
+///
+/// 受け手には三を受ける義務が無いので、次のどちらかなら受け手は手番を取り返す。
+/// - `bp` の三がはじめから死んでいる（達四の点が黒の禁手など。`threatIsLive`）
+/// - 受け手が反撃の四を打ち、攻め側が止めると、`bp` の三も止めた石も生きた脅威で
+///   なくなる（止める点が禁手で止められない場合を含む）。止めた石が四四の禁手を
+///   作って三の四の点を潰す筋がこれにあたる（序盤即詰み問題の旧問 18）
+///
+/// 反撃の四は 1 回ぶんだけ見る（四を続けて打つ反撃までは追わない）。
+/// 攻め側の止めの石が四や生きた三を作るなら、`bp` の三が消えていても続行とみなす
+/// （受けが強制されるので。その後の手順は検証しない。探索全体の寛容側の方針に揃える）。
+///
+/// TS 側 `vctValidation.ts` の `blockThreeIsDead` と同じ意味論（二重実装のため両方を直すこと）。
+fn blockThreeIsDead(cells: []Cell, bp: Position, color: Cell) bool {
+    if (!threatIsLive(cells, bp, color)) return true;
+
+    const opponent = color.opposite();
+    var four_buf: [225]Position = undefined;
+    const four_count = vcf_mod.findFourMoves(cells, opponent, &four_buf);
+    for (four_buf[0..four_count]) |cf| {
+        const cf_idx = @as(u16, cf.row) * BOARD_SIZE + cf.col;
+        cells[cf_idx] = opponent;
+        bitboard.placeStone(cf.row, cf.col, opponent);
+        defer {
+            cells[cf_idx] = .empty;
+            bitboard.removeStone(cf.row, cf.col);
+        }
+
+        if (forbidden.checkFive(cells, cf.row, cf.col, opponent)) return true;
+        // 活四（受け点 2 つ）・四でない（保守側 #124）は止められない
+        const block = quiescence.getFourDefensePosition(cells, cf.row, cf.col, opponent).blockPos() orelse return true;
+        if (!forbidden.isPlayable(cells, block.row, block.col, color)) return true;
+
+        const block_idx = @as(u16, block.row) * BOARD_SIZE + block.col;
+        cells[block_idx] = color;
+        bitboard.placeStone(block.row, block.col, color);
+        const dead = !forbidden.checkFive(cells, block.row, block.col, color) and
+            !threatIsLive(cells, bp, color) and
+            !threatIsLive(cells, block, color);
+        cells[block_idx] = .empty;
+        bitboard.removeStone(block.row, block.col);
+        if (dead) return true;
+    }
+    return false;
 }
 
 // =============================================================================
@@ -4540,4 +4632,98 @@ test "収集モード: 非収集で決めた攻め手だけを全受け展開し
     // 根の三に対する受けが複数載っている（一本道ではない）
     try testing.expect(collected.tree_root != ft.TREE_TERMINAL);
     try testing.expect(g_tree_arena.nodes[collected.tree_root].defense_count >= 2);
+}
+
+/// 棋譜（"H8 I9 ..."、黒から交互）の局面を置く。bitboard も同期する。
+fn setupKifu(cells: []Cell, kifu: []const u8) void {
+    var it = std.mem.tokenizeScalar(u8, kifu, ' ');
+    var n: u16 = 0;
+    while (it.next()) |tok| {
+        const p = kifuPos(tok);
+        cells[@as(u16, p.row) * BOARD_SIZE + p.col] = if (n % 2 == 0) .black else .white;
+        n += 1;
+    }
+    bitboard.initFromCells(cells);
+}
+
+fn kifuPos(tok: []const u8) Position {
+    const num = std.fmt.parseInt(u8, tok[1..], 10) catch unreachable;
+    return .{ .row = 15 - num, .col = tok[0] - 'A' };
+}
+
+/// 序盤即詰み問題（旧問 18）で見つかった局面。黒 G6 で G 列が三、白 G9 は三を止めつつ
+/// E9 F9 G9 _ I9 の四。黒は H9 で止めるしかなく、H9 は E6 _ G8 H9 の三を作る。
+/// ところが白 C9 の四を黒が D9 で止めると、三の四の点 F7 が四四の禁手になり、
+/// 黒の三は消える（白は手番を取り返し、白に詰みがある。Rapfi: 白の 13 手）。
+const EARLY_MATE_G6_KIFU = "H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9 G6 G9";
+
+test "classifyBlock: 止めた石の三が、相手の反撃の四と止めの後に禁手で消えるなら stop" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, EARLY_MATE_G6_KIFU);
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+
+    try testing.expectEqual(
+        BlockOutcome.stop,
+        classifyBlock(&cells, kifuPos("H9"), .black, 0, &limiter),
+    );
+}
+
+test "threatIsLive: 達四の点が黒の禁手になった三は死んでいる" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, EARLY_MATE_G6_KIFU ++ " H9");
+    const h9 = kifuPos("H9");
+    // H9 の三（E6 _ G8 H9）は F7 で達四になる＝生きている
+    try testing.expect(threatIsLive(&cells, h9, .black));
+    // 白 C9・黒 D9 の後は F7 が四四の禁手＝死んでいる（checkDefenseCounterThreat は三のまま）
+    setupKifu(&cells, EARLY_MATE_G6_KIFU ++ " H9 C9 D9");
+    try testing.expectEqual(CounterThreat.three, checkDefenseCounterThreat(&cells, h9.row, h9.col, .black));
+    try testing.expect(!threatIsLive(&cells, h9, .black));
+}
+
+test "classifyBlock: 止めた石の三がはじめから禁手で死んでいるなら stop" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    // 白 C9・黒 D9 を先に置いた局面（F7 は黒の四四の禁手。白 G9 の四の止めは H9）
+    setupKifu(&cells, EARLY_MATE_G6_KIFU);
+    const c9 = kifuPos("C9");
+    const d9 = kifuPos("D9");
+    cells[@as(u16, c9.row) * BOARD_SIZE + c9.col] = .white;
+    cells[@as(u16, d9.row) * BOARD_SIZE + d9.col] = .black;
+    bitboard.initFromCells(&cells);
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expectEqual(
+        BlockOutcome.stop,
+        classifyBlock(&cells, kifuPos("H9"), .black, 0, &limiter),
+    );
+}
+
+test "classifyBlock: 止めた石の三が生きていて反撃の四でも消えないなら continue_search（白の攻め）" {
+    // issue #117 の局面から黒の活三（行10）を除いたもの。白 (3,7) の四 → 黒 (3,8) の反撃の四
+    // → 白 (3,12) の止めは三を作る（`blockThreatContinues` の三の継続ケースと同じ局面）
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupIssue117Position(&cells);
+    cells[3 * BOARD_SIZE + 7] = .white;
+    cells[3 * BOARD_SIZE + 8] = .black;
+    cells[10 * BOARD_SIZE + 4] = .empty;
+    cells[10 * BOARD_SIZE + 5] = .empty;
+    cells[10 * BOARD_SIZE + 6] = .empty;
+    bitboard.initFromCells(&cells);
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expectEqual(
+        BlockOutcome.continue_search,
+        classifyBlock(&cells, .{ .row = 3, .col = 12 }, .white, 0, &limiter),
+    );
+}
+
+test "findVCTSequenceFromFirstMove: 止めた石の三が反撃の四で消える筋を勝ちと認めない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    // G6 を打つ前の局面（黒番）
+    setupKifu(&cells, "H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9");
+
+    const result = findVCTSequenceFromFirstMove(&cells, kifuPos("G6"), .black, VCT_MAX_DEPTH, 0, 0, false);
+    try testing.expect(!result.found);
 }
