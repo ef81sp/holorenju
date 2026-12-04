@@ -80,10 +80,12 @@ const AXES = [
 
 /**
  * 着手後の盤で、攻め側の四が止められないか。止められなければ、その種類を返す。
+ * 問題データの手順の焼き込み（scripts/early-mate/bakeLines.ts）も、詰みの終わりを
+ * これで決める。
  *
  * @param board `move` を置いた後の盤
  */
-function unstoppableFour(
+export function unstoppableFour(
   board: BoardState,
   attacker: Color,
   move: Position,
@@ -120,7 +122,8 @@ function unstoppableFour(
  * 勝ち手順の初手になりうる手か: 四、三、ミセ手（次に四三を狙う手。両ミセを含む）。
  *
  * どの探索も、これ以外の手を勝ち手順の初手として返さない。当てはまらない手は、
- * 探索せずに「詰み筋が見えない」とできる。
+ * 探索せずに「詰み筋が見えない」とできる。焼き込んだ手順（Rapfi の読み）にはこれ以外の
+ * 手（相手の四の止めなど）も入るが、判定は手元の手順の手をこの判定より先に認める。
  *
  * @param board 着手前の盤（判定中に一時的に石を置くが、戻して返す）
  */
@@ -187,6 +190,7 @@ export async function judgeAttack(
   }
 
   // 3. 四・三・ミセ手のどれでもない手は、どの探索も勝ち手順の初手として返さない
+  //    （手元の手順の手は、この形でなくても手順 2 で認めてある）
   if (!isAttackCandidate(board, attacker, move)) {
     return { kind: "notFound" };
   }

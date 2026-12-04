@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import type { EarlyMateProblem } from "@/types/earlyMate";
 
+import { isWellFormedLine } from "@/logic/cpu/earlyMate/verifyLine";
 import { getJushuPositions } from "@/logic/cpu/opening";
+import { preloadForbiddenWasm } from "@/logic/cpu/wasm/forbiddenAdapter";
+import { preloadThreatWasm } from "@/logic/cpu/wasm/threatAdapter";
 import {
   createBoardFromRecord,
   formatMove,
@@ -13,6 +16,7 @@ import {
 import type { EarlyMateCandidate } from "../types/earlyMate.ts";
 
 import { attachLines, type BakedLines } from "./bakedLines";
+import { endsInMate } from "./rapfiLine";
 import {
   DIFF_MIN,
   EXCLUDED,
@@ -505,6 +509,41 @@ describe("同梱する問題データ", () => {
           expect(board[row]?.[col], `${p.moves} ${m.move}: ${move}`).toBeNull();
           board[row]![col] = "black";
         }
+      }
+    }
+  });
+
+  it("不変条件: 焼き込んだ勝ち手順の長さは、誤着の詰み手数と同じ（台詞の「◯ 手で」と画面の手順を揃える）", () => {
+    for (const p of shipped) {
+      for (const m of p.mistakes) {
+        expect(m.line.split(" ").length, `問 ${p.id} ${m.move}`).toBe(m.mate);
+      }
+    }
+  });
+
+  it("不変条件: 焼き込んだ勝ち手順は形が整っていて（相手の五の点を残さず、受けが五にならない）、最後の攻め手で初めて詰む", async () => {
+    await Promise.all([preloadThreatWasm(), preloadForbiddenWasm()]);
+    for (const p of shipped) {
+      for (const m of p.mistakes) {
+        const history = `${p.moves} ${m.move}`;
+        const moves = m.line.split(" ");
+        const { board, nextColor } = createBoardFromRecord(history);
+        expect(
+          isWellFormedLine(
+            board,
+            nextColor as "black" | "white",
+            moves.map(parseMove),
+          ),
+          `問 ${p.id} ${m.move}`,
+        ).toBe(true);
+        const matedAt = moves
+          .map((_, i) => i)
+          .filter(
+            (i) =>
+              i % 2 === 0 &&
+              endsInMate([history, ...moves.slice(0, i + 1)].join(" ")),
+          );
+        expect(matedAt, `問 ${p.id} ${m.move}`).toEqual([moves.length - 1]);
       }
     }
   });

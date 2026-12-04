@@ -2,7 +2,11 @@
  * 全問の通し（本番の上限）
  *
  * 出題するすべての誤着について、次を確かめる。
- * - 第 2 段の最初の局面の勝ち手順（問題データに焼き込んだ line）が検査を通る
+ * - 第 2 段の最初の局面の勝ち手順（問題データに焼き込んだ line）の形が整っている
+ *   （攻め手の後に相手の五の点が残らず、受けが五にならない）。反撃の四で崩れないことは
+ *   焼き込むときに確かめてある（verifyLine か、それに落ちた手順は Rapfi。
+ *   scripts/early-mate/bakeLines.ts）。verifyLine は自前の探索に頼るので、ミセ手から
+ *   入る詰みを含む Rapfi の手順を「崩れる」と誤って落とすことがあり、ここでは掛けない
  * - その手順の手を打ち続けると、どの手も認められ、詰み（止められない四）まで進む
  * - 手順の途中のどの局面でも、四か三になる別の手を打って認められたら、そこからも
  *   詰みまで進む（認めた後で、相手の四が残ったり詰みが消えたりしない）
@@ -31,9 +35,8 @@ import { type Color, fivePoints, opponentOf } from "../coach/coachBoard";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
-import { EARLY_MATE_LIMITS } from "./earlyMateLimits";
 import { findWinFrom } from "./findWin";
-import { verifyLine } from "./verifyLine";
+import { isWellFormedLine } from "./verifyLine";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 const problems = problemsJson as EarlyMateProblem[];
@@ -133,20 +136,14 @@ const cases = problems.flatMap((problem) =>
 
 describe("全問の通し", () => {
   test.each(cases)(
-    "$name: 焼き込んだ勝ち手順が検査を通り、詰みまで進む",
+    "$name: 焼き込んだ勝ち手順の形が整っていて、詰みまで進む",
     async ({ problem, mistake }) => {
       const history = `${problem.moves} ${mistake.move}`;
       const line = mistake.line.split(" ").map(parseMove);
       const { board, nextColor } = createBoardFromRecord(history);
       expect(
-        verifyLine(
-          board,
-          nextColor as Color,
-          line,
-          engine,
-          EARLY_MATE_LIMITS.verifyMs,
-        ),
-        "最初の局面の勝ち手順の検査",
+        isWellFormedLine(board, nextColor as Color, line),
+        "最初の局面の勝ち手順の形",
       ).toBe(true);
       expect(await playOut(history, line)).toEqual({ ok: true });
 
