@@ -27,6 +27,7 @@ import type {
 } from "@/types/earlyMate";
 import type { BoardState, Position } from "@/types/game";
 
+import { fivePoints, opponentOf } from "@/logic/cpu/coach/coachBoard";
 import { isSamePosition } from "@/logic/cpu/core/boardUtils";
 import { judgeAttack } from "@/logic/earlyMate/attackJudge";
 import {
@@ -520,7 +521,16 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
         history.value = `${history.value} ${formatMove(judgement.reply)}`;
         line.value = judgement.nextLine;
         busy.value = false;
-        say(replyLine(formatMove(judgement.reply)));
+        say(
+          replyLine(
+            formatMove(judgement.reply),
+            // 受けが四か（相手に五の点ができたか）
+            fivePoints(
+              createBoardFromRecord(history.value).board,
+              opponentOf(attacker),
+            ).length > 0,
+          ),
+        );
         return true;
       case "five":
       case "mate": {

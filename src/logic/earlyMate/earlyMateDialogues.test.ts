@@ -128,7 +128,13 @@ describe("attackFeedback（第 2 段で認めなかった手）", () => {
 
 describe("第 2 段の進行の台詞", () => {
   it("認めた手に相手が受けたら、受けた点を言う", () => {
-    expect(replyLine("H9").text).toBe("相手は H9 と受けたよ。続けて攻めよう");
+    expect(replyLine("H9", false).text).toBe(
+      "相手は H9 と受けたよ。続けて攻めよう",
+    );
+    // 受けが四なら、利用者は次に止めるしかない
+    expect(replyLine("H9", true).text).toBe(
+      "相手は H9 で四を打ったよ。まず止めよう",
+    );
   });
 
   it("詰みの終わりは、何ができたかを言う（棒四・四四・禁手で止められない）", () => {

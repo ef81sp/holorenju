@@ -179,10 +179,15 @@ export function attackFeedback(
   }
 }
 
-/** 第 2 段で、認めた手に相手が受けた。 */
-export function replyLine(reply: string): GuideLine {
+/**
+ * 第 2 段で、認めた手に相手が受けた。受けが四なら（反撃の四）、利用者は次に止める
+ * しかないので、そう言う。
+ */
+export function replyLine(reply: string, isFour: boolean): GuideLine {
   return {
-    text: `相手は ${reply} と受けたよ。続けて攻めよう`,
+    text: isFour
+      ? `相手は ${reply} で四を打ったよ。まず止めよう`
+      : `相手は ${reply} と受けたよ。続けて攻めよう`,
     emotion: EMOTION.present,
   };
 }

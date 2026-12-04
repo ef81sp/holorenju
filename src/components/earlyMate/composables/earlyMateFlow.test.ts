@@ -446,6 +446,22 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
     expect(h.flow.canPlace.value).toBe(true);
   });
 
+  it("受けの応手が四なら、止めるよう言う", async () => {
+    // 白 A1 C1 E1 に B1 を足すと四（五の点は D1）。黒は次に D1 で止めるしかない
+    const counterFour: EarlyMateProblem = {
+      ...problem,
+      mistakes: [
+        { move: "O1", kind: "VCF", mate: 5, seq: "K8", line: "J8 B1 D1" },
+      ],
+    };
+    const h = harness();
+    h.flow.start(counterFour);
+    await h.flow.place(pos("G10"));
+    h.flow.startMate();
+    await h.flow.place(pos("J8"));
+    expect(h.lastSaid()).toBe("相手は B1 で四を打ったよ。まず止めよう");
+  });
+
   describe("誤着が複数ある問題", () => {
     // N1 も O1 と同じく盤の隅で、勝ち手順は変わらない
     const two: EarlyMateProblem = {
