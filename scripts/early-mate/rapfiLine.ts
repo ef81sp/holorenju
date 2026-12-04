@@ -18,7 +18,7 @@ import {
   fourMoves,
   opponentOf,
 } from "@/logic/cpu/coach/coachBoard";
-import { unstoppableFour } from "@/logic/earlyMate/attackJudge";
+import { unstoppableFour } from "@/logic/earlyMate/mateJudge";
 import {
   createBoardFromRecord,
   formatMove,
@@ -60,7 +60,7 @@ export async function rapfiWinLine(
 
 /**
  * 最後の手（攻め手）で、五か止められない四（止める点が相手の禁手の場合を含む）が
- * できたか。画面の詰みの終わり（attackJudge）と同じ判定。
+ * できたか。画面の詰みの終わり（mateJudge）と同じ判定。
  */
 export function endsInMate(history: string): boolean {
   const { board, nextColor } = createBoardFromRecord(history);

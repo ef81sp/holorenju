@@ -34,13 +34,9 @@ import {
 } from "@/logic/cpu/wasm/threatAdapter";
 import { checkWin } from "@/logic/renjuRules";
 
-/**
- * 止められない四の種類。
- * - straightFour: 棒四（1 本の線の上に、五の点が両側に 2 つ）
- * - doubleFour: 四四（五の点が 2 つ以上で、棒四でないもの）
- * - forbiddenBlock: 五の点は 1 つだが、止める点が相手（黒）の禁手
- */
-export type UnstoppableFour = "straightFour" | "doubleFour" | "forbiddenBlock";
+import { type UnstoppableFour, unstoppableFour } from "./mateJudge";
+
+export type { UnstoppableFour } from "./mateJudge";
 
 export type AttackJudgement =
   /** 禁手。打たせない */
@@ -68,54 +64,6 @@ export interface AttackInput {
   move: Position;
   /** この局面の勝ち手順（攻め手から始まる。攻めと受けの交互） */
   line: Position[];
-}
-
-/** 連珠盤の 4 つの線の向き。 */
-const AXES = [
-  [0, 1],
-  [1, 0],
-  [1, 1],
-  [1, -1],
-] as const;
-
-/**
- * 着手後の盤で、攻め側の四が止められないか。止められなければ、その種類を返す。
- * 問題データの手順の焼き込み（scripts/early-mate/bakeLines.ts）も、詰みの終わりを
- * これで決める。
- *
- * @param board `move` を置いた後の盤
- */
-export function unstoppableFour(
-  board: BoardState,
-  attacker: Color,
-  move: Position,
-): UnstoppableFour | null {
-  const fives = fivePoints(board, attacker);
-  const [first, second] = fives;
-  if (!first) {
-    return null;
-  }
-  if (!second) {
-    return opponentOf(attacker) === "black" &&
-      isForbiddenForBlack(board, first.row, first.col)
-      ? "forbiddenBlock"
-      : null;
-  }
-  // 棒四: 着手を通る 1 本の線の上で、五の点が 5 路離れて 2 つある（_XXXX_）
-  const straight = AXES.some(([dr, dc]) =>
-    fives.some((a) =>
-      fives.some(
-        (b) =>
-          b.row - a.row === 5 * dr &&
-          b.col - a.col === 5 * dc &&
-          // 着手が、その 2 点の間にある
-          [1, 2, 3, 4].some(
-            (k) => a.row + k * dr === move.row && a.col + k * dc === move.col,
-          ),
-      ),
-    ),
-  );
-  return straight ? "straightFour" : "doubleFour";
 }
 
 /**
