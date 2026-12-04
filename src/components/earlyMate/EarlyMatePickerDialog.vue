@@ -10,6 +10,7 @@ import { computed, nextTick, ref } from "vue";
 import type { EarlyMateProblem, ThreeShape } from "@/types/earlyMate";
 
 import CloseIcon from "@/assets/icons/close.svg?component";
+import StarIcon from "@/assets/icons/star.svg?component";
 import IconButton from "@/components/common/IconButton.vue";
 import { useLightDismiss } from "@/composables/useLightDismiss";
 import {
@@ -235,7 +236,12 @@ defineExpose({
             class="row-mark"
             :class="`row-mark--${row.mateState}`"
           >
-            {{ row.mateState === "shortest" ? "詰み・最短" : "詰み" }}
+            詰み
+            <StarIcon
+              v-if="row.mateState === 'shortest'"
+              class="row-mark-star"
+              aria-hidden="true"
+            />
             <span class="visually-hidden">{{ MARK_TEXT[row.mateState] }}</span>
           </span>
         </button>
@@ -406,6 +412,21 @@ defineExpose({
   border-color: var(--color-fubuki-600);
   background: var(--color-fubuki-600);
   color: var(--color-bg-white);
+}
+
+/* 最短で詰ませた印。「詰み」の右肩に重ねる */
+.row-mark--shortest {
+  position: relative;
+}
+
+.row-mark-star {
+  position: absolute;
+  top: calc(var(--size-6) * -1);
+  right: calc(var(--size-6) * -1);
+  width: var(--size-14);
+  height: var(--size-14);
+  color: var(--color-warning);
+  filter: drop-shadow(0 0 var(--size-1) var(--color-bg-white));
 }
 
 .empty {
