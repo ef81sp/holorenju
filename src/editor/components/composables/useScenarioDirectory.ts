@@ -125,9 +125,9 @@ export function useScenarioDirectory(): UseScenarioDirReturn {
           await oldDir.removeEntry(fileName);
         } catch (error) {
           // NotFoundError は無視（ファイルが既に存在しない場合）
-          if (
-            !(error instanceof DOMException && error.name === "NotFoundError")
-          ) {
+          if (!(
+            error instanceof DOMException && error.name === "NotFoundError"
+          )) {
             console.error("古いファイルの削除に失敗しました:", error);
           }
         }

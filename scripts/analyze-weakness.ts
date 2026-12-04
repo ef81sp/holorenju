@@ -172,7 +172,7 @@ async function runSelfPlay(options: CliOptions): Promise<BenchmarkResultFile> {
     const workerResults = await new Promise<
       { taskId: number; result: GameResult }[]
     >((resolve, reject) => {
-      const workerResults: { taskId: number; result: GameResult }[] = [];
+      const collected: { taskId: number; result: GameResult }[] = [];
       const taskQueue = [...tasks];
       let activeWorkers = 0;
       let completedGames = 0;
@@ -189,7 +189,7 @@ async function runSelfPlay(options: CliOptions): Promise<BenchmarkResultFile> {
           if (activeWorkers === 0) {
             finished = true;
             clearStatus();
-            resolve(workerResults);
+            resolve(collected);
           }
           return;
         }
@@ -215,7 +215,7 @@ async function runSelfPlay(options: CliOptions): Promise<BenchmarkResultFile> {
         });
 
         worker.on("message", (msg: { taskId: number; result: GameResult }) => {
-          workerResults.push(msg);
+          collected.push(msg);
           completedGames++;
           const elapsed = ((performance.now() - startTime) / 1000).toFixed(0);
           writeStatus(

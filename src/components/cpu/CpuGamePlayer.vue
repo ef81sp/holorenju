@@ -8,36 +8,37 @@
 
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 
+import CharacterSprite from "@/components/character/CharacterSprite.vue";
+import CompactCharacterDialog from "@/components/character/CompactCharacterDialog.vue";
 import BackButton from "@/components/common/BackButton.vue";
+import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import CutinOverlay from "@/components/common/CutinOverlay.vue";
+import DialogText from "@/components/common/DialogText.vue";
 import FeatureConfirmDialog from "@/components/common/FeatureConfirmDialog.vue";
+import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
+import SettingsControl from "@/components/common/SettingsControl.vue";
 import RenjuBoard, {
   type StoneLabel,
 } from "@/components/game/RenjuBoard/RenjuBoard.vue";
-import CutinOverlay from "@/components/common/CutinOverlay.vue";
-import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
-import SettingsControl from "@/components/common/SettingsControl.vue";
-import GamePlayerLayout from "@/components/common/GamePlayerLayout.vue";
-import DialogText from "@/components/common/DialogText.vue";
-import CharacterSprite from "@/components/character/CharacterSprite.vue";
-import { CHARACTER_DISPLAY_NAMES } from "@/types/character";
-import CpuGameStatus from "./CpuGameStatus.vue";
-import CpuCharacterPanel from "./CpuCharacterPanel.vue";
-import CoachSidePanel from "./CoachSidePanel.vue";
-import CompactCharacterDialog from "@/components/character/CompactCharacterDialog.vue";
-import CpuDebugInfo from "./CpuDebugInfo.vue";
-import { useCpuPlayer } from "./composables/useCpuPlayer";
-import { useCpuDialogue } from "./composables/useCpuDialogue";
-import { useForbiddenMark } from "./composables/useForbiddenMark";
-import { useCpuGameFlow } from "./composables/useCpuGameFlow";
-import { THREAT_VIEW_ID } from "@/logic/cpu/coach/coachExplanation";
 import { useBoardAnnouncer } from "@/composables/useBoardAnnouncer";
 import { useCutinDisplay } from "@/composables/useCutinDisplay";
 import { useKeyboardNavigation } from "@/composables/useKeyboardNavigation";
+import { THREAT_VIEW_ID } from "@/logic/cpu/coach/coachExplanation";
 import { useAppStore } from "@/stores/appStore";
-import { useCpuGameStore } from "@/stores/cpuGameStore";
 import { useBoardStore, type Mark } from "@/stores/boardStore";
+import { useCpuGameStore } from "@/stores/cpuGameStore";
 import { useDialogStore } from "@/stores/dialogStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
+import { CHARACTER_DISPLAY_NAMES } from "@/types/character";
+
+import CoachSidePanel from "./CoachSidePanel.vue";
+import { useCpuDialogue } from "./composables/useCpuDialogue";
+import { useCpuGameFlow } from "./composables/useCpuGameFlow";
+import { useCpuPlayer } from "./composables/useCpuPlayer";
+import { useForbiddenMark } from "./composables/useForbiddenMark";
+import CpuCharacterPanel from "./CpuCharacterPanel.vue";
+import CpuDebugInfo from "./CpuDebugInfo.vue";
+import CpuGameStatus from "./CpuGameStatus.vue";
 
 const appStore = useAppStore();
 const cpuGameStore = useCpuGameStore();

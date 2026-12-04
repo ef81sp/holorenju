@@ -8,6 +8,7 @@
 import { computed } from "vue";
 
 import type { EvaluatedMove } from "@/types/review";
+
 import { FULL_LABELS } from "@/logic/forcedTypeLabels";
 import { getQualityColor, getQualityLabel } from "@/logic/reviewLogic";
 

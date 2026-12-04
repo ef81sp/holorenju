@@ -19,9 +19,11 @@ import {
 } from "vue";
 
 import type { DialogMessage } from "@/types/character";
-import CharacterSprite from "./CharacterSprite.vue";
+
 import DialogText from "@/components/common/DialogText.vue";
+
 import { CHARACTER_CONFIG } from "./characterConfig";
+import CharacterSprite from "./CharacterSprite.vue";
 import { advancePage, pageCountOf } from "./dialogPaging";
 
 const {

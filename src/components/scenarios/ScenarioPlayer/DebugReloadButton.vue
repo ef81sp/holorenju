@@ -3,8 +3,9 @@
  * デバッグ用：シナリオを再読み込みするボタン
  */
 import { inject } from "vue";
-import { useScenarioReload } from "./composables/useScenarioReload";
+
 import { scenarioNavKey } from "./composables/useScenarioNavProvide";
+import { useScenarioReload } from "./composables/useScenarioReload";
 
 const isDev = import.meta.env.DEV;
 

@@ -6,9 +6,11 @@ import type {
   CharacterType,
   EmotionId,
 } from "@/types/character";
-import CharacterSprite from "./CharacterSprite.vue";
+
 import DialogText from "@/components/common/DialogText.vue";
+
 import { CHARACTER_CONFIG } from "./characterConfig";
+import CharacterSprite from "./CharacterSprite.vue";
 
 // Props
 interface Props {

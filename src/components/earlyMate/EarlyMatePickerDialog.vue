@@ -7,6 +7,7 @@
  */
 import { computed, nextTick, ref } from "vue";
 
+import type { EarlyMateRecord } from "@/logic/earlyMate/earlyMateRecord";
 import type { EarlyMateProblem, ThreeShape } from "@/types/earlyMate";
 
 import CloseIcon from "@/assets/icons/close.svg?component";
@@ -16,7 +17,6 @@ import {
   defenseSideOf,
   shortestMateOf,
 } from "@/logic/earlyMate/earlyMateProblem";
-import type { EarlyMateRecord } from "@/logic/earlyMate/earlyMateRecord";
 import {
   jushuCounts,
   type ProblemFilter,

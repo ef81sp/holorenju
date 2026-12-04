@@ -7,16 +7,16 @@
 
 import { computed, ref } from "vue";
 
+import CloseIcon from "@/assets/icons/close.svg?component";
+import IconButton from "@/components/common/IconButton.vue";
+import { useLightDismiss } from "@/composables/useLightDismiss";
 import { useAppStore } from "@/stores/appStore";
 import { useCpuRecordStore } from "@/stores/cpuRecordStore";
-import { useLightDismiss } from "@/composables/useLightDismiss";
 import {
   DIFFICULTY_ARIA_LABELS,
   DIFFICULTY_LABELS,
   type BattleResult,
 } from "@/types/cpu";
-import IconButton from "@/components/common/IconButton.vue";
-import CloseIcon from "@/assets/icons/close.svg?component";
 
 const appStore = useAppStore();
 const cpuRecordStore = useCpuRecordStore();

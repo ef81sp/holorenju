@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, type PropType } from "vue";
-import SectionMetaEditor from "./SectionMetaEditor.vue";
+
+import type { DemoSection } from "@/types/scenario";
+
+import { useDialogueEditor } from "@/editor/composables/useDialogueEditor";
+import { useEditorStore } from "@/editor/stores/editorStore";
+
 import BoardVisualEditor from "./BoardVisualEditor.vue";
 import DialogueItemWithActions from "./DemoSectionEditor/DialogueItemWithActions.vue";
-import { useEditorStore } from "@/editor/stores/editorStore";
-import { useDialogueEditor } from "@/editor/composables/useDialogueEditor";
-import type { DemoSection } from "@/types/scenario";
+import SectionMetaEditor from "./SectionMetaEditor.vue";
 
 const props = defineProps({
   view: {

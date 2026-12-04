@@ -65,7 +65,6 @@ const initializeState = async (): Promise<void> => {
         const fileIds = new Set<string>();
         const entries: [string, FileSystemFileHandle][] = [];
 
-        // @ts-expect-error entries は存在するはず
         for await (const [name, handle] of diffDir.entries()) {
           if (name.endsWith(".json") && handle.kind === "file") {
             entries.push([name, handle as FileSystemFileHandle]);

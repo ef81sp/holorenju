@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import IconButton from "./IconButton.vue";
+
 import CloseIcon from "@/assets/icons/close.svg?component";
 import { useLightDismiss } from "@/composables/useLightDismiss";
+
+import IconButton from "./IconButton.vue";
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
 useLightDismiss(dialogRef);

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+
+import { getCharacterSpriteUrl } from "@/logic/characterSprites";
 import {
   type CharacterType,
   type EmotionId,
   EMOTION_COORDS,
   getEmotionAltText,
 } from "@/types/character";
-import { getCharacterSpriteUrl } from "@/logic/characterSprites";
 
 interface Props {
   character: CharacterType;

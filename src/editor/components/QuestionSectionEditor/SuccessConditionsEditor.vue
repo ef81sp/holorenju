@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { SuccessCondition, QuestionSection } from "@/types/scenario";
-import { useSuccessConditions } from "@/editor/composables/useSuccessConditions";
+
 import PositionInput from "@/editor/components/common/PositionInput.vue";
+import { useSuccessConditions } from "@/editor/composables/useSuccessConditions";
 
 const props = defineProps<{
   conditions: SuccessCondition[];

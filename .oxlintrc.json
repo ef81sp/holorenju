@@ -46,7 +46,22 @@
     "no-warning-comments": "off",
     "typescript/no-non-null-assertion": "off",
     "operator-assignment": "off",
-    "max-depth": "off"
+    "max-depth": "off",
+    "one-var": "off",
+    "no-use-before-define": "off",
+    "require-unicode-regexp": "off",
+    "prefer-named-capture-group": "off",
+    "no-underscore-dangle": "off",
+    "complexity": "off",
+    "typescript/explicit-member-accessibility": "off",
+    "typescript/method-signature-style": "off",
+    "typescript/parameter-properties": "off",
+    "prefer-const": [
+      "warn",
+      {
+        "destructuring": "all"
+      }
+    ]
   },
   "overrides": [
     {

@@ -13,9 +13,11 @@
 
 import { computed } from "vue";
 
-import type { EvaluatedMove } from "@/types/review";
 import type { Position } from "@/types/game";
+import type { EvaluatedMove } from "@/types/review";
+
 import { useReviewBoardPreviewStore } from "@/stores/reviewBoardPreviewStore";
+
 import {
   type CandidateView,
   buildCandidateViews,
@@ -268,10 +270,7 @@ function handleLeave(): void {
   border-radius: 50%;
   background: var(--color-text-light);
   color: var(--color-bg-white);
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
+  font-family: system-ui, -apple-system, sans-serif;
   /* 丸は固定サイズなので、文字倍率をかけない固定値にしてはみ出しを防ぐ */
   font-size: var(--size-9);
   font-weight: 500;

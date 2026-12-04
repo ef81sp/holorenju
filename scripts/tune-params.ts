@@ -257,12 +257,10 @@ async function runMatchup(
         } else {
           minusWins++;
         }
+      } else if (result.winner === "A") {
+        minusWins++;
       } else {
-        if (result.winner === "A") {
-          minusWins++;
-        } else {
-          plusWins++;
-        }
+        plusWins++;
       }
     }
   }

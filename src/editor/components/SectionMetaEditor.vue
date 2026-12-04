@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+
 import { useEditorStore } from "@/editor/stores/editorStore";
 import { TITLE_MAX_LENGTH } from "@/logic/scenarioFileHandler";
 

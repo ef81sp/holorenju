@@ -7,18 +7,20 @@
 
 import { computed, ref } from "vue";
 
+import type { CharacterType } from "@/types/character";
+import type { CpuDifficulty } from "@/types/cpu";
+
 import PageHeader from "@/components/common/PageHeader.vue";
+import { getCharacterSpriteUrl } from "@/logic/characterSprites";
+import { useAppStore } from "@/stores/appStore";
+import { usePreferencesStore } from "@/stores/preferencesStore";
+
 // oxlint-disable-next-line consistent-type-imports
 import CpuRecordDialog from "./CpuRecordDialog.vue";
 // oxlint-disable-next-line consistent-type-imports
 import GameRecordImportDialog from "./GameRecordImportDialog.vue";
 // oxlint-disable-next-line consistent-type-imports
 import JushuSelectDialog from "./JushuSelectDialog.vue";
-import { getCharacterSpriteUrl } from "@/logic/characterSprites";
-import { useAppStore } from "@/stores/appStore";
-import { usePreferencesStore } from "@/stores/preferencesStore";
-import type { CharacterType } from "@/types/character";
-import type { CpuDifficulty } from "@/types/cpu";
 
 const appStore = useAppStore();
 const preferencesStore = usePreferencesStore();

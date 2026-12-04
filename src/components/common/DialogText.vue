@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import RichText from "./RichText.vue";
 import type { TextNode } from "@/types/text";
+
+import RichText from "./RichText.vue";
 
 interface Props {
   nodes: TextNode[];

@@ -20,6 +20,7 @@
 import { toRef } from "vue";
 
 import type { PVDisplayItem } from "./composables/progressionModel";
+
 import { useRovingTabindex } from "./composables/useRovingTabindex";
 
 interface Option {
@@ -221,10 +222,7 @@ function onKeydown(event: KeyboardEvent, currentId: string): void {
   height: var(--size-16);
   box-sizing: border-box;
   border-radius: 50%;
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
+  font-family: system-ui, -apple-system, sans-serif;
   /* 丸は固定サイズなので、文字倍率をかけない固定値にしてはみ出しを防ぐ */
   font-size: var(--size-9);
   font-weight: 500;

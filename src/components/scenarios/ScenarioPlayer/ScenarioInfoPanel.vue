@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import RichText from "@/components/common/RichText.vue";
 import type { TextNode } from "@/types/text";
+
+import RichText from "@/components/common/RichText.vue";
 
 interface Props {
   scenarioTitle: string;

@@ -7,7 +7,7 @@ const STORAGE_KEY = "holorenju-fullscreen-prompt-disabled";
  * FullscreenPromptコンポーネントが公開するメソッド
  */
 interface FullscreenPromptRef {
-  showModal(): void | undefined;
+  showModal(): void;
 }
 
 export const useFullscreenPrompt = (

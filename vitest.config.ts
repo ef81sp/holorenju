@@ -4,22 +4,18 @@ import { URL, fileURLToPath } from "node:url";
 import svgLoader from "vite-svg-loader";
 import { defineConfig } from "vitest/config";
 
-const baseConfig = {
+// Vitest 5 以降、インラインの project はこのファイルの設定（plugins・resolve）を継承する。
+export default defineConfig({
   plugins: [vue(), svgLoader()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
-};
-
-export default defineConfig({
-  ...baseConfig,
   test: {
     globals: true,
     projects: [
       {
-        ...baseConfig,
         test: {
           name: "unit",
           globals: true,
@@ -32,7 +28,6 @@ export default defineConfig({
         },
       },
       {
-        ...baseConfig,
         test: {
           name: "perf",
           globals: true,
@@ -44,11 +39,11 @@ export default defineConfig({
           fileParallelism: false,
           testTimeout: 120000,
           pool: "forks",
-          poolOptions: { forks: { singleFork: true } },
+          // 旧 poolOptions.forks.singleFork 相当: 1 本ずつ直列に流す（モジュールはファイルごとに読み直す）
+          maxWorkers: 1,
         },
       },
       {
-        ...baseConfig,
         test: {
           name: "scripts",
           globals: true,
@@ -57,7 +52,6 @@ export default defineConfig({
         },
       },
       {
-        ...baseConfig,
         test: {
           name: "browser",
           globals: true,

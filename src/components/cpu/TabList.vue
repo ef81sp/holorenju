@@ -30,7 +30,7 @@ const props = defineProps<{
   tabs: T[];
   activeId: string;
   /** スクリーンリーダー向けタブリスト全体のラベル */
-  ariaLabel: string;
+  label: string;
   /** タブごとに動的クラスを返す（is-loss など装飾用） */
   tabClass?: (tab: T) => Record<string, boolean>;
 }>();
@@ -56,7 +56,7 @@ const { onKeydown } = useRovingTabindex({
     v-if="tabs.length > 1"
     class="tablist"
     role="tablist"
-    :aria-label="ariaLabel"
+    :aria-label="label"
     aria-orientation="horizontal"
   >
     <button
