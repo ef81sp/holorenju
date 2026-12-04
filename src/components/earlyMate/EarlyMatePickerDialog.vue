@@ -425,8 +425,14 @@ defineExpose({
   right: calc(var(--size-6) * -1);
   width: var(--size-14);
   height: var(--size-14);
+  overflow: visible;
   color: var(--color-warning);
-  filter: drop-shadow(0 0 var(--size-1) var(--color-bg-white));
+  /* 地（バッジの青・行の白）のどちらでも浮くよう、白の縁と薄い影を付ける */
+  stroke: var(--color-bg-white);
+  stroke-width: 90;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  filter: drop-shadow(0 0 var(--size-1) rgb(0 0 0 / 45%));
 }
 
 .empty {
