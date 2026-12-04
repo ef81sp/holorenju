@@ -4,7 +4,7 @@
  * 時間切れによらない判定を確かめるため、時間の上限は大きく取る（ノード数の上限は
  * 本番と同じ）。本番の上限での全問の通しは allProblems.perf.test.ts。
  */
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import type { EarlyMateProblem } from "@/types/earlyMate";
 import type { Position } from "@/types/game";
@@ -30,6 +30,10 @@ import { verifyLine } from "./verifyLine";
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
 await preloadForbiddenWasm();
+
+// 探索の上限を大きく取るので、1 本で数秒かかるものがある。マシンの負荷（ベンチと
+// 同時に走らせるなど）で既定の 5 秒を超えないよう、テストの時間上限を延ばす
+vi.setConfig({ testTimeout: 60_000 });
 
 const problems = problemsJson as EarlyMateProblem[];
 
@@ -249,14 +253,20 @@ describe("findWinFrom", () => {
     });
   });
 
-  // 未修正の不具合（docs/plans/early-mate-handoff-2026-12-03.md）。直したら test にする。
   // 黒 G6 で G 列が三。白が上を G9 で止めると E9 F9 G9 _ I9 の四になり、黒は H9 で止めるしかない。
   // その後は白の手番で、白に詰みがある（Rapfi: 白の 13 手）。よって G6 は勝ち手ではない
   // （この局面の黒の勝ち手は、G9 に先に打つ手。Rapfi: 黒の 9 手）。
-  test.fails("止めた石が四になり、受けた後に相手の攻めが続く手は認めない", () => {
+  test("止めた石が四になり、受けた後に相手の攻めが続く手は認めない", () => {
     at("H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9", (board, attacker) => {
       const line = findWinFrom(board, attacker, parseMove("G6"), engine, AMPLE);
-      expect(line?.map(formatMove)).toBeNull();
+      expect(fmt(line)).toBe("null");
+    });
+  });
+
+  test("同じ局面の勝ち手 G9（先に止める点に打つ手）は認める", () => {
+    at("H8 I9 I8 H7 G7 I6 E5 F9 G8 J8 E8 F8 E6 E9", (board, attacker) => {
+      const line = findWinFrom(board, attacker, parseMove("G9"), engine, AMPLE);
+      expect(line?.[0]).toEqual(parseMove("G9"));
     });
   });
 

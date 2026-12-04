@@ -9,10 +9,11 @@ import type { BoardState, Position } from "@/types/game";
 
 import { checkFive } from "@/logic/renjuRules";
 
+import { DIRECTIONS } from "../core/constants";
 // #37 P3 PR6: VCT検証ヘルパーを Zig 単一ソース経由に（合法局面で TS と一致、未ロード時 TS フォールバック）。
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { hasFourThreeAvailable, hasOpenThree } from "../wasm/threatAdapter";
-import { createsFour } from "./threatMoves";
+import { classifyFourInDirection, createsFour } from "./threatMoves";
 import {
   checkDefenseCounterThreat,
   findFourMoves,
@@ -104,7 +105,8 @@ function validateSubsequence(
         // 判定のあいだだけブロック石を置いて外すので、ここではまだ盤面は変わっていない。
         const outcome = classifyBlock(board, blockPos, color);
         if (outcome === "stop") {
-          // 禁手で打てない（#146）/ 脅威なし / 三しか作らず受け手に反撃がある（#117）
+          // 禁手で打てない（#146）/ 脅威なし / 三しか作らず受け手に反撃がある（#117）/
+          // 三が禁手込みで死んでいるか反撃の四で消える
           valid = false;
           break;
         }
@@ -239,7 +241,8 @@ export type BlockOutcome = "stop" | "win_now" | "continue_search";
  *
  * Zig 側 `vct.zig` の `classifyBlock` と 1 対 1（二重実装のため両方を直すこと）。
  * - `stop`: ブロック点が禁手（#146）/ ブロック石が脅威を作らない / 三しか作らず
- *   受け手が活三・ミセ手・VCF を持つ（#117 / #118）→ この筋は不成立
+ *   受け手が活三・ミセ手・VCF を持つ（#117 / #118）/ ブロック石の三が禁手込みで
+ *   死んでいるか、受け手の反撃の四で消える（`blockThreeIsDead`）→ この筋は不成立
  * - `win_now`: ブロック石が五連 → その場で勝ち（#140）
  * - `continue_search`: 受けの検証に進む
  *
@@ -285,9 +288,129 @@ function classifyPlacedBlock(
   if (blockThreat === "win") {
     return "win_now";
   }
-  return blockThreatContinues(blockThreat, board, opponentColor)
-    ? "continue_search"
-    : "stop";
+  if (!blockThreatContinues(blockThreat, board, opponentColor)) {
+    return "stop";
+  }
+  // 三しか作らないブロック石は、その三が禁手込みで生きていて、受け手の反撃の四でも
+  // 消えないときだけ攻めを続けられる
+  if (blockThreat === "three" && blockThreeIsDead(board, blockPos, color)) {
+    return "stop";
+  }
+  return "continue_search";
+}
+
+/** 盤の点に石を置いて `fn` を評価し、外して返す。 */
+function withPlaced<T>(
+  board: BoardState,
+  pos: Position,
+  color: "black" | "white",
+  fn: () => T,
+): T {
+  const row = board[pos.row];
+  if (!row) {
+    throw new Error(`盤外の点: ${pos.row},${pos.col}`);
+  }
+  row[pos.col] = color;
+  try {
+    return fn();
+  } finally {
+    row[pos.col] = null;
+  }
+}
+
+/** `pos` から線の上で 4 路以内の距離（自身を除く） */
+const LINE_OFFSETS = [-4, -3, -2, -1, 1, 2, 3, 4] as const;
+
+/**
+ * 石 `pos` の脅威が、禁手を込みで生きているか（`board` は `pos` を配置済み）。
+ *
+ * - 五 / 四: 受けは強制なので生きている
+ * - 三: `pos` を通る線の上（4 路以内）に、`color` が打ってその線の達四（受け点 2 つの四）
+ *   になり、かつ打てる（黒は禁手でない）点があるときだけ生きている。
+ *   `checkDefenseCounterThreat` の三は禁手を見ないので、達四の点が黒の禁手の三
+ *   （連珠では三ではない）も三に数える。ここで落とす。
+ *   白の四四・三三（白には勝ち）は数えない（stop 側に倒れる）。
+ *
+ * 禁手判定（重い）は、達四になった点だけで行う。
+ *
+ * Zig 側 `vct.zig` の `threatIsLive` と同じ意味論（二重実装のため両方を直すこと）。
+ */
+function threatIsLive(
+  board: BoardState,
+  pos: Position,
+  color: "black" | "white",
+): boolean {
+  const threat = checkDefenseCounterThreat(board, pos.row, pos.col, color);
+  if (threat !== "three") {
+    return threat !== "none";
+  }
+  return DIRECTIONS.some(([dr, dc], i) =>
+    LINE_OFFSETS.some((k) => {
+      const point = { row: pos.row + k * dr, col: pos.col + k * dc };
+      return (
+        board[point.row]?.[point.col] === null &&
+        withPlaced(
+          board,
+          point,
+          color,
+          () =>
+            classifyFourInDirection(board, point.row, point.col, i, color)
+              .kind === "unstoppable",
+        ) &&
+        // blockIsPlayable は空点で判定する（石を外した後）
+        blockIsPlayable(board, point, color)
+      );
+    }),
+  );
+}
+
+/**
+ * 三しか作らないブロック石 `blockPos` で、攻めが続かないか（`board` は配置済み）。
+ *
+ * 受け手には三を受ける義務が無いので、次のどちらかなら受け手は手番を取り返す。
+ * - ブロック石の三がはじめから死んでいる（達四の点が黒の禁手など。`threatIsLive`）
+ * - 受け手が反撃の四を打ち、攻め側が止めると、ブロック石の三も止めた石も生きた
+ *   脅威でなくなる（止める点が禁手で止められない場合を含む）。止めた石が四四の禁手を
+ *   作って三の四の点を潰す筋がこれにあたる（序盤即詰み問題の旧問 18）
+ *
+ * 反撃の四は 1 回ぶんだけ見る（四を続けて打つ反撃までは追わない）。
+ * 攻め側の止めの石が四や生きた三を作るなら、ブロック石の三が消えていても続行とみなす
+ * （受けが強制されるので。その後の手順は検証しない。探索全体の寛容側の方針に揃える）。
+ *
+ * Zig 側 `vct.zig` の `blockThreeIsDead` と同じ意味論（二重実装のため両方を直すこと）。
+ */
+function blockThreeIsDead(
+  board: BoardState,
+  blockPos: Position,
+  color: "black" | "white",
+): boolean {
+  if (!threatIsLive(board, blockPos, color)) {
+    return true;
+  }
+  const opponentColor = color === "black" ? "white" : "black";
+  return findFourMoves(board, opponentColor).some((cf) =>
+    withPlaced(board, cf, opponentColor, () => {
+      if (checkFive(board, cf.row, cf.col, opponentColor)) {
+        return true;
+      }
+      // 活四（受け点 2 つ）・四でない（保守側 #124）は止められない
+      const block = fourDefenseBlock(
+        getFourDefensePosition(board, cf, opponentColor),
+      );
+      if (!block || !blockIsPlayable(board, block, color)) {
+        return true;
+      }
+      return withPlaced(
+        board,
+        block,
+        color,
+        () =>
+          !checkFive(board, block.row, block.col, color) &&
+          !threatIsLive(board, blockPos, color) &&
+          !threatIsLive(board, block, color),
+      );
+    }),
+  );
 }
 
 /**
