@@ -35,7 +35,7 @@ const SHOWN_MAX = 50;
 const HIDDEN_MIN = 100;
 
 describe("MenuPage のフブキ", () => {
-  function mount(): ReturnType<typeof createPinia> {
+  async function mount(): Promise<ReturnType<typeof createPinia>> {
     const pinia = createPinia();
     setActivePinia(pinia);
     // メニューは親の大きさいっぱいに広がる。実際の画面と同じ 960×540 の枠に入れる
@@ -43,18 +43,18 @@ describe("MenuPage のフブキ", () => {
     container.style.cssText =
       "position: relative; width: 960px; height: 540px;";
     document.body.append(container);
-    render(MenuPage, { container, global: { plugins: [pinia] } });
+    await render(MenuPage, { container, global: { plugins: [pinia] } });
     return pinia;
   }
 
   it("ふだんは「学習」に顔を出し、「問題」の側は隠れている", async () => {
-    mount();
+    await mount();
     await expect.poll(training).toBeLessThanOrEqual(SHOWN_MAX);
     expect(problem()).toBeGreaterThanOrEqual(HIDDEN_MIN);
   });
 
   it("「問題」にホバーすると「問題」の側へ移り、外すと「学習」に戻る", async () => {
-    mount();
+    await mount();
     const button = page.getByRole("button", { name: "問題" });
     await userEvent.hover(button);
     await expect.poll(problem).toBeLessThanOrEqual(SHOWN_MAX);
@@ -67,7 +67,7 @@ describe("MenuPage のフブキ", () => {
   });
 
   it("キーボードで「問題」にフォーカスしても「問題」の側へ移る", async () => {
-    mount();
+    await mount();
     // 「問題」は「学習」の左（1 つ前）にある
     document.querySelector<HTMLElement>(".menu-button--training")?.focus();
     await userEvent.tab({ shift: true });
@@ -77,7 +77,7 @@ describe("MenuPage のフブキ", () => {
   });
 
   it("フォーカスが「学習」にあっても、「問題」にホバーすれば「問題」の側へ移る", async () => {
-    mount();
+    await mount();
     // キーボードで「学習」にフォーカスする（「問題」から 1 つ進む）
     document.querySelector<HTMLElement>(".menu-button--problem")?.focus();
     await userEvent.tab();
@@ -90,7 +90,7 @@ describe("MenuPage のフブキ", () => {
   });
 
   it("フォーカスが「問題」にある間は、「学習」にホバーしても「問題」の側に残る（2 人は出ない）", async () => {
-    mount();
+    await mount();
     document.querySelector<HTMLElement>(".menu-button--training")?.focus();
     await userEvent.tab({ shift: true });
     await userEvent.hover(page.getByRole("button", { name: "学習" }));
@@ -98,8 +98,8 @@ describe("MenuPage のフブキ", () => {
     await expect.poll(training).toBeGreaterThanOrEqual(HIDDEN_MIN);
   });
 
-  it("「問題」は左端にあり、「学習」より少し小さい", () => {
-    mount();
+  it("「問題」は左端にあり、「学習」より少し小さい", async () => {
+    await mount();
     const rect = (name: string): DOMRect => {
       const circle = document.querySelector(`.${name} .button-circle`);
       if (!circle) {
@@ -117,7 +117,7 @@ describe("MenuPage のフブキ", () => {
   });
 
   it("「問題」を押すと、問題の種類の選択画面へ進む", async () => {
-    const pinia = mount();
+    const pinia = await mount();
     await page.getByRole("button", { name: "問題" }).click();
     expect(useAppStore(pinia).scene).toBe("problemList");
   });

@@ -12,20 +12,20 @@ import "@/style.css";
 
 import ProblemListPage from "./ProblemListPage.vue";
 
-function mount(): ReturnType<typeof createPinia> {
+async function mount(): Promise<ReturnType<typeof createPinia>> {
   const pinia = createPinia();
   setActivePinia(pinia);
   localStorage.clear();
   const container = document.createElement("div");
   container.style.cssText = "position: relative; width: 960px; height: 540px;";
   document.body.append(container);
-  render(ProblemListPage, { container, global: { plugins: [pinia] } });
+  await render(ProblemListPage, { container, global: { plugins: [pinia] } });
   return pinia;
 }
 
 describe("ProblemListPage", () => {
   it("「序盤即詰」のカードがあり、問題の数が出る", async () => {
-    mount();
+    await mount();
     await expect
       .element(page.getByRole("button", { name: /序盤即詰/ }))
       .toBeVisible();
@@ -36,13 +36,13 @@ describe("ProblemListPage", () => {
   });
 
   it("「序盤即詰」を押すと、序盤即詰み問題の画面へ進む", async () => {
-    const pinia = mount();
+    const pinia = await mount();
     await page.getByRole("button", { name: /序盤即詰/ }).click();
     expect(useAppStore(pinia).scene).toBe("earlyMate");
   });
 
   it("戻るを押すと、メニューへ戻る", async () => {
-    const pinia = mount();
+    const pinia = await mount();
     const store = useAppStore(pinia);
     store.openProblemList();
     await page.getByRole("button", { name: /戻る/ }).click();

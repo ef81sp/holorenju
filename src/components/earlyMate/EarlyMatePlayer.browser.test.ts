@@ -64,7 +64,7 @@ describe("EarlyMatePlayer", () => {
     const [right] = first.right;
     const [mistake] = first.mistakes;
     const pinia = createPinia();
-    render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+    await render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
 
     const text = (selector: string): string =>
       document.querySelector(selector)?.textContent?.replace(/\s+/g, " ") ?? "";
@@ -105,7 +105,7 @@ describe("EarlyMatePlayer", () => {
 
   it("受けを誤ったら、開いた瞬間から「ざんねん」を出す（「あっぱれ」を挟まない）", async () => {
     const [mistake] = first?.mistakes ?? [];
-    render(EarlyMatePlayer, {
+    await render(EarlyMatePlayer, {
       global: { plugins: [createPinia(), VueKonva] },
     });
     await expect
@@ -141,7 +141,7 @@ describe("EarlyMatePlayer", () => {
     const app = useAppStore(pinia);
     location.hash = `#earlyMate?p=${third}`;
     app.tryRestoreFromBrowser();
-    render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+    await render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
 
     await expect
       .poll(() => document.querySelector(".problem-no")?.textContent)
@@ -161,7 +161,7 @@ describe("EarlyMatePlayer", () => {
     const last = problems[problems.length - 1];
     location.hash = `#earlyMate?p=${problemCode(last?.moves ?? "")}`;
     useAppStore(pinia).tryRestoreFromBrowser();
-    render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+    await render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
     await expect
       .poll(() => document.querySelector(".problem-no")?.textContent)
       .toContain(`問 ${last?.id}`);
@@ -183,7 +183,7 @@ describe("EarlyMatePlayer", () => {
     const pinia = createPinia();
     setActivePinia(pinia);
     usePreferencesStore(pinia).largeBoardEnabled = true;
-    render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+    await render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
 
     const text = (selector: string): string =>
       document.querySelector(selector)?.textContent?.replace(/\s+/g, " ") ?? "";
