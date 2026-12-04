@@ -4,7 +4,7 @@
  * 時間切れによらない判定を確かめるため、時間の上限は大きく取る（ノード数の上限は
  * 本番と同じ）。本番の上限での全問の通しは allProblems.perf.test.ts。
  */
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import type { EarlyMateProblem } from "@/types/earlyMate";
 import type { Position } from "@/types/game";
@@ -30,6 +30,10 @@ import { verifyLine } from "./verifyLine";
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
 await preloadForbiddenWasm();
+
+// 探索の上限を大きく取るので、1 本で数秒かかるものがある。マシンの負荷（ベンチと
+// 同時に走らせるなど）で既定の 5 秒を超えないよう、テストの時間上限を延ばす
+vi.setConfig({ testTimeout: 60_000 });
 
 const problems = problemsJson as EarlyMateProblem[];
 
