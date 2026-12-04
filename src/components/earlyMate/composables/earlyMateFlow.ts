@@ -1,17 +1,17 @@
 /**
  * 序盤即詰み問題の画面の進行
  *
- * 進行の状態遷移（`earlyMateSession`）、判定（`judgeDefense` / `judgeAttack`）、
- * 盤に出すもの（石・印）、フブキの台詞、記録をつなぐ。探索・台詞の出し先・記録の
+ * 進行の状態遷移（`earlyMateSession`）、第 1 段の判定（`judgeDefense`）、第 2 段の
+ * 進行（`mateStage`）、盤に出すもの（石・印）、フブキの台詞、記録をつなぐ。探索・台詞の出し先・記録の
  * 保存先・待ち時間は引数で受けるので、画面（Vue コンポーネント）も worker も無しで
  * テストできる。画面からは `useEarlyMateFlow` が実物をつないで使う。
  *
- * 待ち（探索の結果、受けの応手を置くまでの間、手順の再生の間）の間に、問題を変える・
+ * 待ち（CPU の受けやヒントの探索、受けの応手を置くまでの間、手順の再生の間）の間に、問題を変える・
  * やり直す・画面を離れることがある。
  *
  * - 待ちから戻ったら、世代（`generation`）が変わっていないことを確かめてから結果を
  *   使う。世代は、問題を始める・やり直す・受けに答える・画面を離れるときに進める
- * - 待ちの間は盤もボタンも止める（`busy`: 判定と受けの応手、`replaying`: 手順の
+ * - 待ちの間は盤もボタンも止める（`busy`: 探索と受けの応手、`replaying`: 手順の
  *   再生）。再生の手と手の間に着手や 2 本目の再生が入ると、同じ手が棋譜に 2 回入る
  */
 import { computed, ref, shallowRef, type ComputedRef, type Ref } from "vue";
@@ -20,38 +20,27 @@ import type {
   EarlyMateRecord,
   RecordDelta,
 } from "@/logic/earlyMate/earlyMateRecord";
-import type {
-  EarlyMateMistake,
-  EarlyMateProblem,
-  EarlyMateSearcher,
-} from "@/types/earlyMate";
+import type { EarlyMateEngine, EarlyMateProblem } from "@/types/earlyMate";
 import type { BoardState, Position } from "@/types/game";
 
-import { isSamePosition } from "@/logic/cpu/core/boardUtils";
-import { judgeAttack } from "@/logic/earlyMate/attackJudge";
 import {
-  attackFeedback,
   defenseFeedback,
   defensePrompt,
   type GuideLine,
-  hintLine,
-  mateDoneLine,
-  matePrompt,
-  nextMistakeLine,
   noProblemLine,
-  replyLine,
   statementOf,
 } from "@/logic/earlyMate/earlyMateDialogues";
 import {
-  attackSideOf,
+  answerIndexOf,
   defenseSideOf,
 } from "@/logic/earlyMate/earlyMateProblem";
 import {
   createSession,
   currentMistake,
   type EarlyMateSession,
-  hasJustMated,
   isJustAnswered,
+  mateStartOf,
+  retryTargetOf,
   type SessionEvent,
   type SessionPhase,
   step,
@@ -69,48 +58,27 @@ import {
   parseMove,
 } from "@/logic/gameRecordParser";
 
-/** 盤に出す印。 */
-export interface FlowMark {
-  /** 種類と位置から作る（毎回変わる id にすると、盤が印を作り直す） */
-  id: string;
-  position: Position;
-  kind: "right" | "mistake" | "hint" | "forbidden";
-}
+import {
+  DEFAULT_DELAYS,
+  type FlowCutin,
+  type FlowDelays,
+  type FlowMark,
+  type FlowStone,
+  markAt,
+} from "./flowTypes";
+import { createMateStage } from "./mateStage";
 
-/** 盤に出す石。 */
-export interface FlowStone {
-  position: Position;
-  color: "black" | "white";
-  /** 石に書く文字（手数。答えた石は「正」か「誤」、誤着の石は「誤」） */
-  label: string;
-}
-
-export interface FlowDelays {
-  /** 攻め手を置いてから、受けの応手を置くまで */
-  reply: number;
-  /** 手順の再生で、次の攻め手を置くまで */
-  replay: number;
-  /** 設定「受けの後、続けて詰みを打つ」で、答え合わせから詰みへ進むまで */
-  autoMate: number;
-  /** 判定がこれより長引いたら「考え中」を出す */
-  thinking: number;
-  /** 禁手の印を出しておく時間 */
-  forbiddenMark: number;
-}
-
-export const DEFAULT_DELAYS: FlowDelays = {
-  reply: 400,
-  replay: 600,
-  autoMate: 1500,
-  thinking: 300,
-  forbiddenMark: 1000,
-};
-
-/** カットイン。win = あっぱれ、lose = ざんねん */
-export type FlowCutin = "win" | "lose";
+export {
+  DEFAULT_DELAYS,
+  type FlowCutin,
+  type FlowDelays,
+  type FlowMark,
+  type FlowStone,
+  hasMark,
+} from "./flowTypes";
 
 export interface FlowDeps {
-  searcher: EarlyMateSearcher & {
+  engine: EarlyMateEngine & {
     /** 走っている探索を打ち切る（問題を変える・やり直すとき） */
     reset: () => void;
   };
@@ -124,7 +92,7 @@ export interface FlowDeps {
   /** 記録に足す */
   record: (problem: EarlyMateProblem, delta: RecordDelta) => void;
   recordOf: (problem: EarlyMateProblem) => EarlyMateRecord;
-  /** 黒の禁手か */
+  /** 黒の禁手か（第 1 段の受け。第 2 段の判定は `mateJudge` が盤から行う） */
   isForbidden: (board: BoardState, position: Position) => boolean;
   /** 設定「受けの後、続けて詰みを打つ」 */
   autoMate: () => boolean;
@@ -152,7 +120,7 @@ export interface EarlyMateFlow {
   /** ヒント・手順の再生を使えるか */
   canHint: ComputedRef<boolean>;
   canRetry: ComputedRef<boolean>;
-  /** 判定が長引いている（「考え中」を出す） */
+  /** 探索が長引いている（「考え中」を出す） */
   thinking: Ref<boolean>;
   /** 終了した（「次の問題」を強調する） */
   finished: ComputedRef<boolean>;
@@ -162,7 +130,8 @@ export interface EarlyMateFlow {
   next: () => boolean;
   place: (position: Position) => Promise<void>;
   startMate: () => void;
-  hint: () => void;
+  /** いまの局面の勝ち手順の初手を示す（無ければ探す） */
+  hint: () => Promise<void>;
   /** いまの局面から、勝ち手順を詰み（棒四・四四）まで再生する */
   replay: () => Promise<void>;
   retry: () => void;
@@ -182,18 +151,6 @@ function background(promise: Promise<unknown>): void {
   });
 }
 
-const markAt = (kind: FlowMark["kind"], position: Position): FlowMark => ({
-  id: `${kind}-${position.row}-${position.col}`,
-  position,
-  kind,
-});
-
-/** 詰みの最初の局面（誤着を打った局面）の棋譜。 */
-const mateStartOf = (
-  problem: EarlyMateProblem,
-  mistake: EarlyMateMistake,
-): string => `${problem.moves} ${mistake.move}`;
-
 export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   const wait = deps.wait ?? realWait;
   const delays = deps.delays ?? DEFAULT_DELAYS;
@@ -206,9 +163,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   /** 手数の代わりに文字を書く石（棋譜の何手目か。0 始まり） */
   const special = ref<{ index: number; label: string } | null>(null);
   const marks = ref<FlowMark[]>([]);
-  /** いまの局面の勝ち手順（詰みの段だけ） */
-  const line = shallowRef<Position[]>([]);
-  /** 判定か、受けの応手を待っている */
+  /** 探索か、受けの応手を待っている */
   const busy = ref(false);
   /** 手順を再生している */
   const replaying = ref(false);
@@ -263,7 +218,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
       currentMistake(session.value) !== null,
   );
   const canHint = computed(
-    () => phase.value === "mate" && idle.value && line.value.length > 0,
+    () => phase.value === "mate" && idle.value && mateStage.hintable.value,
   );
   const canRetry = computed(
     () => phase.value !== null && phase.value !== "defense",
@@ -290,12 +245,49 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     return generation;
   }
 
+  const mateStage = createMateStage({
+    session: () => session.value,
+    dispatch,
+    history: () => history.value,
+    setHistory: (value) => {
+      history.value = value;
+    },
+    showMateStartBoard: (startHistory) => {
+      const current = session.value;
+      history.value = startHistory;
+      special.value = current
+        ? { index: answerIndexOf(current.problem), label: "誤" }
+        : null;
+    },
+    setMarks: (value) => {
+      marks.value = value;
+    },
+    say,
+    cutin: (type) => {
+      if (!disposed) {
+        deps.cutin(type);
+      }
+    },
+    engine: deps.engine,
+    generation: () => generation,
+    setBusy: (value) => {
+      busy.value = value;
+    },
+    setReplaying: (value) => {
+      replaying.value = value;
+    },
+    whileThinking,
+    flashForbidden,
+    wait,
+    delays,
+  });
+
   /** 受け待ちの表示にする。 */
   function showDefense(target: EarlyMateProblem): void {
     history.value = target.moves;
     special.value = null;
     marks.value = [];
-    line.value = [];
+    mateStage.reset();
     say(defensePrompt());
   }
 
@@ -310,48 +302,34 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
       current !== null &&
       current.problem.id === target.id &&
       (current.phase !== "defense" || !current.recordable);
-    deps.searcher.reset();
+    deps.engine.reset();
     invalidate();
     session.value = { ...createSession(target), recordable: !seen };
     showDefense(target);
   }
 
-  /**
-   * やり直す。盤に出ている段の最初に戻る。
-   * - 詰みの途中: 詰みの最初の局面へ（受けの答えと記録はそのまま）
-   * - 詰ませた後: いま詰ませた詰みの最初の局面へ（もう一度詰ませても記録しない）
-   * - 受けの答え合わせ、または詰みの最初の局面: 受け待ちへ（その後は記録しない）
-   */
+  /** やり直す。行き先は `retryTargetOf`（盤に出ている段の最初）。 */
   function retry(): void {
     const current = session.value;
     if (!current || !canRetry.value || disposed) {
       return;
     }
-    // 再生中・判定待ちは、盤がまだ最初の局面でも「途中」として扱う
+    // 再生中・探索待ちは、盤がまだ最初の局面でも「途中」として扱う
     const atMateStart =
       current.phase === "mate" &&
       idle.value &&
-      history.value === mateStartHistory();
-    deps.searcher.reset();
+      history.value === mateStartOf(current);
+    const target = retryTargetOf(current, atMateStart);
+    deps.engine.reset();
     invalidate();
-    if (current.phase === "mate" && !atMateStart) {
-      showMateStart();
-      return;
+    if (target.event) {
+      dispatch(target.event);
     }
-    if (hasJustMated(current)) {
-      dispatch({ type: "retryMate" });
-      showMateStart();
-      return;
+    if (target.show === "mateStart") {
+      mateStage.showStart();
+    } else {
+      showDefense(current.problem);
     }
-    dispatch({ type: "retry" });
-    showDefense(current.problem);
-  }
-
-  /** 詰みの最初の局面（誤着を打った局面）の棋譜。詰ませる誤着が無ければ null。 */
-  function mateStartHistory(): string | null {
-    const current = session.value;
-    const mistake = current && currentMistake(current);
-    return current && mistake ? mateStartOf(current.problem, mistake) : null;
   }
 
   function next(): boolean {
@@ -372,7 +350,6 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   async function whileThinking<T>(run: () => Promise<T>): Promise<T> {
     const mine = generation;
     let searching = true;
-    busy.value = true;
     background(
       wait(delays.thinking).then(() => {
         // 「考え中」を出すのは、まだ同じ探索を待っているときだけ
@@ -402,35 +379,14 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     }
   }
 
-  /** 第 2 段を始める。最初の局面の勝ち手順は、問題データに焼き込んだもの（探索しない）。 */
+  /** 第 2 段を始める。 */
   function startMate(): void {
     const current = session.value;
     if (!current || !currentMistake(current) || !canStartMate.value) {
       return;
     }
     dispatch({ type: "startMate" });
-    showMateStart();
-  }
-
-  /** 詰みの最初の局面（誤着を打った局面）の表示にする。 */
-  function showMateStart(): void {
-    const current = session.value;
-    const mistake = current && currentMistake(current);
-    if (!current || !mistake) {
-      return;
-    }
-    const { answer } = current;
-    const picked =
-      answer?.verdict.kind === "mistake" &&
-      answer.verdict.mistake.move === mistake.move;
-    history.value = mateStartOf(current.problem, mistake);
-    special.value = {
-      index: current.problem.moves.split(" ").length,
-      label: "誤",
-    };
-    marks.value = [];
-    line.value = mistake.line.split(" ").map(parseMove);
-    say(matePrompt(current.problem, mistake, picked));
+    mateStage.showStart();
   }
 
   /** 第 1 段: 受けを答える。 */
@@ -455,7 +411,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     history.value = `${asked.moves} ${move}`;
     // 選んだ石に、正着なら「正」、詰まされる手なら「誤」と書く
     // （活三を止めない手は、どちらでもないので手数のまま）
-    const answerIndex = asked.moves.split(" ").length;
+    const answerIndex = answerIndexOf(asked);
     if (verdict.kind === "right") {
       special.value = { index: answerIndex, label: "正" };
     } else if (verdict.kind === "mistake" || verdict.kind === "losing") {
@@ -479,85 +435,6 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     }
   }
 
-  /**
-   * 第 2 段: 攻め手を打つ。置けたら true。
-   *
-   * 呼ぶ側が、ほかの待ちが無いこと（`busy` でないこと）を確かめる。
-   */
-  async function playAttack(target: Position): Promise<boolean> {
-    const current = session.value;
-    if (!current || busy.value) {
-      return false;
-    }
-    const mine = generation;
-    const before = history.value;
-    const attacker = attackSideOf(current.problem);
-    // 判定は盤に一時的に石を置くので、表示用とは別の盤を渡す
-    const judgement = await whileThinking(() =>
-      judgeAttack(
-        {
-          board: createBoardFromRecord(before).board,
-          attacker,
-          history: before,
-          move: target,
-          line: line.value,
-        },
-        deps.searcher,
-      ),
-    );
-    if (mine !== generation) {
-      return false;
-    }
-    switch (judgement.kind) {
-      case "accepted":
-        // 認めた手を置き、少し待ってから受けの応手を置く。その間は盤を止めたまま
-        marks.value = [];
-        history.value = `${before} ${formatMove(target)}`;
-        await wait(delays.reply);
-        if (mine !== generation) {
-          return false;
-        }
-        history.value = `${history.value} ${formatMove(judgement.reply)}`;
-        line.value = judgement.nextLine;
-        busy.value = false;
-        say(replyLine(formatMove(judgement.reply)));
-        return true;
-      case "five":
-      case "mate": {
-        busy.value = false;
-        marks.value = [];
-        history.value = `${before} ${formatMove(target)}`;
-        line.value = [];
-        dispatch({ type: "mateDone" });
-        if (!replaying.value) {
-          deps.cutin("win");
-        }
-        const following = session.value && currentMistake(session.value);
-        // 誤着が残っていれば、次の誤着の詰みを案内する
-        if (session.value?.phase === "answered" && following) {
-          say(nextMistakeLine(following));
-        } else {
-          say(mateDoneLine(judgement.kind === "mate" ? judgement.by : "five"));
-        }
-        return true;
-      }
-      case "forbidden":
-        busy.value = false;
-        say(attackFeedback("forbidden"));
-        await flashForbidden(target);
-        return false;
-      case "notFound":
-      case "fourNotBlocked":
-        busy.value = false;
-        say(attackFeedback(judgement.kind));
-        return false;
-      default: {
-        const exhaustive: never = judgement;
-        return exhaustive;
-      }
-    }
-  }
-
   async function place(target: Position): Promise<void> {
     if (!canPlace.value || disposed) {
       return;
@@ -569,49 +446,22 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     if (phase.value === "defense") {
       await answerDefense(target);
     } else {
-      await playAttack(target);
+      await mateStage.play(target);
     }
   }
 
-  function hint(): void {
-    const [first] = line.value;
-    if (!canHint.value || !first) {
+  async function hint(): Promise<void> {
+    if (!canHint.value || disposed) {
       return;
     }
-    dispatch({ type: "help" });
-    marks.value = [markAt("hint", first)];
-    say(hintLine(formatMove(first)));
+    await mateStage.hint();
   }
 
   async function replay(): Promise<void> {
     if (!canHint.value || disposed) {
       return;
     }
-    const mine = generation;
-    dispatch({ type: "help" });
-    // 再生の間は、手と手の間も含めて、盤とボタンを止める
-    replaying.value = true;
-    try {
-      // 詰み手数の上限（11 手）を大きく超えたら打ち切る
-      for (let turn = 0; turn < 20; turn++) {
-        const [first] = line.value;
-        if (mine !== generation || phase.value !== "mate" || !first) {
-          return;
-        }
-        // 探索の結果を待つ必要があるので、順に進める
-        // oxlint-disable-next-line no-await-in-loop
-        const placed = await playAttack(first);
-        if (mine !== generation || !placed) {
-          return;
-        }
-        // oxlint-disable-next-line no-await-in-loop
-        await wait(delays.replay);
-      }
-    } finally {
-      if (mine === generation) {
-        replaying.value = false;
-      }
-    }
+    await mateStage.replay();
   }
 
   function setProblems(list: EarlyMateProblem[]): void {
@@ -650,15 +500,4 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     retry,
     dispose,
   };
-}
-
-/** 盤の印が、その点にあるか。 */
-export function hasMark(
-  marks: FlowMark[],
-  kind: FlowMark["kind"],
-  position: Position,
-): boolean {
-  return marks.some(
-    (mark) => mark.kind === kind && isSamePosition(mark.position, position),
-  );
 }

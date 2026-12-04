@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { EarlyMateProblem } from "@/types/earlyMate";
 
 import {
+  answerIndexOf,
   attackSideOf,
   defenseSideOf,
+  isShortestMate,
   jushuTypeOf,
+  mateStartOf,
   shortestMateOf,
 } from "./earlyMateProblem";
 
@@ -47,6 +50,20 @@ describe("問題から導ける属性", () => {
 
   it("いちばん短い誤着の詰み手数", () => {
     expect(shortestMateOf(problem)).toBe(9);
+  });
+
+  it("答えた石の位置と、詰みの最初の局面の棋譜", () => {
+    expect(answerIndexOf(problem)).toBe(9);
+    const [mistake] = problem.mistakes;
+    expect(mistake && mateStartOf(problem, mistake)).toBe(
+      "H8 H9 I9 I8 G10 G7 G11 H7 G12 G13",
+    );
+  });
+
+  it("詰ませた手数が誤着の詰み手数以内なら最短", () => {
+    expect(isShortestMate(9, 9)).toBe(true);
+    expect(isShortestMate(7, 9)).toBe(true);
+    expect(isShortestMate(11, 9)).toBe(false);
   });
 
   it("珠形の直接・間接", () => {

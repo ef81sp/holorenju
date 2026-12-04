@@ -22,12 +22,10 @@ import type { WasmSearchEngine } from "../wasm/searchEngine";
 import { isSamePosition } from "../core/boardUtils";
 import { findPlayedForcedWin } from "../review/evaluatePlayedMove";
 import { detectForcedWin } from "../review/forcedWinDetection";
-import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import {
   type Color,
-  emptyPoints,
   fivePoints,
-  fourBlock,
+  fourMoves,
   opponentOf,
   withStone,
   withoutStone,
@@ -66,18 +64,8 @@ export function isBrokenByCounterFour(
     if (fivePoints(board, color).length > 0) {
       return false;
     }
-    for (const counter of emptyPoints(board)) {
-      if (
-        opponent === "black" &&
-        isForbiddenForBlack(board, counter.row, counter.col)
-      ) {
-        continue;
-      }
+    for (const { point: counter, four } of fourMoves(board, opponent)) {
       const broken = withStone(board, counter, opponent, () => {
-        const four = fourBlock(board, opponent);
-        if (four.kind === "none") {
-          return false; // 四にならない手
-        }
         if (performance.now() >= deadline) {
           return true; // 確かめ切れない
         }

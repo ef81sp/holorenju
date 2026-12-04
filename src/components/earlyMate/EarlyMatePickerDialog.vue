@@ -7,16 +7,21 @@
  */
 import { computed, nextTick, ref } from "vue";
 
-import type { EarlyMateRecord } from "@/logic/earlyMate/earlyMateRecord";
 import type { EarlyMateProblem, ThreeShape } from "@/types/earlyMate";
 
 import CloseIcon from "@/assets/icons/close.svg?component";
+import StarIcon from "@/assets/icons/star.svg?component";
 import IconButton from "@/components/common/IconButton.vue";
 import { useLightDismiss } from "@/composables/useLightDismiss";
 import {
   defenseSideOf,
   shortestMateOf,
 } from "@/logic/earlyMate/earlyMateProblem";
+import {
+  type EarlyMateRecord,
+  defenseMarkOf,
+  mateMarkOf,
+} from "@/logic/earlyMate/earlyMateRecord";
 import {
   jushuCounts,
   type ProblemFilter,
@@ -51,14 +56,16 @@ const PROGRESS: { value: ProgressFilter; label: string }[] = [
   { value: "mateUnsolved", label: "詰みが未達成のみ" },
 ];
 
-/** 記録の印の状態: 達成 / 挑戦のみ / なし。 */
-function markState(done: number, tried: number): "done" | "tried" | "none" {
-  if (done > 0) {
-    return "done";
-  }
-  return tried > 0 ? "tried" : "none";
-}
-const MARK_TEXT = { done: "済み", tried: "挑戦のみ", none: "未挑戦" } as const;
+/** 一覧の印の読み上げ（`defenseMarkOf` / `mateMarkOf` の値ごと）。 */
+/** ★の縁取りの層（奥から）。影・白系・黒系の縁を重ね、いちばん上に★を置く */
+const STAR_LAYERS = ["shadow", "light", "dark", "fill"] as const;
+
+const MARK_TEXT = {
+  shortest: "最短で済み",
+  done: "済み",
+  tried: "挑戦のみ",
+  none: "未挑戦",
+} as const;
 
 const rows = computed(() =>
   filtered.map((problem) => {
@@ -67,8 +74,8 @@ const rows = computed(() =>
       problem,
       side: defenseSideOf(problem),
       mate: shortestMateOf(problem),
-      defense: markState(record.defenseRight, record.defenseTried),
-      mateState: markState(record.mateSolved, record.mateTried),
+      defense: defenseMarkOf(record),
+      mateState: mateMarkOf(record),
     };
   }),
 );
@@ -233,6 +240,17 @@ defineExpose({
             :class="`row-mark--${row.mateState}`"
           >
             詰み
+            <span
+              v-if="row.mateState === 'shortest'"
+              class="row-mark-star"
+              aria-hidden="true"
+            >
+              <StarIcon
+                v-for="layer in STAR_LAYERS"
+                :key="layer"
+                :class="`star-layer star-layer--${layer}`"
+              />
+            </span>
             <span class="visually-hidden">{{ MARK_TEXT[row.mateState] }}</span>
           </span>
         </button>
@@ -398,10 +416,60 @@ defineExpose({
   color: var(--color-text-secondary);
 }
 
-.row-mark--done {
+.row-mark--done,
+.row-mark--shortest {
   border-color: var(--color-fubuki-600);
   background: var(--color-fubuki-600);
   color: var(--color-bg-white);
+}
+
+/* 最短で詰ませた印。「詰み」の右肩に重ねる */
+.row-mark--shortest {
+  position: relative;
+}
+
+/*
+ * ★の縁取りは、同じ★を太い線で重ねて描く（奥から 影 → 白系 → 黒系 → ★）。
+ * filter（drop-shadow）は使わない: 別の描画層になり、隣の「詰み」の文字の位置の
+ * 丸めが変わって縦にずれて見える
+ */
+.row-mark-star {
+  position: absolute;
+  top: calc(var(--size-6) * -1);
+  right: calc(var(--size-6) * -1);
+  width: var(--size-14);
+  height: var(--size-14);
+}
+
+.star-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: currentColor;
+  stroke-linejoin: round;
+}
+
+.star-layer--shadow {
+  top: var(--size-1);
+  color: rgb(0 0 0 / 25%);
+  stroke-width: 200;
+}
+
+.star-layer--light {
+  color: var(--color-bg-white);
+  stroke-width: 150;
+}
+
+.star-layer--dark {
+  color: var(--color-text-primary);
+  stroke-width: 70;
+}
+
+.star-layer--fill {
+  color: var(--color-warning);
+  stroke: none;
 }
 
 .empty {

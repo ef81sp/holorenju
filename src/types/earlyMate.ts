@@ -33,8 +33,11 @@ export interface EarlyMateMistake {
   seq: string;
   /**
    * 誤着の後の局面（第 2 段の最初の局面）の勝ち手順（空白区切り）。問題データを作る
-   * ときに上限なしで探し、検査（verifyLine）を通したもの。攻め手から始まり、
-   * 止められない四で終わる。画面は最初の局面ではこれを使い、探索しない
+   * ときに Rapfi に攻めと受けを打たせて取ったもの（scripts/early-mate/bakeLines.ts）。
+   * 長さは詰み手数（mate）と同じ。反撃の四で崩れないことを、検査（verifyLine）か、
+   * それに落ちた手順は Rapfi で確かめてある。攻め手から始まり、止められない四で終わる。
+   * 攻め手には、四・三・ミセ手のどれでもない手（相手の四の止めなど）も入る。
+   * 画面は、利用者がこの手順をなぞる間は受けもこれから取り、ヒント・手順を見るにも使う
    */
   line: string;
 }
@@ -67,32 +70,34 @@ export interface EarlyMateProblem {
 }
 
 /**
- * 第 2 段の探索の口。返す手順は、検査（相手の反撃の四で崩れないか）を通ったものだけ。
- * 判定（src/logic/earlyMate/attackJudge）が使い、画面では worker 越しの窓口
- * （src/logic/cpu/earlyMate/earlyMateClient）が実装する。
- */
-export interface EarlyMateSearcher {
-  /** `move` から始まる勝ち手順。無ければ null */
-  findWinFrom(history: string, move: Position): Promise<Position[] | null>;
-}
-
-/**
  * 探索の worker（earlyMate.worker）への要求。局面は棋譜の文字列で渡す
  * （worker は状態を持たない）。
  *
  * - warmup: WASM を読み込むだけ
- * - findWinFrom: move から始まる勝ち手順
+ * - reply: 手番側（CPU）の手
+ * - findWin: 局面（攻め番）の勝ち手順（ヒントの探索）
  */
 export type EarlyMateWorkerRequest =
   | { earlyMate: "warmup" }
-  | {
-      earlyMate: "findWinFrom";
-      requestId: number;
-      history: string;
-      move: Position;
-    };
+  | { earlyMate: "reply"; requestId: number; history: string }
+  | { earlyMate: "findWin"; requestId: number; history: string };
 
 /** worker の応答。line は検査済みの勝ち手順（無ければ、または失敗したら null）。 */
 export type EarlyMateWorkerResponse =
   | { mode: "earlyMateWarmup" }
-  | { mode: "earlyMateLine"; requestId: number; line: Position[] | null };
+  | { mode: "earlyMateLine"; requestId: number; line: Position[] | null }
+  | { mode: "earlyMateReply"; requestId: number; move: Position | null };
+
+/**
+ * 第 2 段の探索の口。画面の進行はこれにだけ依存する。worker 越しの窓口
+ * （src/logic/cpu/earlyMate/earlyMateClient）が実装する。
+ *
+ * どちらも、失敗や打ち切り（窓口の reset）のときは null で終わる。呼ぶ側は、自分が
+ * 古くなっていないかを確かめてから結果を使う。
+ */
+export interface EarlyMateEngine {
+  /** 棋譜の局面で、手番側（CPU＝受け側）の手 */
+  reply(history: string): Promise<Position | null>;
+  /** 棋譜の局面（攻め番）の勝ち手順（ヒントの探索）。無ければ null */
+  findWin(history: string): Promise<Position[] | null>;
+}

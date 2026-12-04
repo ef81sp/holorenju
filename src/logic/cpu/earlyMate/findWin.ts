@@ -3,8 +3,7 @@
  *
  * 返すのは、検査（`verifyLine`）を通った手順だけ。
  *
- * 勝ち方は 4 つ。初手は、四・三・ミセ手のどれかになる（判定側の
- * `isAttackCandidate` と揃う）。
+ * 勝ち方は 4 つ。初手は、四・三・ミセ手のどれかになる。
  * - 四追い: 四を続けて打つ
  * - 追い詰め: 四と活三を続けて打つ
  * - 両ミセ: 四三の点が 2 つできる手。相手が片方を止めても、もう片方で四三ができる
@@ -12,7 +11,7 @@
  *
  * 探索は上限（ノード数・時間）で打ち切るので、上限の内側で手順に当たるかは候補を
  * 調べる順序で決まり、その順序は盤の向きで変わる。同じ局面なら向きに依らず同じ
- * 結果になるよう、公開する `findWin` / `findWinFrom` は盤を対称形の標準の向き
+ * 結果になるよう、公開する `findWin` / `findHintLine` は盤を対称形の標準の向き
  * （`canonicalKeyWithTransform`）に写して探し、手順を元の向きに戻して返す。
  */
 import type { BoardState, Position } from "@/types/game";
@@ -27,28 +26,23 @@ import {
 
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
-import {
-  type Color,
-  emptyPoints,
-  opponentOf,
-  withStone,
-} from "../coach/coachBoard";
+import { type Color, opponentOf, withStone } from "../coach/coachBoard";
 import { isSamePosition } from "../core/boardUtils";
 import { filterByCounterThreats } from "../review/forcedLossCheck";
 import {
   wasmFindMiseVCFSequence,
   wasmFindVCFSequence,
-  wasmFindVCFSequenceFromFirstMove,
   wasmFindVCTSequence,
-  wasmFindVCTSequenceFromFirstMove,
   wasmFindVCTSequenceStrict,
 } from "../review/wasmAdapters";
 import { isForbiddenForBlack } from "../wasm/forbiddenAdapter";
 import { findDoubleMiseMoves, findMiseTargets } from "../wasm/threatAdapter";
 import {
   DOUBLE_MISE_REPLIES,
+  EARLY_MATE_HINT_LIMITS,
   EARLY_MATE_LIMITS,
   type EarlyMateLimits,
+  worstHintMs,
 } from "./earlyMateLimits";
 import { prolongDefense } from "./prolongDefense";
 import { verifyLine } from "./verifyLine";
@@ -64,12 +58,22 @@ interface Context {
   limits: EarlyMateLimits;
 }
 
-/** 候補を順に試し、検査を通った最初の手順を返す。 */
+/**
+ * 候補を順に試し、検査を通った最初の手順を返す。全体の期限（`limits.deadlineMs`）が
+ * あれば、候補を始める前に見て、過ぎていれば打ち切る（始めた候補は止められない）。
+ */
 function firstVerified(
   { board, attacker, engine, limits }: Context,
   candidates: Candidate[],
 ): Position[] | null {
+  const deadline =
+    limits.deadlineMs === undefined
+      ? Infinity
+      : performance.now() + limits.deadlineMs;
   for (const candidate of candidates) {
+    if (performance.now() >= deadline) {
+      return null;
+    }
     const line = candidate();
     if (
       line &&
@@ -208,6 +212,26 @@ export function findWin(
 }
 
 /**
+ * ヒントのための、局面（攻め番）の勝ち手順。検査を通るものが無ければ null。
+ * 利用者が待つので、受けの差し替えはせず（受けは探索が返したまま）、全体の期限
+ * （`EARLY_MATE_HINT_LIMITS`）で打ち切る。盤の向きに依らない。
+ */
+export function findHintLine(
+  board: BoardState,
+  attacker: Color,
+  engine: WasmSearchEngine,
+  limits: EarlyMateLimits = EARLY_MATE_HINT_LIMITS,
+): Position[] | null {
+  const frame = canonicalFrame(board, attacker);
+  // 期限（deadlineMs）は候補を始める前にしか見ないので、走っている探索は WASM の
+  // 絶対デッドラインで止める（ミセ手からの四追いは、内側の四追いごとに時間上限を使う）
+  const line = engine.withDeadline(worstHintMs(limits), () =>
+    findWinRaw(frame.board, attacker, engine, limits),
+  );
+  return line?.map(frame.fromFrame) ?? null;
+}
+
+/**
  * 局面（攻め番）の勝ち手順（受けは探索が返したまま）。
  *
  * 四追い → 両ミセ → ミセ手からの四追い → 追い詰め（厳しい側）→ 追い詰め（通常の側）
@@ -235,73 +259,4 @@ export function findWinRaw(
     ),
     sequenceOf(() => wasmFindVCTSequence(engine, board, attacker, limits.vct)),
   ]);
-}
-
-/**
- * `move` から始まる勝ち手順。検査を通るものが無ければ null。
- *
- * 初手を指定した四追い → 追い詰め → 両ミセ → ミセ手からの四追いの順に探す。
- * 受けの石が四になる場合（止めた石の反撃）は Zig が手順の中で処理するので、返った
- * 手順の 2 手目が受け、3 手目以降が続きになる。
- *
- * 初手を指定した追い詰めの探索には取りこぼしがある（受けが同時に自分の四追いを
- * 作る場合など）。取りこぼした手は「見つからない」になる。
- *
- * 受けは、いちばん長く粘れる手にする。盤の向きに依らない。
- */
-export function findWinFrom(
-  board: BoardState,
-  attacker: Color,
-  move: Position,
-  engine: WasmSearchEngine,
-  limits: EarlyMateLimits = EARLY_MATE_LIMITS,
-): Position[] | null {
-  const frame = canonicalFrame(board, attacker);
-  const line = findWinFromInFrame(
-    frame.board,
-    attacker,
-    frame.toFrame(move),
-    engine,
-    limits,
-  );
-  return line?.map(frame.fromFrame) ?? null;
-}
-
-function findWinFromInFrame(
-  board: BoardState,
-  attacker: Color,
-  move: Position,
-  engine: WasmSearchEngine,
-  limits: EarlyMateLimits,
-): Position[] | null {
-  const context: Context = { board, attacker, engine, limits };
-  if (!emptyPoints(board).some((point) => isSamePosition(point, move))) {
-    return null;
-  }
-  const isDoubleMise = doubleMiseMoves(context).some((point) =>
-    isSamePosition(point, move),
-  );
-  const line = firstVerified(context, [
-    sequenceOf(() =>
-      wasmFindVCFSequenceFromFirstMove(
-        engine,
-        board,
-        move,
-        attacker,
-        limits.vcfFrom,
-      ),
-    ),
-    sequenceOf(() =>
-      wasmFindVCTSequenceFromFirstMove(
-        engine,
-        board,
-        move,
-        attacker,
-        limits.vctFrom,
-      ),
-    ),
-    ...(isDoubleMise ? doubleMiseCandidates(context, move) : []),
-    miseVcfCandidate(context, move),
-  ]);
-  return prolonged(context, line);
 }

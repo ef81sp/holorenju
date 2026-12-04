@@ -102,3 +102,27 @@ export function fourBlock(board: BoardState, color: Color): FourBlock {
   }
   return { kind: "block", block };
 }
+
+/** 打てば四になる手と、その四に対する相手の止め。 */
+export interface FourMove {
+  point: Position;
+  four: Exclude<FourBlock, { kind: "none" }>;
+}
+
+/**
+ * `color` が打てば四になる手（反撃の四の候補）。黒の禁手の点は除く。
+ * 指導対局の反撃の四の検査と、序盤即詰み問題の手順の焼き込みで使う。
+ */
+export function fourMoves(board: BoardState, color: Color): FourMove[] {
+  const moves: FourMove[] = [];
+  for (const point of emptyPoints(board)) {
+    if (color === "black" && isForbiddenForBlack(board, point.row, point.col)) {
+      continue;
+    }
+    const four = withStone(board, point, color, () => fourBlock(board, color));
+    if (four.kind !== "none") {
+      moves.push({ point, four });
+    }
+  }
+  return moves;
+}

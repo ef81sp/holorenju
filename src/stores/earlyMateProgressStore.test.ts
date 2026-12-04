@@ -70,6 +70,7 @@ describe("earlyMateProgressStore", () => {
       defenseRight: 1,
       mateTried: 1,
       mateSolved: 0,
+      mateShortest: 0,
     });
     expect(store.recordOf(p2).defenseTried).toBe(1);
   });
@@ -119,6 +120,41 @@ describe("earlyMateProgressStore", () => {
       tried: 2,
       defenseRight: 1,
       mateSolved: 0,
+      mateShortest: 0,
+    });
+  });
+
+  it("詰みを達成した問題の数と、最短で達成した問題の数を数える", () => {
+    const store = useEarlyMateProgressStore();
+    store.add(p1, { mateTried: 1, mateSolved: 1, mateShortest: 1 });
+    store.add(p2, { mateTried: 1, mateSolved: 1 });
+    expect(store.summary([p1, p2])).toMatchObject({
+      mateSolved: 2,
+      mateShortest: 1,
+    });
+  });
+
+  it("古い形の記録（mateShortest が無い）に足しても、数が壊れない", () => {
+    const store = useEarlyMateProgressStore();
+    store.add(p1, { mateTried: 1, mateSolved: 1 });
+    // 保存された記録から mateShortest を抜き、古い形にする
+    const saved = JSON.parse(
+      localStorageMock.getItem(EARLY_MATE_PROGRESS_KEY) ?? "{}",
+    ) as Record<string, Record<string, number>>;
+    for (const record of Object.values(saved)) {
+      delete record.mateShortest;
+    }
+    localStorageMock.setItem(EARLY_MATE_PROGRESS_KEY, JSON.stringify(saved));
+
+    setActivePinia(createPinia());
+    const reloaded = useEarlyMateProgressStore();
+    reloaded.add(p1, { mateTried: 1, mateSolved: 1, mateShortest: 1 });
+    expect(reloaded.recordOf(p1)).toEqual({
+      defenseTried: 0,
+      defenseRight: 0,
+      mateTried: 2,
+      mateSolved: 2,
+      mateShortest: 1,
     });
   });
 });

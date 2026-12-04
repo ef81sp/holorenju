@@ -12,7 +12,7 @@ import {
 import { withStone } from "../coach/coachBoard";
 import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
-import { findWin, findWinFrom, findWinRaw } from "./findWin";
+import { findWin, findWinRaw } from "./findWin";
 import { prolongDefense, replyCandidates } from "./prolongDefense";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
@@ -54,12 +54,6 @@ describe("prolongDefense", () => {
     const line = findWin(board, "white", engine);
     expect(fmt(line).slice(0, 2)).toEqual(["F9", "E9"]);
     expect(line?.length).toBeGreaterThan(raw?.length ?? 0);
-  });
-
-  test("初手を指定した探索でも、受けは長く粘れる手になる", () => {
-    const { board } = createBoardFromRecord(HISTORY);
-    const line = findWinFrom(board, "white", parseMove("F9"), engine);
-    expect(fmt(line).slice(0, 2)).toEqual(["F9", "E9"]);
   });
 
   test("受けの長さは、その先の受けも差し替えた手順で比べる", () => {
