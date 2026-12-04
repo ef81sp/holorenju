@@ -1,2 +1,6 @@
 allowBuilds:
   lefthook: true
+
+peerDependencyRules:
+  allowedVersions:
+    "madge>typescript": "6"

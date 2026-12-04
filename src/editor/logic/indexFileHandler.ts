@@ -58,7 +58,6 @@ const scanDifficultyDirectory = async (
 ): Promise<ScenarioMeta[]> => {
   const scenarios: ScenarioMeta[] = [];
 
-  // @ts-expect-error entriesは存在するはず
   for await (const [name, handle] of diffDir.entries()) {
     if (!name.endsWith(".json") || handle.kind !== "file") {
       // eslint-disable-next-line no-continue

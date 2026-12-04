@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Vitest の添付（ブラウザテストの失敗時スクリーンショットなど）
+.vitest/
+
 # Lint and format cache
 .oxlint_cache
 .eslint_cache
