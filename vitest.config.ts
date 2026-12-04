@@ -39,9 +39,8 @@ export default defineConfig({
           fileParallelism: false,
           testTimeout: 120000,
           pool: "forks",
-          // 旧 poolOptions.forks.singleFork 相当: 1 プロセスを全ファイルで使い回す
+          // 旧 poolOptions.forks.singleFork 相当: 1 本ずつ直列に流す（モジュールはファイルごとに読み直す）
           maxWorkers: 1,
-          isolate: false,
         },
       },
       {
