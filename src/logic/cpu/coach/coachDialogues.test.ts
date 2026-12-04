@@ -241,7 +241,7 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
   });
 
   test("受ける点が禁手なら、禁手で止められないと言う", () => {
-    const nori = {
+    const forbiddenNori = {
       blockCoord: "K9",
       replyCoord: "L9",
       shape: "forbidden" as const,
@@ -249,14 +249,20 @@ describe("ノリ手（自分の四を止めた石が相手の四になる）", (
     const [, body] = buildDialogueMessages(
       "allowedLoss",
       "fubuki",
-      ctx({ bestCoord: "H10", nori }),
+      ctx({ bestCoord: "H10", nori: forbiddenNori }),
     );
     expect(body?.text).toBe(
       "止めた石が相手の四になるけど、止めるL9は禁手で打てないんだ。H10なら、このノリ手は避けられたよ。",
     );
     expect(
-      buildThreatViewMessage("fubuki", "四追い", ["K9"], false, false, nori)
-        .text,
+      buildThreatViewMessage(
+        "fubuki",
+        "四追い",
+        ["K9"],
+        false,
+        false,
+        forbiddenNori,
+      ).text,
     ).toBe(
       "1で四を止めた石が相手の四になるんだ。止めるL9は禁手だから、五を防げないよ。",
     );

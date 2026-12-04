@@ -448,7 +448,7 @@ export const useAppStore = defineStore("app", {
         return false;
       }
 
-      let scene = sceneName as Scene;
+      const scene = sceneName as Scene;
       const params = u.searchParams;
 
       // シーンからモードを推定

@@ -1229,12 +1229,12 @@ async function main(): Promise<void> {
     // A/Bごとの性能統計を集計
     const performanceStats = computePerformanceStats(games);
     console.log(`\n--- 性能統計 ---`);
-    for (const [label, stats] of [
+    for (const [label, labelStats] of [
       ["A", performanceStats.A],
       ["B", performanceStats.B],
     ] as const) {
       console.log(
-        `  ${label}: 平均深度=${stats.avgDepth.toFixed(2)} 最大深度=${stats.maxDepth} 平均思考時間=${Math.round(stats.avgThinkingTime)}ms (${stats.searchedMoves}手)`,
+        `  ${label}: 平均深度=${labelStats.avgDepth.toFixed(2)} 最大深度=${labelStats.maxDepth} 平均思考時間=${Math.round(labelStats.avgThinkingTime)}ms (${labelStats.searchedMoves}手)`,
       );
     }
 

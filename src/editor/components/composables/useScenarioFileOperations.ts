@@ -63,7 +63,10 @@ export function useScenarioFileOperations(): UseScenarioFileOperationsReturn {
           showJsonInput.value = false;
         } else {
           editorStore.setValidationErrors(
-            result.errors.map((e) => ({ path: e.path, message: e.message })),
+            result.errors.map((err) => ({
+              path: err.path,
+              message: err.message,
+            })),
           );
         }
       } catch (error) {
