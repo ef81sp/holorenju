@@ -8,6 +8,7 @@ import {
   jushuCounts,
   NO_FILTER,
   pickNext,
+  pickResume,
 } from "./problemFilter";
 
 function problem(
@@ -184,6 +185,60 @@ describe("pickNext", () => {
 
   it("候補が無ければ null", () => {
     expect(pickNext([], null)).toBeNull();
+  });
+});
+
+describe("pickResume", () => {
+  const pool = [
+    problem(1, { moves: "H8 H9" }),
+    problem(3, { moves: "H8 I9" }),
+    problem(5, { moves: "H8 G9" }),
+  ];
+  const keyOf = (p: EarlyMateProblem): string => p.moves;
+
+  it("初めて（最後に開いた問題が無い）なら 1 問目", () => {
+    expect(pickResume(pool, null, keyOf)?.id).toBe(1);
+  });
+
+  it("最後に開いた問題を終えていなければ、その問題", () => {
+    expect(pickResume(pool, { key: "H8 I9", finished: false }, keyOf)?.id).toBe(
+      3,
+    );
+  });
+
+  it("最後に開いた問題を終えていれば、その次の問題（最後の次は最初）", () => {
+    expect(pickResume(pool, { key: "H8 I9", finished: true }, keyOf)?.id).toBe(
+      5,
+    );
+    expect(pickResume(pool, { key: "H8 G9", finished: true }, keyOf)?.id).toBe(
+      1,
+    );
+  });
+
+  it("最後に開いた問題が問題集に無ければ（選別のやり直しなど）1 問目", () => {
+    expect(pickResume(pool, { key: "A1", finished: true }, keyOf)?.id).toBe(1);
+  });
+
+  it("候補が無ければ null", () => {
+    expect(pickResume([], null, keyOf)).toBeNull();
+  });
+
+  it("URL の問題があれば、その問題（最後に開いた問題と違えば）", () => {
+    const [, , linked] = pool;
+    expect(
+      pickResume(pool, { key: "H8 I9", finished: true }, keyOf, linked)?.id,
+    ).toBe(5);
+    expect(pickResume(pool, null, keyOf, linked)?.id).toBe(5);
+  });
+
+  it("URL の問題が最後に開いた問題なら（リロードなど）、続きとして扱う", () => {
+    const [, linked] = pool;
+    expect(
+      pickResume(pool, { key: "H8 I9", finished: true }, keyOf, linked)?.id,
+    ).toBe(5);
+    expect(
+      pickResume(pool, { key: "H8 I9", finished: false }, keyOf, linked)?.id,
+    ).toBe(3);
   });
 });
 

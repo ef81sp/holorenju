@@ -6,6 +6,7 @@ import type { EarlyMateProblem } from "@/types/earlyMate";
 import { EMPTY_RECORD } from "@/logic/earlyMate/earlyMateRecord";
 
 import {
+  EARLY_MATE_LAST_KEY,
   EARLY_MATE_PROGRESS_KEY,
   useEarlyMateProgressStore,
 } from "./earlyMateProgressStore";
@@ -155,6 +156,56 @@ describe("earlyMateProgressStore", () => {
       mateTried: 2,
       mateSolved: 2,
       mateShortest: 1,
+    });
+  });
+
+  describe("最後に開いた問題", () => {
+    const p3 = problem(3, "H8 H9 I8");
+    const pool = [p1, p2, p3];
+
+    it("初めて（記録が無い）なら 1 問目から", () => {
+      expect(useEarlyMateProgressStore().resumeFrom(pool)?.id).toBe(1);
+    });
+
+    it("開いた問題を終えていなければ、作り直してもその問題から", () => {
+      useEarlyMateProgressStore().markOpened(p2);
+      expect(localStorageMock.setItem).toHaveBeenCalledWith(
+        EARLY_MATE_LAST_KEY,
+        expect.any(String),
+      );
+
+      setActivePinia(createPinia());
+      expect(useEarlyMateProgressStore().resumeFrom(pool)?.id).toBe(2);
+    });
+
+    it("開いた問題を終えていれば、作り直すと次の問題から", () => {
+      const store = useEarlyMateProgressStore();
+      store.markOpened(p2);
+      store.markFinished(p2);
+
+      setActivePinia(createPinia());
+      expect(useEarlyMateProgressStore().resumeFrom(pool)?.id).toBe(3);
+    });
+
+    it("終えた問題を開き直したら、終えていない扱いに戻る", () => {
+      const store = useEarlyMateProgressStore();
+      store.markFinished(p2);
+      store.markOpened(p2);
+      expect(store.resumeFrom(pool)?.id).toBe(2);
+    });
+
+    it("盤の向きが違っても、同じ局面の問題から", () => {
+      useEarlyMateProgressStore().markOpened(problem(9, "H8 G9 G7 I8"));
+      expect(useEarlyMateProgressStore().resumeFrom(pool)?.id).toBe(2);
+    });
+
+    it("保存の内容が壊れていたら、1 問目から", () => {
+      localStorageMock.setItem(EARLY_MATE_LAST_KEY, "{壊れた");
+      expect(useEarlyMateProgressStore().resumeFrom(pool)?.id).toBe(1);
+
+      setActivePinia(createPinia());
+      localStorageMock.setItem(EARLY_MATE_LAST_KEY, '{"key":1}');
+      expect(useEarlyMateProgressStore().resumeFrom(pool)?.id).toBe(1);
     });
   });
 });
