@@ -1,8 +1,9 @@
 /**
  * 序盤即詰み問題の記録ストア
  *
- * 問題ごとに、受け（第 1 段）と詰み（第 2 段）の回数を別々に持つ。localStorage に
- * 保存する。
+ * 問題ごとに、受け（第 1 段）と詰み（第 2 段）の回数を別々に持つ。あわせて、最後に
+ * 開いた問題と、それを終えたかを持つ（画面を開き直したときの出だしに使う）。どちらも
+ * localStorage に保存する。
  *
  * 記録のキーは局面の正規化キー（8 通りの対称形のうち辞書順で最小のもの）。問番号は
  * 選別をやり直すと変わり、棋譜の文字列も盤の向きが変わると別物になるため。
@@ -21,8 +22,10 @@ import {
   type RecordDelta,
 } from "@/logic/earlyMate/earlyMateRecord";
 import { positionKeyOf } from "@/logic/earlyMate/problemCode";
+import { type LastOpened, pickResume } from "@/logic/earlyMate/problemFilter";
 
 export const EARLY_MATE_PROGRESS_KEY = "holorenju_early_mate_progress";
+export const EARLY_MATE_LAST_KEY = "holorenju_early_mate_last";
 
 type Records = Record<string, EarlyMateRecord>;
 
@@ -45,12 +48,29 @@ function load(): Records {
   return {};
 }
 
-function save(records: Records): void {
+function save(key: string, value: unknown): void {
   try {
-    localStorage.setItem(EARLY_MATE_PROGRESS_KEY, JSON.stringify(records));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    console.warn("序盤即詰み問題の記録を保存できませんでした");
+    console.warn(`序盤即詰み問題の記録（${key}）を保存できませんでした`);
   }
+}
+
+/** 保存されていた「最後に開いた問題」を読む。無い・壊れていたら null。 */
+function loadLastOpened(): LastOpened | null {
+  try {
+    const stored = localStorage.getItem(EARLY_MATE_LAST_KEY);
+    const parsed: unknown = stored ? JSON.parse(stored) : null;
+    if (typeof parsed === "object" && parsed !== null) {
+      const { key, finished } = parsed as Record<string, unknown>;
+      if (typeof key === "string") {
+        return { key, finished: finished === true };
+      }
+    }
+  } catch {
+    console.warn("最後に開いた序盤即詰み問題を読み込めませんでした");
+  }
+  return null;
 }
 
 export interface EarlyMateSummary {
@@ -92,7 +112,32 @@ export const useEarlyMateProgressStore = defineStore(
         ...records.value,
         [key]: addRecord(records.value[key] ?? EMPTY_RECORD, delta),
       };
-      save(records.value);
+      save(EARLY_MATE_PROGRESS_KEY, records.value);
+    }
+
+    let lastOpened = loadLastOpened();
+
+    function setLastOpened(problem: EarlyMateProblem, finished: boolean): void {
+      lastOpened = { key: keyOf(problem), finished };
+      save(EARLY_MATE_LAST_KEY, lastOpened);
+    }
+
+    /** 問題を開いた（終えていない扱いにする。終えた問題を開き直したときも）。 */
+    function markOpened(problem: EarlyMateProblem): void {
+      setLastOpened(problem, false);
+    }
+
+    /** 問題を終えた（次に画面を開いたら、その次の問題から）。 */
+    function markFinished(problem: EarlyMateProblem): void {
+      setLastOpened(problem, true);
+    }
+
+    /** 画面を開いたときに出す問題（`pickResume`）。linked は URL の問題。 */
+    function resumeFrom(
+      problems: EarlyMateProblem[],
+      linked?: EarlyMateProblem,
+    ): EarlyMateProblem | null {
+      return pickResume(problems, lastOpened, keyOf, linked);
     }
 
     function summary(problems: EarlyMateProblem[]): EarlyMateSummary {
@@ -106,6 +151,6 @@ export const useEarlyMateProgressStore = defineStore(
       };
     }
 
-    return { recordOf, add, summary };
+    return { recordOf, add, summary, markOpened, markFinished, resumeFrom };
   },
 );

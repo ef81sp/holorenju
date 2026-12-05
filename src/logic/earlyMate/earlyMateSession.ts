@@ -34,6 +34,14 @@ export type SessionPhase =
   /** 詰みの途中で CPU に勝たれた（盤は最後の局面のまま、打てない） */
   | "lost";
 
+/**
+ * 問題を終えたか: 詰ませた（ヒント・手順の再生を使っても）か、詰みの途中で CPU に
+ * 勝たれた。画面を開き直したとき、次の問題から始めるかを決める。
+ */
+export function isFinishedPhase(phase: SessionPhase): boolean {
+  return phase === "done" || phase === "lost";
+}
+
 export interface EarlyMateSession {
   problem: EarlyMateProblem;
   phase: SessionPhase;

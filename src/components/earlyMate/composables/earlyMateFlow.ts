@@ -38,6 +38,7 @@ import {
   createSession,
   currentMistake,
   type EarlyMateSession,
+  isFinishedPhase,
   isJustAnswered,
   mateStartOf,
   retryTargetOf,
@@ -91,6 +92,13 @@ export interface FlowDeps {
   cutin: (type: FlowCutin) => void;
   /** 記録に足す */
   record: (problem: EarlyMateProblem, delta: RecordDelta) => void;
+  /** 問題を出した（同じ問題を出し直したときも） */
+  opened: (problem: EarlyMateProblem) => void;
+  /**
+   * 問題を終えた（`isFinishedPhase` になった）。その後のやり直しでは、終えていない
+   * 扱いに戻さない
+   */
+  finished: (problem: EarlyMateProblem) => void;
   recordOf: (problem: EarlyMateProblem) => EarlyMateRecord;
   /** 黒の禁手か（第 1 段の受け。第 2 段の判定は `mateJudge` が盤から行う） */
   isForbidden: (board: BoardState, position: Position) => boolean;
@@ -223,16 +231,21 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
   const canRetry = computed(
     () => phase.value !== null && phase.value !== "defense",
   );
+  // 「次の問題」を強調するか。記録の「終えた」（`isFinishedPhase`。勝たれた後も含む）とは別
   const finished = computed(() => phase.value === "done");
 
   function dispatch(event: SessionEvent): void {
     if (!session.value || disposed) {
       return;
     }
+    const before = session.value.phase;
     const result = step(session.value, event);
     session.value = result.session;
     if (result.record) {
       deps.record(result.session.problem, result.record);
+    }
+    if (!isFinishedPhase(before) && isFinishedPhase(result.session.phase)) {
+      deps.finished(result.session.problem);
     }
   }
 
@@ -305,6 +318,7 @@ export function createEarlyMateFlow(deps: FlowDeps): EarlyMateFlow {
     deps.engine.reset();
     invalidate();
     session.value = { ...createSession(target), recordable: !seen };
+    deps.opened(target);
     showDefense(target);
   }
 

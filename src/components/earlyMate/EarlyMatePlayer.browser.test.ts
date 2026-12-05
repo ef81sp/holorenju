@@ -14,9 +14,12 @@ import type { EarlyMateProblem } from "@/types/earlyMate";
 import problemsJson from "@/assets/early-mate-problems.json";
 import { preloadForbiddenWasm } from "@/logic/cpu/wasm/forbiddenAdapter";
 import { preloadThreatWasm } from "@/logic/cpu/wasm/threatAdapter";
-import { problemCode } from "@/logic/earlyMate/problemCode";
+import { positionKeyOf, problemCode } from "@/logic/earlyMate/problemCode";
 import { useAppStore } from "@/stores/appStore";
-import { EARLY_MATE_PROGRESS_KEY } from "@/stores/earlyMateProgressStore";
+import {
+  EARLY_MATE_LAST_KEY,
+  EARLY_MATE_PROGRESS_KEY,
+} from "@/stores/earlyMateProgressStore";
 import { usePreferencesStore } from "@/stores/preferencesStore";
 import "@/style.css";
 
@@ -25,6 +28,11 @@ import EarlyMatePlayer from "./EarlyMatePlayer.vue";
 const problems = problemsJson as unknown as EarlyMateProblem[];
 // 最初は 1 問目が出る
 const [first] = problems;
+
+/** 保存された「最後に開いた問題」。 */
+function lastOpened(): unknown {
+  return JSON.parse(localStorage.getItem(EARLY_MATE_LAST_KEY) ?? "null");
+}
 
 /** カーソル（最初は H8）を move へ動かして、Space で着手する。 */
 async function placeByKeys(move: string): Promise<void> {
@@ -72,6 +80,10 @@ describe("EarlyMatePlayer", () => {
     // 出題
     await expect.poll(() => text(".statement")).toContain("正しく受けよ。");
     expect(text(".problem-no")).toContain(`問 ${first.id}`);
+    expect(lastOpened()).toEqual({
+      key: positionKeyOf(first.moves),
+      finished: false,
+    });
     const startMate = page.getByRole("button", { name: "詰ます" });
     await expect.element(startMate).toBeDisabled();
 
@@ -107,6 +119,11 @@ describe("EarlyMatePlayer", () => {
         mateShortest: 0,
       },
     ]);
+    // 誤着が 1 つだけなので、問題を終えた
+    expect(lastOpened()).toEqual({
+      key: positionKeyOf(first.moves),
+      finished: true,
+    });
   }, 60_000);
 
   it("詰みで手順から外れた手を打つと、worker の CPU が受けの手を置く", async () => {
@@ -166,6 +183,48 @@ describe("EarlyMatePlayer", () => {
     // カットインを閉じておく（開いたままだと、次のテストの操作をふさぐ）
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => document.querySelector(":popover-open")).toBeNull();
+  });
+
+  it.each([
+    { finished: false, shown: "問 3" },
+    { finished: true, shown: "問 4" },
+  ])(
+    "最後に開いた問題（問 3、終えた: $finished）があれば、$shown を出す",
+    async ({ finished, shown }) => {
+      const [third] = problems.slice(2, 3);
+      localStorage.setItem(
+        EARLY_MATE_LAST_KEY,
+        JSON.stringify({ key: positionKeyOf(third?.moves ?? ""), finished }),
+      );
+      await render(EarlyMatePlayer, {
+        global: { plugins: [createPinia(), VueKonva] },
+      });
+
+      await expect
+        .poll(() => document.querySelector(".problem-no")?.textContent)
+        .toContain(shown);
+    },
+  );
+
+  it("リロード（URL の問題が最後に開いた問題で、終えた）なら、その次の問題を出す", async () => {
+    const [third] = problems.slice(2, 3);
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const app = useAppStore(pinia);
+    location.hash = `#earlyMate?p=${problemCode(third?.moves ?? "")}`;
+    app.tryRestoreFromBrowser();
+    localStorage.setItem(
+      EARLY_MATE_LAST_KEY,
+      JSON.stringify({
+        key: positionKeyOf(third?.moves ?? ""),
+        finished: true,
+      }),
+    );
+    await render(EarlyMatePlayer, { global: { plugins: [pinia, VueKonva] } });
+
+    await expect
+      .poll(() => document.querySelector(".problem-no")?.textContent)
+      .toContain("問 4");
   });
 
   it("URL の符号の問題を出し、次の問題に進むと URL の符号も変える", async () => {

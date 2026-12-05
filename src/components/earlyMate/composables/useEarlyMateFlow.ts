@@ -3,7 +3,8 @@
  *
  * 進行の中身は `earlyMateFlow`。ここは、探索の worker、フブキの台詞（dialogStore）、
  * 記録（earlyMateProgressStore）、設定をつなぎ、問題データを読み込み、画面を離れる
- * ときの後始末をする。
+ * ときの後始末をする。開いたときは、URL の問題、無ければ最後に開いた問題（終えて
+ * いればその次）から始める。
  */
 import { onMounted, onUnmounted, ref, watch, type Ref } from "vue";
 
@@ -110,6 +111,8 @@ export function useEarlyMateFlow(
     say,
     cutin: showCutin,
     record: progressStore.add,
+    opened: progressStore.markOpened,
+    finished: progressStore.markFinished,
     recordOf: progressStore.recordOf,
     isForbidden: (board, position) =>
       isForbiddenForBlack(board, position.row, position.col),
@@ -135,14 +138,16 @@ export function useEarlyMateFlow(
     }
     flow.setProblems(list);
     loading.value = false;
-    // URL の問題の符号（パーマリンク）があればその問題、無ければ 1 問目から
+    // URL の問題の符号（パーマリンク）があればその問題、無ければ最後に開いた問題
+    // （終えていればその次。初めてなら 1 問目）から
     const code = appStore.earlyMateProblemCode;
     const linked =
       code === null
         ? undefined
         : list.find((p) => problemCode(p.moves) === code);
-    if (linked) {
-      flow.start(linked);
+    const first = progressStore.resumeFrom(list, linked);
+    if (first) {
+      flow.start(first);
     } else {
       flow.next();
     }

@@ -97,6 +97,46 @@ export function pickNext(
   return after ?? pool[0] ?? null;
 }
 
+/** 最後に開いた問題（画面を開き直したときに、どこから始めるかに使う）。 */
+export interface LastOpened {
+  /** 問題の正規化キー（記録と同じ。`positionKeyOf`） */
+  key: string;
+  /** 終えたか（詰みまで終えた、または詰みの途中で CPU に勝たれた） */
+  finished: boolean;
+}
+
+/**
+ * 画面を開いたときに出す問題を選ぶ。URL の問題（パーマリンク）があればその問題。
+ * 無ければ、初めてなら最初の問題、最後に開いた問題を終えていなければその問題、
+ * 終えていればその次の問題（`pickNext`）。最後に開いた問題が見つからなければ最初の
+ * 問題。候補が無ければ null。
+ *
+ * URL の問題が最後に開いた問題と同じなら、URL の問題が無いのと同じに扱う。画面は
+ * 出している問題を URL に載せるので、リロード・履歴の「進む」で開き直すと、URL に
+ * 最後に開いた問題が載っているため。
+ *
+ * @param pool 問番号の順に並んだ候補
+ * @param linked URL の問題
+ */
+export function pickResume(
+  pool: EarlyMateProblem[],
+  last: LastOpened | null,
+  keyOf: (problem: EarlyMateProblem) => string,
+  linked?: EarlyMateProblem,
+): EarlyMateProblem | null {
+  if (linked && keyOf(linked) !== last?.key) {
+    return linked;
+  }
+  if (last === null) {
+    return pool[0] ?? null;
+  }
+  const opened = pool.find((p) => keyOf(p) === last.key);
+  if (!opened) {
+    return pool[0] ?? null;
+  }
+  return last.finished ? pickNext(pool, opened.id) : opened;
+}
+
 /** 問題のある珠形を、珠形名の順に問題数つきで返す（「問題を選ぶ」の選択肢）。 */
 export function jushuCounts(
   pool: EarlyMateProblem[],
