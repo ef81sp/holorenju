@@ -51,6 +51,8 @@ interface Harness {
   said: GuideLine[];
   records: RecordDelta[];
   cutins: FlowCutin[];
+  /** 「開いた」「終えた」の知らせ（`opened:問番号` / `finished:問番号`） */
+  visits: string[];
   reply: ReturnType<typeof vi.fn>;
   findWin: ReturnType<typeof vi.fn>;
   reset: ReturnType<typeof vi.fn>;
@@ -61,6 +63,7 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
   const said: GuideLine[] = [];
   const records: RecordDelta[] = [];
   const cutins: FlowCutin[] = [];
+  const visits: string[] = [];
   const reply = vi.fn(() => Promise.resolve<Position | null>(null));
   const findWin = vi.fn(() => Promise.resolve<Position[] | null>(null));
   const reset = vi.fn();
@@ -69,6 +72,8 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
     say: (line) => said.push(line),
     record: (_problem, delta) => records.push(delta),
     cutin: (type) => cutins.push(type),
+    opened: (p) => visits.push(`opened:${p.id}`),
+    finished: (p) => visits.push(`finished:${p.id}`),
     recordOf: () => EMPTY_RECORD,
     isForbidden: () => false,
     autoMate: () => false,
@@ -81,6 +86,7 @@ function harness(over: Partial<FlowDeps> = {}): Harness {
     said,
     records,
     cutins,
+    visits,
     reply,
     findWin,
     reset,
@@ -370,6 +376,21 @@ describe("earlyMateFlow: 詰み（第 2 段）", () => {
         { mateTried: 1 },
         { mateSolved: 1, mateShortest: 1 },
       ]);
+    });
+
+    it("勝たれたら問題を終えた扱い。やり直しを重ねて受けまで戻っても、終えたまま", async () => {
+      const h = harness();
+      await toMate(h);
+      await loseByStraightFour(h);
+      expect(h.visits).toEqual([
+        `opened:${problem.id}`,
+        `finished:${problem.id}`,
+      ]);
+      // 詰みの最初の局面へ、さらに受け待ちへ
+      h.flow.retry();
+      h.flow.retry();
+      expect(h.flow.phase.value).toBe("defense");
+      expect(h.visits).toHaveLength(2);
     });
 
     it("相手が四を打ったら、止めない手は打たせない", async () => {
@@ -803,6 +824,50 @@ describe("earlyMateFlow: やり直す・次の問題", () => {
     h.flow.start(problem);
     await h.flow.place(pos("G10"));
     expect(h.records).toEqual([{ defenseTried: 1, defenseRight: 1 }]);
+  });
+});
+
+describe("earlyMateFlow: 最後に開いた問題の知らせ", () => {
+  it("問題を出すたびに「開いた」を知らせる（同じ問題を出し直しても）", () => {
+    const h = harness();
+    h.flow.start(problem);
+    h.flow.next();
+    h.flow.start(other);
+    expect(h.visits).toEqual([
+      `opened:${problem.id}`,
+      `opened:${other.id}`,
+      `opened:${other.id}`,
+    ]);
+  });
+
+  it("詰ませたら（手順の再生でも）「終えた」を知らせる。答えただけでは知らせない", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G10"));
+    expect(h.visits).toEqual([`opened:${problem.id}`]);
+    h.flow.startMate();
+    await h.flow.replay();
+    expect(h.flow.phase.value).toBe("done");
+    expect(h.visits).toEqual([
+      `opened:${problem.id}`,
+      `finished:${problem.id}`,
+    ]);
+  });
+
+  it("詰ませた後に同じ詰みをやり直し、受けまで戻っても、終えたまま", async () => {
+    const h = harness();
+    h.flow.start(problem);
+    await h.flow.place(pos("G10"));
+    h.flow.startMate();
+    await h.flow.place(pos("K10"));
+    h.flow.retry();
+    expect(h.flow.phase.value).toBe("mate");
+    h.flow.retry();
+    expect(h.flow.phase.value).toBe("defense");
+    expect(h.visits).toEqual([
+      `opened:${problem.id}`,
+      `finished:${problem.id}`,
+    ]);
   });
 });
 

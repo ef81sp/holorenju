@@ -4,6 +4,7 @@ import type { EarlyMateProblem } from "@/types/earlyMate";
 
 import {
   createSession,
+  isFinishedPhase,
   currentMistake,
   isJustAnswered,
   pliesFrom,
@@ -419,6 +420,16 @@ describe("earlyMateSession", () => {
         { mateSolved: 1, mateShortest: 1 },
       ]);
     });
+  });
+});
+
+describe("isFinishedPhase", () => {
+  it("詰ませた・勝たれたら終えた。受け・答え合わせ・詰みの途中は終えていない", () => {
+    expect(isFinishedPhase("done")).toBe(true);
+    expect(isFinishedPhase("lost")).toBe(true);
+    expect(isFinishedPhase("defense")).toBe(false);
+    expect(isFinishedPhase("answered")).toBe(false);
+    expect(isFinishedPhase("mate")).toBe(false);
   });
 });
 
