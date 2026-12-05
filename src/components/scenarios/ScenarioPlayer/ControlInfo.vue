@@ -57,18 +57,22 @@ withDefaults(defineProps<Props>(), {
 .control-info {
   background: rgba(255, 255, 255, 0.95);
   border: 2px solid var(--color-fubuki-primary);
-  padding: var(--size-12) var(--size-16);
+  /* 余白は問題セクション（行が最多）でも通常の文字サイズで左列に収まる大きさ */
+  padding: var(--size-8) var(--size-12);
   border-radius: 8px;
   font-size: var(--font-size-12);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   flex-shrink: 1;
   min-width: 0;
+  /* 左列に収まらないとき（問題セクション・文字サイズ「大」）は欄の中でスクロール */
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .control-title {
   font-weight: 500;
   color: var(--color-fubuki-primary);
-  margin-bottom: var(--size-12);
+  margin-bottom: var(--size-8);
   font-size: var(--font-size-14);
 }
 
@@ -106,8 +110,8 @@ withDefaults(defineProps<Props>(), {
 }
 
 .cursor-position {
-  margin-top: var(--size-12);
-  padding-top: var(--size-8);
+  margin-top: var(--size-8);
+  padding-top: var(--size-6);
   border-top: 1px solid #e0e0e0;
   font-family: monospace;
   color: #333;

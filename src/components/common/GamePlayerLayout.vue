@@ -117,6 +117,15 @@ defineExpose({
   overflow: hidden;
 }
 
+/* 左列（overflow: hidden）の残りの高さを越えない。ふだんは中身の高さのまま、
+   中身が列より高いときだけ縮む。中身の側は min-height: 0 と overflow-y: auto の
+   要素を持ち、そこでスクロールさせる（列の下端で切れて見えなくならないように）。 */
+.control-info-wrapper {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .control-header {
   display: flex;
   align-items: center;
