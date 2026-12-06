@@ -667,6 +667,9 @@ pub fn findVCFSequenceFromFirstMove(
     bitboard.initFromCells(cells);
     ll.init();
 
+    // 受ける側がすでに五点を持つなら、初手は五か、その 1 点に打つ四でなければならない
+    const defender_fives = DefenderFives.of(cells, color.opposite());
+
     // 仮配置
     cells[idx] = color;
     bitboard.placeStone(first_move.row, first_move.col, color);
@@ -681,8 +684,8 @@ pub fn findVCFSequenceFromFirstMove(
         return result;
     }
 
-    // 四を作るかチェック
-    if (!quiescence.createsFour(cells, first_move.row, first_move.col, color)) {
+    // 四を作るかチェック（受ける側の五点を塞がない四は、受けずに五を作られる）
+    if (!defender_fives.allowsFour(first_move) or !quiescence.createsFour(cells, first_move.row, first_move.col, color)) {
         cells[idx] = .empty;
         bitboard.removeStone(first_move.row, first_move.col);
         return result;
@@ -1407,4 +1410,25 @@ test "VCF: 受ける側の五点が 1 つなら、その点に打つ四だけが
     const m = findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) orelse return error.TestUnexpectedResult;
     try testing.expect(m.row == 2 and m.col == 8);
     try testing.expect(findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
+}
+
+test "findVCFSequenceFromFirstMove: 受ける側の五点を塞がない初手は、活四でも成立しない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, true); // 黒の五点は (2,8) だけ
+    // 白 (10,4) は活四だが、黒は (2,8) で先に五
+    try testing.expect(!findVCFSequenceFromFirstMove(&cells, .{ .row = 10, .col = 4 }, .white, VCF_MAX_DEPTH, 0, 0).found);
+    // (2,8) を塞ぎつつ四を作る初手なら続けられる
+    for (3..6) |r| cells[r * BOARD_SIZE + 8] = .white;
+    try testing.expect(findVCFSequenceFromFirstMove(&cells, .{ .row = 2, .col = 8 }, .white, VCF_MAX_DEPTH, 0, 0).found);
+    try testing.expect(!findVCFSequenceFromFirstMove(&cells, .{ .row = 10, .col = 4 }, .white, VCF_MAX_DEPTH, 0, 0).found);
+}
+
+test "VCF: 受ける側の五点が 1 つのとき、その点を通らない四は hasVCF / findVCFSequence でも勝ちにならない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, true);
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expect(!hasVCF(&cells, .white, 0, &limiter, VCF_MAX_DEPTH));
+    try testing.expect(!findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
 }

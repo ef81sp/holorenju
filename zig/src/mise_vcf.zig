@@ -263,6 +263,11 @@ pub fn findMiseVCFMoveWithParent(cells: []Cell, color: Cell, parent: *vcf.TimeLi
         return null;
     }
 
+    // 相手がすでに五点を持つ場合、ミセ手（四でない）を打てば相手が五を作るのでスキップ
+    if (quiescence.hasFivePoint(cells, opponent)) {
+        return null;
+    }
+
     // 相手にミセ手（四三が作れる手）がある場合、ミセの強制応手の前提が崩れるためスキップ
     if (vct.hasFourThreeAvailable(cells, opponent)) {
         return null;
@@ -438,6 +443,11 @@ pub fn findMiseVCFSequence(
 
     // 相手に活三がある場合、ミセ手の強制応手の前提が崩れるためスキップ
     if (vct.hasOpenThree(cells, opponent)) {
+        return result;
+    }
+
+    // 相手がすでに五点を持つ場合、ミセ手（四でない）を打てば相手が五を作るのでスキップ
+    if (quiescence.hasFivePoint(cells, opponent)) {
         return result;
     }
 
@@ -1020,4 +1030,19 @@ test "getCreatedOpenThreeDefenses: 窓外の石が無ければ本物の活三の
     const defenses = getCreatedOpenThreeDefenses(&cells, 7, 6, .black);
     try testing.expect(defenses.contains(7, 4));
     try testing.expect(defenses.contains(7, 8));
+}
+
+test "findMiseVCFSequence: 相手がすでに五点を持つ局面では成立しない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    // 12 手目局面（黒のミセ G7 が成立）に、白の止め四 (0,0)-(0,3)（五点 (0,4)）を足す
+    const pts = [_][3]u8{ .{ 7, 7, 1 }, .{ 6, 8, 2 }, .{ 8, 8, 1 }, .{ 6, 6, 2 }, .{ 7, 9, 1 }, .{ 5, 7, 2 }, .{ 9, 7, 1 }, .{ 6, 10, 2 }, .{ 8, 7, 1 }, .{ 6, 7, 2 }, .{ 6, 9, 1 }, .{ 5, 8, 2 } };
+    for (pts) |p| cells[@as(u16, p[0]) * BOARD_SIZE + p[1]] = if (p[2] == 1) .black else .white;
+    for (0..4) |c| cells[c] = .white;
+    // 黒は (0,4) に打てば白の五点を塞ぎつつ縦の四になる（VCF の根の五点ゲートは通る）。
+    // それでもミセ手 G7 は四でないので、白は受けずに (0,4) で五を作る
+    for (1..4) |r| cells[r * BOARD_SIZE + 4] = .black;
+    try testing.expect(!findMiseVCFSequence(&cells, .black, 0, 5000, false).found);
+    var parent = vcf.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expect(findMiseVCFMoveWithParent(&cells, .black, &parent) == null);
 }
