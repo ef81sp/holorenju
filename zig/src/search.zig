@@ -637,6 +637,10 @@ pub fn findBestMoveIterative(
 ) IterativeDeepingResult {
     const start_time = getTimestampMs();
     aspiration_research_count = 0;
+    // 探索の間だけ、受ける側の五点が 1 つのときの VCF の制限を外す（理由は vcf.zig の変数の説明）
+    const prev_lenient = vcf_mod.lenient_single_defender_five;
+    vcf_mod.lenient_single_defender_five = true;
+    defer vcf_mod.lenient_single_defender_five = prev_lenient;
 
     // =========================================================================
     // 絶対デッドライン（issue #147）
