@@ -138,8 +138,10 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
    * 着手を追加
    */
   function addMove(position: Position, color: "black" | "white"): void {
-    // 盤面に石を配置
-    boardStore.placeStone(position, color, { animate: true });
+    // 盤面に石を配置（置けなければ履歴にも積まない。手番がずれて対局が止まる）
+    if (!boardStore.placeStone(position, color, { animate: true }).success) {
+      return;
+    }
 
     // 履歴に追加
     moveHistory.value.push(position);
