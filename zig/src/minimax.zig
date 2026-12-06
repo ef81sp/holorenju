@@ -611,6 +611,10 @@ pub fn minimaxWithTT(
             tt_move = entry.getBestMove();
         }
     }
+    // EXACT の判定は、TT の bound で狭めた後の窓で行う。狭めた窓で全子が fail-low
+    // （fail-high）した値は上限（下限）にすぎず、元の窓と比べると真値として保存してしまう。
+    const alpha_window = alpha;
+    const beta_window = beta;
 
     // =========================================================================
     // Threat Probe: 手番側のVCFをチェック
@@ -768,7 +772,10 @@ pub fn minimaxWithTT(
                 current_color,
                 ctx.eval_options,
             );
-            if (if (is_maximizing) static_eval + futility_margin <= alpha else static_eval - futility_margin >= beta) {
+            // static_eval は手番側（current_color）から見た手の価値。相手番（最小化）では
+            // 相手にとって弱い手（-static_eval が大きい＝自分に有利なまま）を刈る。
+            // 以前は static_eval - margin >= beta で、相手に強い手（五連まで）を刈っていた。
+            if (if (is_maximizing) static_eval + futility_margin <= alpha else -static_eval - futility_margin >= beta) {
                 ctx.stats.futility_prunes += 1;
                 continue;
             }
@@ -898,11 +905,20 @@ pub fn minimaxWithTT(
         return best_score;
     }
 
+    // 1 手も探索できなかった（候補がすべて黒の禁手: 必須防御で受け点 1 つに絞られ、
+    // その点が禁手など）＝手番側の負け。±INFINITY を返すと、親で打ち切り時の
+    // 「1 手も完了していない」判定に誤って当たり、TT にも残る。
+    if (best_move == null and (best_score == scores.INFINITY or best_score == -scores.INFINITY)) {
+        const lost: i32 = if (is_maximizing) -scores.FIVE else scores.FIVE;
+        ctx.tt.store(hash, lost, @intCast(depth), .exact, null);
+        return lost;
+    }
+
     // スコアタイプを決定
     if (beta > alpha) {
-        if (is_maximizing and best_score > alpha_init) {
+        if (is_maximizing and best_score > alpha_window) {
             score_type = .exact;
-        } else if (!is_maximizing and best_score < beta_init) {
+        } else if (!is_maximizing and best_score < beta_window) {
             score_type = .exact;
         }
     }
@@ -1615,4 +1631,97 @@ test "minimaxWithTT: ノード上限到達後は不完全スコアをTTに保存
     // abort 後は store をスキップするため、クリア後のエントリは null のまま。
     const entry = tt.probe(root_hash);
     try testing.expect(entry == null);
+}
+
+/// 探索の不具合の回帰テスト用: 既定の設定でコンテキストを作る
+fn regressionContext(
+    tt: *tt_mod.TranspositionTable,
+    history: *move_order.HistoryTable,
+    killers: *move_order.KillerMoves,
+    counter_moves: *CounterMoveTable,
+) SearchContext {
+    var ctx = SearchContext.init(tt, history, killers, counter_moves, position_eval.decodeEvalOptions(0x1FF), .{
+        .enable_leaf_mise = false,
+        .last_mover_is_perspective = .unset,
+        .single_four_penalty_multiplier = 100,
+        .connectivity_bonus = scores.CONNECTIVITY_BONUS,
+    });
+    ctx.no_time_limit = true;
+    return ctx;
+}
+
+/// 白の跳び四（E5 F5 _ H5 I5。G5 は黒の三三＝禁手で受けられない）と黒の石（G6 G7 H6 I7）。
+/// 黒番で、黒は受けられずに負け。
+fn setupUnblockableSplitFour(cells: []Cell) void {
+    const N = BOARD_SIZE;
+    @memset(cells, .empty);
+    for ([_][2]u8{ .{ 10, 4 }, .{ 10, 5 }, .{ 10, 7 }, .{ 10, 8 }, .{ 3, 3 } }) |p| cells[@as(usize, p[0]) * N + p[1]] = .white;
+    for ([_][2]u8{ .{ 8, 6 }, .{ 9, 6 }, .{ 9, 7 }, .{ 8, 8 } }) |p| cells[@as(usize, p[0]) * N + p[1]] = .black;
+    incremental_eval.initFromBoard(cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+}
+
+test "minimaxWithTT: 相手番の Futility Pruning で相手の五連の手を刈らない" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    setupUnblockableSplitFour(&cells);
+    var tt = tt_mod.TranspositionTable{ .entries = &tt_mod.global_tt_storage, .current_generation = 0 };
+    tt.clear();
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = regressionContext(&tt, &history, &killers, &counter_moves);
+    ctx.eval_options.enable_mandatory_defense = false;
+    const score = minimaxWithTT(&cells, zobrist.computeBoardHash(&cells), 3, true, .black, -1000, 1000, .{ .row = 10, .col = 8 }, &ctx, true, 0);
+    // 黒の負け。以前は白の五連（G5）を刈り、黒の大幅有利（+33893）と評価していた
+    try testing.expect(score <= -1000);
+}
+
+test "minimaxWithTT: 打てる手が無い（受け点が黒の禁手）ときは ±INFINITY でなく負けを返す" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    setupUnblockableSplitFour(&cells);
+    var tt = tt_mod.TranspositionTable{ .entries = &tt_mod.global_tt_storage, .current_generation = 0 };
+    tt.clear();
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = regressionContext(&tt, &history, &killers, &counter_moves);
+    const score = minimaxWithTT(&cells, zobrist.computeBoardHash(&cells), 3, true, .black, -1000, 1000, .{ .row = 10, .col = 8 }, &ctx, true, 0);
+    try testing.expect(score > -scores.INFINITY);
+    try testing.expect(score <= -1000);
+}
+
+test "minimaxWithTT: TT の下限で窓を狭めて fail-low した値は EXACT として保存しない" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    const N = BOARD_SIZE;
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    cells[7 * N + 7] = .black;
+    cells[7 * N + 8] = .white;
+    cells[8 * N + 8] = .black;
+    cells[6 * N + 6] = .white;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+    const hash = zobrist.computeBoardHash(&cells);
+    var tt = tt_mod.TranspositionTable{ .entries = &tt_mod.global_tt_storage, .current_generation = 1 };
+
+    tt.clear();
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = regressionContext(&tt, &history, &killers, &counter_moves);
+    const value = minimaxWithTT(&cells, hash, 2, true, .black, -scores.INFINITY, scores.INFINITY, null, &ctx, false, 0);
+
+    // 真値より高い下限を置く（全子が fail-low する）
+    tt.clear();
+    history = move_order.HistoryTable.init();
+    killers = move_order.KillerMoves.init();
+    counter_moves = initCounterMoveTable();
+    var ctx2 = regressionContext(&tt, &history, &killers, &counter_moves);
+    const bound = value + 300;
+    tt.store(hash, bound, 2, .lower_bound, null);
+    _ = minimaxWithTT(&cells, hash, 2, true, .black, -scores.INFINITY, scores.INFINITY, null, &ctx2, false, 0);
+    const entry = tt.probe(hash).?;
+    try testing.expect(entry.score_type != .exact or entry.score >= bound);
 }
