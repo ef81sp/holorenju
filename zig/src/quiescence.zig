@@ -154,6 +154,44 @@ pub const ForcedBlock = union(enum) {
     forced_loss,
 };
 
+/// `color` の五点（置けば五になる空点）を、重複を除いて `limit` 個まで数える。止め四・跳び四・
+/// 活四・四四を区別せず見る。黒の長連になる点は五点としない（`forbidden.checkFive`）。
+///
+/// ビットボードで、自石 4 個・空点 1 個の 5 マス窓を持つラインだけを調べる。自石が 4 個未満の
+/// ラインは popcount で飛ばすので、ほとんどの局面で 88 ラインの popcount で終わる。
+/// bitboard 同期済み前提（探索中は `incremental_eval` が同期を保つ）。
+pub fn countFivePoints(cells: []const Cell, color: Cell, comptime limit: u8) u8 {
+    var found: [limit]u8 = undefined;
+    var count: u8 = 0;
+    const own_lines = if (color == .black) &bitboard.global_bb.black else &bitboard.global_bb.white;
+    for (0..bitboard.LINE_COUNT) |li| {
+        const own: u16 = own_lines[li];
+        if (@popCount(own) < 4) continue;
+        const len: u5 = bitboard.LINE_LENGTHS[li];
+        if (len < 5) continue;
+        const valid: u16 = @intCast((@as(u32, 1) << len) - 1);
+        const empty: u16 = valid & ~(bitboard.global_bb.black[li] | bitboard.global_bb.white[li]);
+        var shift: u5 = 0;
+        while (shift + 5 <= len) : (shift += 1) {
+            const window: u16 = @as(u16, 0x1F) << @intCast(shift);
+            const hole = empty & window;
+            if (@popCount(own & window) != 4 or @popCount(hole) != 1) continue;
+            const cell = bitboard.LINE_CELLS[li][@ctz(hole)];
+            if (std.mem.indexOfScalar(u8, found[0..count], cell) != null) continue;
+            if (!forbidden.checkFive(cells, cell / BOARD_SIZE, cell % BOARD_SIZE, color)) continue;
+            found[count] = cell;
+            count += 1;
+            if (count == limit) return count;
+        }
+    }
+    return count;
+}
+
+/// `color` に五点があるか（`countFivePoints` の存在判定）
+pub fn hasFivePoint(cells: []const Cell, color: Cell) bool {
+    return countFivePoints(cells, color, 1) > 0;
+}
+
 /// 相手の直前手が止め四のとき、その受けが打てるかを判定する（issue #142）
 ///
 /// `color` は**受ける側（現手番）**の色。`last_move` は相手の直前手。
@@ -261,6 +299,8 @@ pub const QCut = enum(u8) {
     searched,
     /// ノード予算 / 時間切れで打ち切った（値は不完全）
     aborted,
+    /// 五点で決着（手番側に五点がある、または相手に五点が 2 つ以上）
+    five_point,
 };
 
 /// 根から best 子を辿った手順と、その各局面の stand-pat。
@@ -464,6 +504,19 @@ pub fn quiescenceSearch(
     // ここでは「何もしない」ことが許されない（次に相手が五を作る）ので、静的評価より
     // 終局判定が優先される。スコア規約は `minimax.zig` の終端条件（五連完成）と同じで
     // perspective 基準・ply 補正なし。
+    // 終端条件: 手番側に五点があれば次に五で勝つ。静止探索は四を作る手と四の受けしか指さず、
+    // 自分の五を完成させないので、ここで終える（相手が四を放置した・四四の片方だけ受けた・
+    // 活四に反撃の四を打たれた、など）。相手に五点が 2 つ以上（活四・四四）あれば、受け切れず負け
+    // （stand-pat で逃げられない）。値の規約は下の forced_loss と同じ（perspective 基準・ply 補正なし）。
+    if (hasFivePoint(cells, current_color)) {
+        if (tr) |t| t.leaf(.five_point, incremental_eval.getEvaluation(cells, perspective, eval_opts));
+        return if (current_color == perspective) scores.FIVE else -scores.FIVE;
+    }
+    if (countFivePoints(cells, current_color.opposite(), 2) >= 2) {
+        if (tr) |t| t.leaf(.five_point, incremental_eval.getEvaluation(cells, perspective, eval_opts));
+        return if (current_color == perspective) -scores.FIVE else scores.FIVE;
+    }
+
     const forced = forcedBlockOrLoss(cells, current_color, last_move);
     if (forced == .forced_loss) {
         // トレース時のみ stand-pat を取る（通常経路では評価しない＝不変）
