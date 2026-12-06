@@ -255,24 +255,24 @@ pub fn findFourMoves(cells: []Cell, color: Cell, buf: *[225]Position) u16 {
 // hasVCF
 // =============================================================================
 
-/// VCFが成立するかチェック
-/// 対局の探索（`search.findBestMoveIterative`）の間だけ true にする。true の間は、受ける側の五点が
-/// 1 つのときの制限を外す（従来の扱い）。
+/// 対局の探索の脅威プローブ（`minimax.threatProbe`）の間だけ true にする。true の間は、受ける側の
+/// 五点が 1 つのときの制限を外す（従来の扱い）。VCT の `.lenient/.strict`（反撃の四への耐性）とは別。
 ///
 /// 受ける側の五点が 1 つ（止め四）の局面で、その点を塞がない四を勝ちとするのは詰みとして誤り
 /// （受ける側は五を作る）。しかし探索の脅威プローブでは、この誤った「勝ち」が、負けている側の
 /// 苦し紛れの四（相手は止めるだけ）を負けと見なす働きをしていて、水平線効果を抑えていた。
 /// 厳密にすると、固定ノードのベンチ（416 局 × 2 開局集）で −11 / −29 Elo になった
 /// （判定が変わった局面は Rapfi でも負けの局面だった）。五点 2 つ以上だけを厳密にした場合は
-/// 全局一致（2026-12-07）。そこで、詰み手順を人に見せる経路（振り返り・指導対局・問題）では
-/// 厳密に、対局の探索では従来どおりにする。
-pub var lenient_single_defender_five: bool = false;
+/// 全局一致（2026-12-07）。そこで探索のプローブの中だけ従来どおりにし、根の即決（事前探索の
+/// VCF・ミセ VCF・VCT）や V1c、振り返り・指導対局・問題の詰み判定は厳密にする（即決まで従来どおり
+/// にすると、issue #18 の局面で詰みでないミセ G6 を「詰み」として打つ）。
+pub var probe_ignores_single_defender_five: bool = false;
 
 /// 受ける側がすでに五点を持つ局面での、攻め側の四の制約（VCF の根でだけ見る）
 ///
 /// 受ける側は攻め側の四を受けずに五を作れるので、攻め側の手は次に限られる:
 /// 五点が 2 つ以上なら即座の五だけ、1 つならその点に打つ四（受けを兼ねる）だけ
-/// （1 つの場合は `lenient_single_defender_five` の間は制限しない）。
+/// （1 つの場合は `probe_ignores_single_defender_five` の間は制限しない）。
 /// 途中の局面では、受けの石が作る四は反撃の四として別に除いているので、根で見れば足りる。
 const DefenderFives = struct {
     count: u8,
@@ -287,10 +287,11 @@ const DefenderFives = struct {
     fn allowsFour(self: DefenderFives, move: Position) bool {
         if (self.count == 0) return true;
         if (self.count >= 2) return false;
-        return lenient_single_defender_five or @as(u16, move.row) * BOARD_SIZE + move.col == self.point;
+        return probe_ignores_single_defender_five or @as(u16, move.row) * BOARD_SIZE + move.col == self.point;
     }
 };
 
+/// VCFが成立するかチェック
 pub fn hasVCF(
     cells: []Cell,
     color: Cell,
@@ -1447,12 +1448,13 @@ test "VCF: 受ける側の五点が 1 つのとき、その点を通らない四
     try testing.expect(!findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
 }
 
-test "VCF: 対局の探索の間（lenient_single_defender_five）は、受ける側の五点が 1 つでも制限しない" {
+test "VCF: 探索のプローブの間（probe_ignores_single_defender_five）は、受ける側の五点が 1 つでも制限しない" {
     ll.init();
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     setupDefenderFour(&cells, true);
-    lenient_single_defender_five = true;
-    defer lenient_single_defender_five = false;
+    const prev = probe_ignores_single_defender_five;
+    probe_ignores_single_defender_five = true;
+    defer probe_ignores_single_defender_five = prev;
     try testing.expect(findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) != null);
     // 五点 2 つ（活四）は探索の間も厳密
     setupDefenderFour(&cells, false);

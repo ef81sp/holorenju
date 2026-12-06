@@ -388,6 +388,11 @@ fn threatProbe(
 ) ThreatProbeResult {
     const budget = getThreatBudget(minimax_depth, no_time_limit, policy);
 
+    // プローブの中だけ、受ける側の五点が 1 つのときの VCF の制限を外す（理由は vcf.zig の変数の説明）
+    const prev_ignore = vcf_mod.probe_ignores_single_defender_five;
+    vcf_mod.probe_ignores_single_defender_five = true;
+    defer vcf_mod.probe_ignores_single_defender_five = prev_ignore;
+
     // プローブの親＝メイン探索の残り時間。プローブ独自の PROBE_VCF_TIME_LIMIT / PROBE_VCT_TIME_LIMIT は
     // 親の残りとの min を取る（`TimeLimiter.child` が SSoT）。
     // 子 limiter は段ごとに 1 回だけ作り（時計読みを増やさない）、そのまま探索の限界として

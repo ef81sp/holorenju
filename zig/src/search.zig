@@ -637,10 +637,6 @@ pub fn findBestMoveIterative(
 ) IterativeDeepingResult {
     const start_time = getTimestampMs();
     aspiration_research_count = 0;
-    // 探索の間だけ、受ける側の五点が 1 つのときの VCF の制限を外す（理由は vcf.zig の変数の説明）
-    const prev_lenient = vcf_mod.lenient_single_defender_five;
-    vcf_mod.lenient_single_defender_five = true;
-    defer vcf_mod.lenient_single_defender_five = prev_lenient;
 
     // =========================================================================
     // 絶対デッドライン（issue #147）
@@ -1634,4 +1630,31 @@ test "exact_top_k = 0: forced_move は無視される" {
         const m = result.top_candidates[i].move;
         try testing.expect(!(m.row == 0 and m.col == 0));
     }
+}
+
+/// issue #18 の 43 手目局面（白番）。白 G6 のミセは、受け I4 で黒に五点 I3 ができるので詰みでない
+fn setupIssue18(cells: []Cell) void {
+    @memset(cells, .empty);
+    const kifu = [_][]const u8{ "H8", "H9", "I9", "I8", "G7", "F6", "G10", "G9", "F9", "H11", "H7", "F7", "F10", "G8", "I10", "H10", "K11", "J10", "F8", "K9", "I11", "I13", "H6", "E9", "F11", "F12", "I5", "J4", "G5", "H5", "I7", "J8", "J6", "J7", "K7", "L8", "F4", "E3", "G3", "H4", "I6", "K6", "L5" };
+    for (kifu, 0..) |mv, i| {
+        const col: u16 = mv[0] - 'A';
+        const disp_row = std.fmt.parseInt(u16, mv[1..], 10) catch unreachable;
+        cells[(15 - disp_row) * BOARD_SIZE + col] = if (i % 2 == 0) .black else .white;
+    }
+}
+
+test "findPreSearchMove: 詰みでないミセ（issue #18 の G6）を即決しない" {
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupIssue18(&cells);
+    const result = findPreSearchMove(&cells, .white, budget_mod.BudgetPolicy.TIME_MODE);
+    if (result.immediate_move) |m| try testing.expect(!(m.row == 9 and m.col == 6));
+}
+
+test "findBestMoveIterative: 詰みでないミセ（issue #18 の G6）を即決せず、探索の後はプローブの VCF の扱いが厳密に戻る" {
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupIssue18(&cells);
+    const r = findBestMoveIterative(&cells, .white, .{ .max_depth = 4, .time_limit = 0, .max_nodes = 200_000 });
+    try testing.expect(!vcf_mod.probe_ignores_single_defender_five);
+    // 根の即決（事前探索のミセ VCF）で G6 を打たない（プローブの扱いが即決に漏れていない）
+    try testing.expect(!(r.position.row == 9 and r.position.col == 6 and r.completed_depth == 0));
 }
