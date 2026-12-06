@@ -5,7 +5,7 @@
  * ナビゲーションボタン・スライダー・手一覧を提供
  */
 
-import { computed } from "vue";
+import { computed, onMounted, useTemplateRef, watch } from "vue";
 
 import type { EvaluatedMove } from "@/types/review";
 
@@ -33,6 +33,34 @@ const emit = defineEmits<{
 const sliderValue = computed({
   get: () => props.currentMoveIndex,
   set: (value: number) => emit("goToMove", value),
+});
+
+/** 手数ボタンの一覧（長い対局ではこの中でスクロールする） */
+const dotsRef = useTemplateRef<HTMLElement>("dots");
+
+/**
+ * 今の手のボタンが一覧の見える範囲から外れていたら、一覧だけをスクロールして入れる。
+ * scrollIntoView は overflow: hidden の祖先（画面の列）まで動かすため使わない。
+ */
+function keepCurrentDotVisible(): void {
+  const dots = dotsRef.value;
+  const current = dots?.querySelector<HTMLElement>(".move-dot.current");
+  if (!dots || !current) {
+    return;
+  }
+  const box = dots.getBoundingClientRect();
+  const dot = current.getBoundingClientRect();
+  // scrollTop は整数に丸められるので、端数は切り上げて確実に入れる
+  if (dot.top < box.top) {
+    dots.scrollTop -= Math.ceil(box.top - dot.top);
+  } else if (dot.bottom > box.bottom) {
+    dots.scrollTop += Math.ceil(dot.bottom - box.bottom);
+  }
+}
+
+onMounted(keepCurrentDotVisible);
+watch(() => [props.currentMoveIndex, props.totalMoves], keepCurrentDotVisible, {
+  flush: "post",
 });
 
 /** 品質から下線の本数を取得（最善手=0、程度に応じて1〜3） */
@@ -164,7 +192,10 @@ const moveDots = computed(() =>
     />
 
     <!-- 手一覧（品質ドット） -->
-    <div class="move-dots">
+    <div
+      ref="dots"
+      class="move-dots"
+    >
       <button
         v-for="dot in moveDots"
         :key="dot.index"
@@ -236,6 +267,8 @@ const moveDots = computed(() =>
   color: var(--color-text-secondary);
   min-width: var(--size-48);
   text-align: center;
+  /* 3 桁の手数（「150 / 150」）で 2 行に折り返さない */
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
