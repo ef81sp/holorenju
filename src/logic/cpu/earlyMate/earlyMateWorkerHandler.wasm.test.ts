@@ -45,6 +45,22 @@ describe("handleEarlyMateRequest", () => {
     }
   });
 
+  test("reply は、負けと読んだら、いちばん粘る受けを返す（問 67 の黒 H5 に K8）", async () => {
+    const response = await handleEarlyMateRequest(
+      {
+        earlyMate: "reply",
+        requestId: 8,
+        history: "H8 I9 J7 J8 K7 I8 I6 L8 I7 L7 H5",
+      },
+      getEngine,
+    );
+    expect(response).toEqual({
+      mode: "earlyMateReply",
+      requestId: 8,
+      move: parseMove("K8"),
+    });
+  });
+
   test("findWin は、局面の勝ち手順（ヒントの探索）を要求の番号つきで返す", async () => {
     const response = await handleEarlyMateRequest(
       { earlyMate: "findWin", requestId: 5, history },

@@ -1,5 +1,4 @@
-import type { EvaluationOptions } from "@/logic/cpu/evaluation";
-
+import { type EvaluationOptions, PATTERN_SCORES } from "@/logic/cpu/evaluation";
 import { DIFFICULTY_PARAMS } from "@/types/cpu";
 
 /**
@@ -98,12 +97,26 @@ export const EARLY_MATE_REPLY: {
   timeLimitMs: number;
   maxNodes: number;
   evaluationOptions: EvaluationOptions;
+  /**
+   * CPU が負けと読んだとき、受けをいちばん粘る手に差し替える処理（`prolongLostReply`）
+   * にかける時間の上限（ms）。探索の時間に足される
+   */
+  prolongMs: number;
 } = {
   depth: DIFFICULTY_PARAMS.hard.depth,
   timeLimitMs: 3_000,
   maxNodes: DIFFICULTY_PARAMS.hard.maxNodes,
   evaluationOptions: DIFFICULTY_PARAMS.hard.evaluationOptions,
+  prolongMs: 2_000,
 };
+
+/**
+ * 探索の評価値が「負け（相手の詰み）」を表すか。探索は五を FIVE、追い詰めの検出を
+ * FIVE - 1 で返す（`zig/src/minimax.zig`）。
+ */
+export function isLostScore(score: number): boolean {
+  return score <= -(PATTERN_SCORES.FIVE - 1);
+}
 
 /**
  * 両ミセで試す受けの点の数の上限（四三の点は 2 つ。3 つ以上できることは稀なので、
