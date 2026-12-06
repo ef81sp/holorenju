@@ -256,6 +256,27 @@ pub fn findFourMoves(cells: []Cell, color: Cell, buf: *[225]Position) u16 {
 // =============================================================================
 
 /// VCFが成立するかチェック
+/// 受ける側がすでに五点を持つ局面での、攻め側の四の制約（VCF の根でだけ見る）
+///
+/// 受ける側は攻め側の四を受けずに五を作れるので、攻め側の手は次に限られる:
+/// 五点が 2 つ以上なら即座の五だけ、1 つならその点に打つ四（受けを兼ねる）だけ。
+/// 途中の局面では、受けの石が作る四は反撃の四として別に除いているので、根で見れば足りる。
+const DefenderFives = struct {
+    count: u8,
+    point: u8,
+
+    fn of(cells: []const Cell, defender: Cell) DefenderFives {
+        const fp = quiescence.collectFivePoints(cells, defender, 2);
+        return .{ .count = fp.count, .point = if (fp.count > 0) fp.cells[0] else 0 };
+    }
+
+    /// 五でない四として `move` を打ってよいか
+    fn allowsFour(self: DefenderFives, move: Position) bool {
+        if (self.count == 0) return true;
+        return self.count == 1 and @as(u16, move.row) * BOARD_SIZE + move.col == self.point;
+    }
+};
+
 pub fn hasVCF(
     cells: []Cell,
     color: Cell,
@@ -270,6 +291,7 @@ pub fn hasVCF(
     const four_count = findFourMoves(cells, color, &buf);
 
     const opponent = color.opposite();
+    const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
 
     for (0..four_count) |i| {
         const move = buf[i];
@@ -285,6 +307,13 @@ pub fn hasVCF(
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             return true;
+        }
+
+        // 受ける側が五点を持つ: 五でない四は（受けを兼ねる 1 点を除き）勝ちにならない
+        if (!defender_fives.allowsFour(move)) {
+            cells[idx] = .empty;
+            bitboard.removeStone(move.row, move.col);
+            continue;
         }
 
         // 相手の応手（四を止める）
@@ -437,6 +466,7 @@ fn findVCFMoveRecursive(
     const four_count = findFourMoves(cells, color, &buf);
 
     const opponent = color.opposite();
+    const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
 
     // Phase 1: 即勝ちチェック（五連・活四・禁手防御不能）
     const MAX_RECURSIVE = 225;
@@ -458,6 +488,13 @@ fn findVCFMoveRecursive(
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             return move;
+        }
+
+        // 受ける側が五点を持つ: 五でない四は（受けを兼ねる 1 点を除き）勝ちにならない
+        if (!defender_fives.allowsFour(move)) {
+            cells[idx] = .empty;
+            bitboard.removeStone(move.row, move.col);
+            continue;
         }
 
         const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
@@ -735,6 +772,7 @@ fn findVCFSequenceRecursive(
     const four_count = findFourMoves(cells, color, &buf);
 
     const opponent = color.opposite();
+    const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
 
     // Phase 1: 即勝ちチェック
     const MAX_RECURSIVE = 225;
@@ -758,6 +796,13 @@ fn findVCFSequenceRecursive(
             sequence[seq_len.*] = move;
             seq_len.* += 1;
             return true;
+        }
+
+        // 受ける側が五点を持つ: 五でない四は（受けを兼ねる 1 点を除き）勝ちにならない
+        if (!defender_fives.allowsFour(move)) {
+            cells[idx] = .empty;
+            bitboard.removeStone(move.row, move.col);
+            continue;
         }
 
         const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
@@ -1319,4 +1364,47 @@ test "findVCFSequence: グローバル絶対デッドライン超過で即打ち
 
     const result = findVCFSequence(&cells, .black, VCF_MAX_DEPTH, 0, 0);
     try testing.expect(!result.found);
+}
+
+/// 受ける側（黒）の四と、攻め側（白）の三を置く（受ける側の五点の検査用）
+fn setupDefenderFour(cells: []Cell, black_blocked: bool) void {
+    @memset(cells, .empty);
+    // 黒の四 (2,4)-(2,7)。black_blocked なら (2,3) を白で止め、五点は (2,8) だけ
+    for (4..8) |c| cells[2 * BOARD_SIZE + c] = .black;
+    if (black_blocked) cells[2 * BOARD_SIZE + 3] = .white;
+    // 白の活三 (10,5)-(10,7)：(10,4) か (10,8) で活四
+    for (5..8) |c| cells[10 * BOARD_SIZE + c] = .white;
+    bitboard.initFromCells(cells);
+}
+
+test "VCF: 受ける側に五点が 2 つ（活四）あれば、即座の五以外は勝ちにならない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, false);
+    // 白が活四を作っても、黒が先に五を作る
+    try testing.expect(findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) == null);
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expect(!hasVCF(&cells, .white, 0, &limiter, VCF_MAX_DEPTH));
+    try testing.expect(!findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
+
+    // 白に五点があれば、即座の五は勝ち
+    cells[10 * BOARD_SIZE + 8] = .white;
+    bitboard.initFromCells(&cells);
+    const m = findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) orelse return error.TestUnexpectedResult;
+    try testing.expect(m.row == 10 and (m.col == 4 or m.col == 9));
+}
+
+test "VCF: 受ける側の五点が 1 つなら、その点に打つ四だけが続けられる" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, true);
+    // 五点 (2,8) を通らない白の活三だけ: 勝ちにならない
+    try testing.expect(findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) == null);
+
+    // 白の縦の三 (3,8)-(5,8) を足す: (2,8) は黒の五点を塞ぎつつ白の活四
+    for (3..6) |r| cells[r * BOARD_SIZE + 8] = .white;
+    bitboard.initFromCells(&cells);
+    const m = findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) orelse return error.TestUnexpectedResult;
+    try testing.expect(m.row == 2 and m.col == 8);
+    try testing.expect(findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
 }

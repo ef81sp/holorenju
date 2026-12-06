@@ -161,6 +161,15 @@ pub const ForcedBlock = union(enum) {
 /// ラインは popcount で飛ばすので、ほとんどの局面で 88 ラインの popcount で終わる。
 /// bitboard 同期済み前提（探索中は `incremental_eval` が同期を保つ）。
 pub fn countFivePoints(cells: []const Cell, color: Cell, comptime limit: u8) u8 {
+    return collectFivePoints(cells, color, limit).count;
+}
+
+/// `countFivePoints` の点も返す版（`cells[0..count]` が五点のセル番号）
+pub fn FivePoints(comptime limit: u8) type {
+    return struct { cells: [limit]u8, count: u8 };
+}
+
+pub fn collectFivePoints(cells: []const Cell, color: Cell, comptime limit: u8) FivePoints(limit) {
     var found: [limit]u8 = undefined;
     var count: u8 = 0;
     const own_lines = if (color == .black) &bitboard.global_bb.black else &bitboard.global_bb.white;
@@ -181,10 +190,10 @@ pub fn countFivePoints(cells: []const Cell, color: Cell, comptime limit: u8) u8 
             if (!forbidden.checkFive(cells, cell / BOARD_SIZE, cell % BOARD_SIZE, color)) continue;
             found[count] = cell;
             count += 1;
-            if (count == limit) return count;
+            if (count == limit) return .{ .cells = found, .count = count };
         }
     }
-    return count;
+    return .{ .cells = found, .count = count };
 }
 
 /// `color` に五点があるか（`countFivePoints` の存在判定）
