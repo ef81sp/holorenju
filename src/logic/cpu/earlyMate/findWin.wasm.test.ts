@@ -33,36 +33,6 @@ import {
 import { findHintLine, findWin, findWinRaw } from "./findWin";
 import { isWellFormedLine, verifyLine } from "./verifyLine";
 
-// 手順の検査の中の、反撃の四の確かめ（指導対局の上限で 100〜300ms）も時間で切れない
-// ようにする。切れると「確かめ切れない」として手順を捨てるので、マシンの負荷で結果が
-// 変わる（ベンチと同時に走らせると落ちた）。ノード数の上限は本番のまま
-vi.mock("../coach/coachEvalLimits", async (importOriginal) => {
-  const original =
-    await importOriginal<typeof import("../coach/coachEvalLimits")>();
-  const ample = { timeLimit: 60_000 };
-  const limits = original.COACH_COUNTER_FOUR_LIMITS;
-  const played = original.COACH_COUNTER_FOUR_PLAYED_LIMITS;
-  return {
-    ...original,
-    COACH_COUNTER_FOUR_BUDGET_MS: 60_000,
-    COACH_COUNTER_FOUR_LIMITS: {
-      ...limits,
-      vcf: { ...limits.vcf, ...ample },
-      miseVcf: {
-        vcfOptions: { ...limits.miseVcf.vcfOptions, ...ample },
-        ...ample,
-      },
-      vct: { ...limits.vct, ...ample },
-      vctTotalBudgetMs: 60_000,
-    },
-    COACH_COUNTER_FOUR_PLAYED_LIMITS: {
-      vcf: { ...played.vcf, ...ample },
-      vct: { ...played.vct, ...ample },
-      vctFirstMoveCheck: { ...played.vctFirstMoveCheck, ...ample },
-    },
-  };
-});
-
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
 await preloadForbiddenWasm();
