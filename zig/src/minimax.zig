@@ -203,58 +203,34 @@ pub const SearchContext = struct {
 };
 
 // =============================================================================
-// 軽量脅威チェック（NMP用）
+// 五点チェック（NMP・深さ 0 用）
 // =============================================================================
 
-/// 相手に即座の脅威（四: 連続4個で片端以上開き）があるかを軽量にチェック
-fn hasImmediateThreat(cells: []const Cell, opponent_color: Cell) bool {
-    for (0..BOARD_SIZE) |r_usize| {
-        const row: u8 = @intCast(r_usize);
-        for (0..BOARD_SIZE) |c_usize| {
-            const col: u8 = @intCast(c_usize);
-            if (cells[@as(u16, row) * BOARD_SIZE + col] != opponent_color) continue;
-
-            for (DIRECTIONS) |dir| {
-                if (hasFourInDirection(cells, row, col, dir.dr, dir.dc, opponent_color)) {
-                    return true;
-                }
-            }
+/// `color` に五点（置けば五になる空点）があるか。止め四・跳び四も見る（旧 `hasImmediateThreat`
+/// は連続四しか見ず、跳び四を残して NMP に入っていた）。黒の長連になる点は五点としない（`forbidden.checkFive`）。
+///
+/// ビットボードで、自石 4 個・空点 1 個の 5 マス窓を持つラインだけを調べる。自石が 4 個未満の
+/// ラインは popcount で飛ばすので、ほとんどの局面で 88 ラインの popcount で終わる。
+/// bitboard 同期済み前提（探索中は `incremental_eval` が同期を保つ）。
+pub fn hasFivePoint(cells: []const Cell, color: Cell) bool {
+    const own_lines = if (color == .black) &bitboard.global_bb.black else &bitboard.global_bb.white;
+    for (0..bitboard.LINE_COUNT) |li| {
+        const own: u16 = own_lines[li];
+        if (@popCount(own) < 4) continue;
+        const len: u5 = bitboard.LINE_LENGTHS[li];
+        if (len < 5) continue;
+        const valid: u16 = @intCast((@as(u32, 1) << len) - 1);
+        const empty: u16 = valid & ~(bitboard.global_bb.black[li] | bitboard.global_bb.white[li]);
+        var shift: u5 = 0;
+        while (shift + 5 <= len) : (shift += 1) {
+            const window: u16 = @as(u16, 0x1F) << @intCast(shift);
+            const hole = empty & window;
+            if (@popCount(own & window) != 4 or @popCount(hole) != 1) continue;
+            const cell = bitboard.LINE_CELLS[li][@ctz(hole)];
+            if (forbidden.checkFive(cells, cell / BOARD_SIZE, cell % BOARD_SIZE, color)) return true;
         }
     }
     return false;
-}
-
-/// 指定位置から指定方向に四以上の連があるかチェック
-fn hasFourInDirection(cells: []const Cell, row: u8, col: u8, dr: i8, dc: i8, color: Cell) bool {
-    // 重複カウント防止: 正方向の起点のみチェック
-    const prev_r = @as(i16, row) - dr;
-    const prev_c = @as(i16, col) - dc;
-    if (board_mod.isValid(prev_r, prev_c) and
-        cells[@intCast(@as(u16, @intCast(prev_r)) * BOARD_SIZE + @as(u16, @intCast(prev_c)))] == color)
-    {
-        return false;
-    }
-
-    // 正方向に連続する石の数をカウント
-    var count: u8 = 1;
-    var r: i16 = @as(i16, row) + dr;
-    var c: i16 = @as(i16, col) + dc;
-    while (board_mod.isValid(r, c) and
-        cells[@intCast(@as(u16, @intCast(r)) * BOARD_SIZE + @as(u16, @intCast(c)))] == color)
-    {
-        count += 1;
-        r += dr;
-        c += dc;
-    }
-
-    if (count < 4) return false;
-
-    // 片端以上が空いていれば四
-    const end1_open = board_mod.isValid(r, c) and
-        cells[@intCast(@as(u16, @intCast(r)) * BOARD_SIZE + @as(u16, @intCast(c)))] == .empty;
-    const end2_open = board_mod.isValid(prev_r, prev_c) and
-        cells[@intCast(@as(u16, @intCast(prev_r)) * BOARD_SIZE + @as(u16, @intCast(prev_c)))] == .empty;
-    return end1_open or end2_open;
 }
 
 // =============================================================================
@@ -650,6 +626,12 @@ pub fn minimaxWithTT(
 
     // 探索深度が0になった場合はQuiescence Search
     if (depth == 0) {
+        // 手番側に五点が残っていれば（相手が四を放置した・NMP で手番を渡した）次に五で勝つ。
+        // 静止探索は四を作る手と四の受けしか指さず、自分の五を完成させないので、ここで終える。
+        // 静止探索の中では、四を作れば相手は受けしか指せないので、手番側の五点が残るのは入口だけ。
+        if (hasFivePoint(cells, current_color)) {
+            return if (current_color == perspective) scores.FIVE else -scores.FIVE;
+        }
         var q_stats = quiescence.QSearchStats{};
         const score = quiescence.quiescenceSearch(
             cells,
@@ -674,7 +656,7 @@ pub fn minimaxWithTT(
     if (ctx.eval_options.enable_counter_four and // NMP有効化フラグとして再利用
         allow_null_move and
         depth >= NMP_MIN_DEPTH and
-        !hasImmediateThreat(cells, current_color.opposite()))
+        !hasFivePoint(cells, current_color.opposite()))
     {
         ctx.stats.null_move_trials += 1;
         const nmp_r = calcNmpReduction(depth);
@@ -1615,4 +1597,62 @@ test "minimaxWithTT: ノード上限到達後は不完全スコアをTTに保存
     // abort 後は store をスキップするため、クリア後のエントリは null のまま。
     const entry = tt.probe(root_hash);
     try testing.expect(entry == null);
+}
+
+fn ownFiveTestContext(tt: *tt_mod.TranspositionTable, history: *move_order.HistoryTable, killers: *move_order.KillerMoves, counter_moves: *[BOARD_SIZE][BOARD_SIZE]?Position) SearchContext {
+    var ctx = SearchContext.init(tt, history, killers, counter_moves, position_eval.DEFAULT_EVAL_OPTIONS, .{
+        .enable_leaf_mise = false,
+        .last_mover_is_perspective = .unset,
+        .single_four_penalty_multiplier = 100,
+        .connectivity_bonus = scores.CONNECTIVITY_BONUS,
+    });
+    ctx.no_time_limit = true;
+    return ctx;
+}
+
+test "minimaxWithTT 深さ0: 手番側に止め四があれば五（静止探索は自分の五を指さない）" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    // 黒 E8 F8 G8 H8（D8 は白で止め四、I8 が空き）、白の直前手は離れた点
+    for (4..8) |c| cells[7 * BOARD_SIZE + c] = .black;
+    cells[7 * BOARD_SIZE + 3] = .white;
+    cells[2 * BOARD_SIZE + 2] = .white;
+    cells[12 * BOARD_SIZE + 12] = .white;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+
+    var tt = tt_mod.TranspositionTable{ .entries = &tt_mod.global_tt_storage, .current_generation = 0 };
+    tt.clear();
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = ownFiveTestContext(&tt, &history, &killers, &counter_moves);
+
+    const hash = zobrist.computeBoardHash(&cells);
+    const score = minimaxWithTT(&cells, hash, 0, true, .black, -scores.INFINITY, scores.INFINITY, .{ .row = 12, .col = 12 }, &ctx, true, 0);
+    try testing.expectEqual(scores.FIVE, score);
+}
+
+test "hasFivePoint: 跳び四・止め四を見つけ、三や黒の長連になる点は五点としない" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    // 白の跳び四 B?: C5 D5 _ F5 G5
+    cells[4 * BOARD_SIZE + 2] = .white;
+    cells[4 * BOARD_SIZE + 3] = .white;
+    cells[4 * BOARD_SIZE + 5] = .white;
+    cells[4 * BOARD_SIZE + 6] = .white;
+    // 黒の三（五点なし）
+    cells[10 * BOARD_SIZE + 5] = .black;
+    cells[10 * BOARD_SIZE + 6] = .black;
+    cells[10 * BOARD_SIZE + 7] = .black;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+    try testing.expect(hasFivePoint(&cells, .white));
+    try testing.expect(!hasFivePoint(&cells, .black));
+
+    // 黒 B12 C12 D12 E12 _ G12（A12 は白）: F12 は長連になるので五点ではない
+    for ([_]u8{ 1, 2, 3, 4, 6 }) |c| cells[11 * BOARD_SIZE + c] = .black;
+    cells[11 * BOARD_SIZE + 0] = .white;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+    try testing.expect(!hasFivePoint(&cells, .black));
 }
