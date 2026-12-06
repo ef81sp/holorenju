@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { PATTERN_SCORES } from "@/logic/cpu/evaluation";
 import { DIFFICULTY_PARAMS } from "@/types/cpu";
 
 import { counterFourOverrunMs } from "../coach/coachEvalLimits";
@@ -7,6 +8,7 @@ import {
   EARLY_MATE_HINT_LIMITS,
   EARLY_MATE_LIMITS,
   EARLY_MATE_REPLY,
+  isLostScore,
   worstHintMs,
 } from "./earlyMateLimits";
 
@@ -57,11 +59,18 @@ describe("ヒントの探索の上限", () => {
 describe("CPU の受けの探索", () => {
   it("hard の深さ・ノード数・評価設定のまま、時間の上限だけ 3 秒に絞る", () => {
     const { hard } = DIFFICULTY_PARAMS;
-    expect(EARLY_MATE_REPLY).toEqual({
+    expect(EARLY_MATE_REPLY).toMatchObject({
       depth: hard.depth,
       timeLimitMs: 3_000,
       maxNodes: hard.maxNodes,
       evaluationOptions: hard.evaluationOptions,
     });
+  });
+
+  it("負け（相手の詰み）の評価値だけを負けとみなす", () => {
+    expect(isLostScore(-PATTERN_SCORES.FIVE)).toBe(true);
+    expect(isLostScore(-(PATTERN_SCORES.FIVE - 1))).toBe(true);
+    expect(isLostScore(-(PATTERN_SCORES.FIVE - 2))).toBe(false);
+    expect(isLostScore(PATTERN_SCORES.FIVE)).toBe(false);
   });
 });

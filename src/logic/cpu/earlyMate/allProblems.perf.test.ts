@@ -164,7 +164,9 @@ describe("全問の通し", () => {
       const replyTime = performance.now() - t;
       replyMs.push(replyTime);
       expect(replyTime, "CPU の受けの時間").toBeLessThanOrEqual(
-        EARLY_MATE_REPLY.timeLimitMs + REPLY_SLACK_MS,
+        EARLY_MATE_REPLY.timeLimitMs +
+          EARLY_MATE_REPLY.prolongMs +
+          REPLY_SLACK_MS,
       );
       expect(reply.mode === "earlyMateReply" && reply.move).toBeTruthy();
       if (reply.mode !== "earlyMateReply" || !reply.move) {
