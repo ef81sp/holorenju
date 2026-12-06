@@ -12,6 +12,7 @@
 const board_mod = @import("board.zig");
 const jp = @import("jump_patterns.zig");
 const std = @import("std");
+const builtin = @import("builtin");
 
 const Cell = board_mod.Cell;
 const BOARD_SIZE = board_mod.BOARD_SIZE;
@@ -359,8 +360,25 @@ fn checkForbiddenMoveInternal(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenCo
     return .none;
 }
 
+/// 探索の間だけ true。ビットボード（`line_lookup`）が盤と同期しているときに限り、
+/// 四も三三も作り得ない点を本判定の前に `.none` と返す（探索中の呼び出しの約 4 割）。
+/// メインスレッド用の thin wasm などビットボードを持たない呼び出しでは false のまま。
+pub var search_prefilter: bool = false;
+const ll_prefilter = @import("line_lookup.zig");
+
 /// 禁手判定（公開API）
 pub fn checkForbiddenMove(cells: []Cell, row: u8, col: u8) ForbiddenType {
+    if (search_prefilter and cells[@as(u16, row) * BOARD_SIZE + col] == .empty and
+        !ll_prefilter.mayCreateFour(row, col, .black) and
+        !ll_prefilter.mayCreateDoubleThree(row, col, .black))
+    {
+        // 足切りは必要条件。Debug（テスト）では本判定と一致することを確かめる
+        if (builtin.mode == .Debug) {
+            var check = ForbiddenContext{};
+            std.debug.assert(checkForbiddenMoveRecursive(cells, row, col, &check) == .none);
+        }
+        return .none;
+    }
     var ctx = ForbiddenContext{};
     return checkForbiddenMoveRecursive(cells, row, col, &ctx);
 }
