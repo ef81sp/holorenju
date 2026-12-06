@@ -134,4 +134,15 @@ describe("CPU の手を待つ間の操作", () => {
     expect(store.moveHistory).toHaveLength(0);
     expect(store.isPlayerTurn).toBe(true);
   });
+
+  it("CPU の手が埋まった点でも、空いている点に打って手番をプレイヤーに返す", async () => {
+    const { flow, store } = setup();
+    flow.startGame();
+    // 偽の CPU は「石の数」列の最下段に打つ。プレイヤーがそこを先に埋める
+    flow.handlePlaceStone({ row: 14, col: 1 });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store.moveHistory).toHaveLength(2);
+    expect(hasDuplicate(store.moveHistory)).toBe(false);
+    expect(store.isPlayerTurn).toBe(true);
+  });
 });

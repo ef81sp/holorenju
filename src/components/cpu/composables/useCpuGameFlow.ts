@@ -19,6 +19,7 @@ import type { CoachFlowStone } from "@/types/coach";
 import type { BattleResult, CpuDifficulty } from "@/types/cpu";
 import type { Position } from "@/types/game";
 
+import { fallbackPosition } from "@/logic/cpu/core/boardUtils";
 import { isForbiddenForBlack } from "@/logic/cpu/wasm/forbiddenAdapter";
 import { formatMove } from "@/logic/gameRecordParser";
 import { useAppStore } from "@/stores/appStore";
@@ -315,8 +316,19 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
   }
 
   // CPU応手を盤面へ適用する（Phase 2 の差し替え点）
-  function applyCpuMove(position: Position): void {
-    cpuGameStore.addMove(position, cpuGameStore.currentTurn);
+  function applyCpuMove(proposed: Position): void {
+    const color = cpuGameStore.currentTurn;
+    let position = proposed;
+    // 置けない手（埋まった点）なら、空いている点に打つ。打たずに返すと手番が CPU の
+    // まま残り、待ったも押せずに対局が止まる
+    if (!cpuGameStore.addMove(position, color)) {
+      const fallback = fallbackPosition(boardStore.board);
+      console.error("CPU の手が置けない:", proposed, "→", fallback);
+      if (!fallback || !cpuGameStore.addMove(fallback, color)) {
+        return;
+      }
+      position = fallback;
+    }
     audioStore.playSfx("stone-place");
     getBoardAnnouncer()?.announceCpuMove(position);
 
