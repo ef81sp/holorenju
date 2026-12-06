@@ -626,14 +626,10 @@ const gameEndMessage = computed(() => {
   height: 100%;
 }
 
-/* 左の列: 対局状況の下の残りを棋譜の欄に渡し、長い棋譜は欄の中でスクロールさせる
-   （包みが block のままだと欄が伸び続け、列の下端で切れる）。 */
+/* 左の列: 対局状況と棋譜の欄の間隔。列に収まらない長い棋譜は欄の中で
+   スクロールする（包みが列を越えない仕組みは GamePlayerLayout 側）。 */
 :deep(.control-info-wrapper) {
-  display: flex;
-  flex-direction: column;
   gap: var(--size-8);
-  flex: 1;
-  min-height: 0;
 }
 
 /* 棋譜の欄は中身の高さまで（短いうちは列の下端まで伸ばさない）。 */

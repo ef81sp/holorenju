@@ -10,11 +10,12 @@ import type {
 } from "@/types/earlyMate";
 import type { BoardState } from "@/types/game";
 
-import { createBoardFromRecord } from "@/logic/gameRecordParser";
+import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 
 import { encodeEvalOptions, type WasmSearchEngine } from "../wasm/searchEngine";
-import { EARLY_MATE_REPLY } from "./earlyMateLimits";
+import { EARLY_MATE_REPLY, isLostScore } from "./earlyMateLimits";
 import { findHintLine } from "./findWin";
+import { prolongLostReply } from "./prolongReply";
 
 /**
  * 棋譜の局面（次に打つ側）で探す。失敗は null で返す（対局 CPU の worker のように
@@ -58,20 +59,34 @@ export async function handleEarlyMateRequest(
   const { requestId } = request;
   switch (request.earlyMate) {
     case "reply": {
-      const { depth, timeLimitMs, maxNodes, evaluationOptions } =
+      const { depth, timeLimitMs, maxNodes, evaluationOptions, prolongMs } =
         EARLY_MATE_REPLY;
+      const threat = request.history.trim().split(/\s+/).at(-1);
       const move = await atPosition(
         request.history,
         getEngine,
-        (board, color, engine) =>
-          engine.findBestMoveWithParams(
+        (board, color, engine) => {
+          const { position, score } = engine.findBestMoveWithParams(
             board,
             color,
             depth,
             timeLimitMs,
             maxNodes,
             encodeEvalOptions(evaluationOptions),
-          ).position,
+          );
+          // 負けと読んだ CPU は粘りの長さを比べないので、いちばん粘る受けに差し替える
+          if (!position || !threat || !isLostScore(score)) {
+            return position;
+          }
+          return prolongLostReply({
+            board,
+            defender: color,
+            threat: parseMove(threat),
+            fallback: position,
+            engine,
+            budgetMs: prolongMs,
+          });
+        },
       );
       return { mode: "earlyMateReply", requestId, move };
     }
