@@ -165,6 +165,11 @@ function findVCTByFirstMoveIteration(
   return null;
 }
 
+/** 時間上限の 0・未指定・非有限は「無制限」（`toWasmLimit` と同じ読み）なので Infinity に揃える */
+function positiveOrInfinity(ms: number | undefined): number {
+  return ms !== undefined && Number.isFinite(ms) && ms > 0 ? ms : Infinity;
+}
+
 /**
  * VCT 本体 + 初手イテレーションのフォールバック。
  *
@@ -175,6 +180,8 @@ function findVCTByFirstMoveIteration(
  *
  * 無制限（振り返りの既定）なら、フォールバックは 1 手あたりの上限だけで全初手を
  * 試す。本体が時間を使い切ってもフォールバックは走る（検出漏れを減らす）。
+ *
+ * `directTimeLimitMs` は本体だけの上限（`ForcedWinSearchLimits.vctDirectTimeLimitMs`）。
  */
 function findVCTWithinBudget(
   board: BoardState,
@@ -182,9 +189,16 @@ function findVCTWithinBudget(
   options: VCTSearchOptions,
   wasmSearchEngine: WasmSearchEngine,
   totalBudgetMs = Infinity,
+  directTimeLimitMs?: number,
 ): (VCTSequenceResult & Pick<ForcedWinInfo, "vctSource">) | null {
   const startedAt = performance.now();
-  const direct = wasmFindVCTSequence(wasmSearchEngine, board, color, options);
+  const direct = wasmFindVCTSequence(wasmSearchEngine, board, color, {
+    ...options,
+    timeLimit: Math.min(
+      positiveOrInfinity(options.timeLimit),
+      positiveOrInfinity(directTimeLimitMs),
+    ),
+  });
   if (direct) {
     return { ...direct, vctSource: "direct" };
   }
@@ -285,6 +299,7 @@ export function detectForcedWin(
             limits.vct,
             wasmSearchEngine,
             limits.vctTotalBudgetMs,
+            limits.vctDirectTimeLimitMs,
           )
         : null);
   }

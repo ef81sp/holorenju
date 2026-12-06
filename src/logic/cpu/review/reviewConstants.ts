@@ -68,6 +68,8 @@ export const REVIEW_VCT_OPTIONS_WITH_BRANCHES: VCTSearchOptions = {
   maxDepth: 6,
   // 歯止めは **timeLimit（10s）** で、maxNodes は暴走時の安全弁という役割分担。#104
   // 10s を超える場合は VCT を表示しない（forcedWin sequence は minimax PV にフォールバック）。
+  // 振り返りの必勝検出では、本体の探索だけ `vctDirectTimeLimitMs`（1s）で打ち切り、
+  // 10s は初手総当たりで見つけた初手の詰み木の引き直しに使う。
   timeLimit: 10_000,
   // #119 で VCT 経路のノード計上が機能するようになり、旧 500_000 は 10s より
   // はるかに手前（実測 約2.5s）で効く実効上限に変わってしまった。
@@ -96,6 +98,12 @@ export interface ForcedWinSearchLimits {
    * 省略時は無制限（フォールバックは 1 手あたりの上限だけで全初手を試す）。
    */
   vctTotalBudgetMs?: number;
+  /**
+   * VCT 本体（全体の探索）だけの時間上限（ms）。`vct.timeLimit` より短ければこちらを使う。
+   * 本体が見つけられなかった局面は、初手総当たりのフォールバックが探す。
+   * 省略時・0 以下は `vct.timeLimit` のまま。
+   */
+  vctDirectTimeLimitMs?: number;
 }
 
 /** 振り返り（オフライン解析）の既定。時間より検出漏れの少なさを優先する。 */
@@ -103,4 +111,11 @@ export const REVIEW_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
   vcf: REVIEW_VCF_OPTIONS,
   miseVcf: REVIEW_MISE_VCF_OPTIONS,
   vct: REVIEW_VCT_OPTIONS_WITH_BRANCHES,
+  // 本体の探索は全初手を同じ深さで並べて読むので、1 つの初手の枝が膨らむと
+  // 他の初手に届かないまま時間を使い切る（7 棋譜 128 手の実測で、本体が 6〜7 秒
+  // かけて見つけられない局面を、初手総当たりが 0.4〜3.5 秒で見つけた）。
+  // 本体は短い探索で済む局面（最短手順を返せる）にだけ使い、残りは総当たりに回す。
+  // 実測（2026-12-06、同 128 手）: 追い詰めの検出時間 68.9 秒 → 56.0 秒、
+  // 検出数 22 は同じ、手順が変わったのは 1 局面（同じ長さの別手順）。
+  vctDirectTimeLimitMs: 1_000,
 };
