@@ -14,7 +14,10 @@ import type {
   VCTSearchOptions,
 } from "../search/types";
 
-import { counterFourOverrunMs } from "../coach/coachEvalLimits";
+import {
+  type CounterFourSearchLimits,
+  counterFourOverrunMs,
+} from "../coach/coachEvalLimits";
 
 const NODE_CAP = 500_000;
 
@@ -27,6 +30,12 @@ export interface EarlyMateLimits {
   miseVcf: MiseVCFSearchOptions;
   /** 手順の検査（反撃の四で崩れないか）の予算。手順 1 本あたり（ms） */
   verifyMs: number;
+  /**
+   * 手順の検査で、反撃の四 1 つごとに走らせる内側の探索の上限。無ければ指導対局と
+   * 同じ値（`COACH_COUNTER_FOUR_SEARCH_LIMITS`）。時間上限の無い値を渡すと、
+   * `worstHintMs` が Infinity になり、ヒントの探索の絶対デッドラインが外れる
+   */
+  counterFour?: CounterFourSearchLimits;
   /**
    * 受けを、いちばん長く粘れる手に差し替える処理の予算。手順 1 本あたり（ms）。
    * 過ぎたら、残りの受けは探索が返したままにする
@@ -83,7 +92,7 @@ export function worstHintMs(
     (limits.deadlineMs ?? 0) +
     heaviestSearch +
     limits.verifyMs +
-    counterFourOverrunMs()
+    counterFourOverrunMs(limits.counterFour)
   );
 }
 
