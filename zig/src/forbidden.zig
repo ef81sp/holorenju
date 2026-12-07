@@ -39,11 +39,46 @@ pub const ForbiddenType = enum(u8) {
 
 /// 禁手判定の再帰コンテキスト
 /// 循環参照検出とキャッシュ用
+///
+/// キャッシュは盤ごとに持つ。ウソの三の検証は石を仮置きした盤で達四点を判定するので、
+/// 仮置きの深さ（`depth`）ごとに盤が違う。深い盤での判定を浅い盤で使い回すと誤る
+/// （H8 と J8 を置いた盤で四四の点を、H8 だけの盤でも禁手とみなし、三三を見逃した）。
+/// 仮置きのたびに、その深さのキャッシュを空にする。
 const ForbiddenContext = struct {
+    /// キャッシュを持つ仮置きの深さの上限（これより深い盤ではキャッシュしない）
+    const MAX_CACHED_DEPTH = 8;
+
     /// 現在判定中のマス（循環参照検出）
     in_progress: [225]bool = [_]bool{false} ** 225,
-    /// キャッシュ: 0=未計算, 1=禁手でない, 2=禁手
-    cache: [225]u8 = [_]u8{0} ** 225,
+    /// 仮置きの深さ（0 = 判定を頼まれた盤）
+    depth: u8 = 0,
+    /// 深さごとのキャッシュ: 0=未計算, 1=禁手でない, 2=禁手。深さ 1 以降は `enter` で
+    /// 空にしてから使うので、初期化しない（禁手判定は頻繁に呼ばれる）
+    cache: [MAX_CACHED_DEPTH][225]u8 = undefined,
+
+    fn init() ForbiddenContext {
+        var ctx = ForbiddenContext{};
+        ctx.cache[0] = [_]u8{0} ** 225;
+        return ctx;
+    }
+
+    /// 石を仮置きした盤に入る（その深さのキャッシュを空にする）
+    fn enter(self: *ForbiddenContext) void {
+        self.depth += 1;
+        if (self.depth < MAX_CACHED_DEPTH) self.cache[self.depth] = [_]u8{0} ** 225;
+    }
+
+    fn leave(self: *ForbiddenContext) void {
+        self.depth -= 1;
+    }
+
+    fn cached(self: *ForbiddenContext, key: u16) u8 {
+        return if (self.depth < MAX_CACHED_DEPTH) self.cache[self.depth][key] else 0;
+    }
+
+    fn store(self: *ForbiddenContext, key: u16, value: u8) void {
+        if (self.depth < MAX_CACHED_DEPTH) self.cache[self.depth][key] = value;
+    }
 };
 
 /// 連の長さが「五」かどうか（色別の連珠ルール）
@@ -221,6 +256,8 @@ fn isValidThreeConsecutive(
     const orig_idx = @as(u16, row) * BOARD_SIZE + col;
     const original = cells[orig_idx];
     cells[orig_idx] = .black;
+    ctx.enter();
+    defer ctx.leave();
 
     var valid = false;
     var i: u8 = 0;
@@ -256,6 +293,8 @@ fn isValidThreeJump(
     const orig_idx = @as(u16, row) * BOARD_SIZE + col;
     const original = cells[orig_idx];
     cells[orig_idx] = .black;
+    ctx.enter();
+    defer ctx.leave();
 
     const p = sfp.point;
     // 達四点が禁点でないかチェック
@@ -325,8 +364,9 @@ fn checkForbiddenMoveRecursive(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenC
     if (ctx.in_progress[key]) return .none;
 
     // キャッシュ確認
-    if (ctx.cache[key] != 0) {
-        return if (ctx.cache[key] == 1) .none else .double_three;
+    const hit = ctx.cached(key);
+    if (hit != 0) {
+        return if (hit == 1) .none else .double_three;
     }
 
     // 空でなければスキップ
@@ -338,7 +378,7 @@ fn checkForbiddenMoveRecursive(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenC
     const result = checkForbiddenMoveInternal(cells, row, col, ctx);
 
     ctx.in_progress[key] = false;
-    ctx.cache[key] = if (result == .none) 1 else 2;
+    ctx.store(key, if (result == .none) 1 else 2);
 
     return result;
 }
@@ -374,12 +414,12 @@ pub fn checkForbiddenMove(cells: []Cell, row: u8, col: u8) ForbiddenType {
     {
         // 足切りは必要条件。Debug（テスト）では本判定と一致することを確かめる
         if (builtin.mode == .Debug) {
-            var check = ForbiddenContext{};
+            var check = ForbiddenContext.init();
             std.debug.assert(checkForbiddenMoveRecursive(cells, row, col, &check) == .none);
         }
         return .none;
     }
-    var ctx = ForbiddenContext{};
+    var ctx = ForbiddenContext.init();
     return checkForbiddenMoveRecursive(cells, row, col, &ctx);
 }
 
@@ -546,6 +586,20 @@ test "checkForbiddenMove: 三三禁" {
     cells[5 * BOARD_SIZE + 7] = .black;
     cells[6 * BOARD_SIZE + 7] = .black;
     try std.testing.expectEqual(checkForbiddenMove(&cells, 7, 7), .double_three);
+}
+
+test "checkForbiddenMove: 深い仮置きの盤での判定を浅い盤で使い回さない（三三の見逃し）" {
+    const CELL_COUNT = board_mod.CELL_COUNT;
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    // 黒 I8 K8 H7 H5 I7 G5 K7 L6。H8 は横の跳び三（達四点 J8）と縦の跳び三（達四点 H6）の三三。
+    // H6 は H8 だけを置いた盤では四三で禁手でないが、H8 と J8 を置いた盤では四四になる。
+    // J8 の判定の中で記録した「H6 は禁手」を、縦の三の検証（H8 だけの盤）に流用していた。
+    const stones = [_][2]u8{
+        .{ 7, 8 }, .{ 7, 10 }, .{ 8, 7 },  .{ 10, 7 },
+        .{ 8, 8 }, .{ 10, 6 }, .{ 8, 10 }, .{ 9, 11 },
+    };
+    for (stones) |s| cells[@as(usize, s[0]) * BOARD_SIZE + s[1]] = .black;
+    try std.testing.expectEqual(ForbiddenType.double_three, checkForbiddenMove(&cells, 7, 7));
 }
 
 test "checkForbiddenMove: 盤端付近の三三禁（例外・誤判定なし）" {

@@ -177,6 +177,7 @@ const {
   selectFlowBranch,
   startGame,
   handlePlaceStone,
+  canUndoNow,
   handleUndo,
   handleRematch,
   handleOpenReview,
@@ -478,7 +479,7 @@ const gameEndMessage = computed(() => {
               <button
                 v-if="!(isLargeBoard && isCoachActive)"
                 class="control-button"
-                :disabled="!cpuGameStore.canUndo || isThinking || isCoachActive"
+                :disabled="!canUndoNow"
                 @click="handleUndo"
               >
                 待った
