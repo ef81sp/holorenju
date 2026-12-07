@@ -49,7 +49,13 @@ const AMPLE_MS = 60_000;
 const AMPLE_COUNTER_FOUR = counterFourSearchLimitsWithTime(AMPLE_MS);
 const AMPLE: EarlyMateLimits = {
   ...EARLY_MATE_LIMITS,
-  miseVcf: { ...EARLY_MATE_LIMITS.miseVcf, timeLimit: AMPLE_MS },
+  miseVcf: {
+    vcfOptions: {
+      ...EARLY_MATE_LIMITS.miseVcf.vcfOptions,
+      timeLimit: AMPLE_MS,
+    },
+    timeLimit: AMPLE_MS,
+  },
   vcf: { ...EARLY_MATE_LIMITS.vcf, timeLimit: AMPLE_MS },
   vct: { ...EARLY_MATE_LIMITS.vct, timeLimit: AMPLE_MS },
   verifyMs: AMPLE_MS,

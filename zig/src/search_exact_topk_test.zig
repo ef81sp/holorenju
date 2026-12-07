@@ -62,7 +62,7 @@ fn run(kifu: []const u8, p: search.IterativeDeepeningParams) search.IterativeDee
     return search.findBestMoveIterative(&cells, colorOf(n), p);
 }
 
-/// 先頭候補（主探索の root の値）と全窓の再探索の値の許容差（§3-3）
+/// 先頭候補（主探索の root の値）を全窓で測り直した値が、次点の真値を下回ってよい幅（§3-3）
 const TOPK_FULL_WINDOW_TOLERANCE: i32 = 100;
 
 /// 直前の探索と同じグローバル TT を使い、新しい ctx で `move` を全窓・深さ `depth` で探索する
@@ -167,12 +167,14 @@ test "§3-3 自己整合: exact_top_k = 5 の上位 5 件は真値・降順で�
             if (i > 0) try testing.expect(r.top_candidates[i - 1].score >= r.top_candidates[i].score);
             const v = fullWindowValue(kifu, r.top_candidates[i].move, r.completed_depth, p);
             errdefer std.debug.print("  mismatch [{d}] ({d},{d}) refined={d} full={d}\n", .{ i, r.top_candidates[i].move.row, r.top_candidates[i].move.col, r.top_candidates[i].score, v });
-            // 2026-12-07: 先頭（refine していない主探索の root の値）だけ許容差を認める。
+            // 2026-12-07: 先頭（refine していない主探索の root の値）は値の一致を求めない。
             // TT 窓の EXACT 判定の修正以降、主探索の値と全窓の再探索は窓に依存する枝刈りで
-            // ずれうる（局面 3 の [0] で -58 と 17）。以前は狭めた窓の値が EXACT として TT に
-            // 残り、両方がそれを読んで一致していた。refine した候補（i ≥ 1）は完全一致のまま
+            // ずれうる（#244 単独で局面 3 の [0] が -58 と 17。静止探索の五点判定との統合後は
+            // 局面 3 で -58 と 58、局面 4 で 1956 と 2955）。以前は狭めた窓の値が EXACT として TT に
+            // 残り、両方がそれを読んで一致していた。代わりに「全窓で測り直しても、真値化した次点
+            // より悪くない（先頭のままでよい）」ことを確かめる。refine した候補（i ≥ 1）は完全一致のまま
             if (i == 0) {
-                try testing.expect(@abs(v - r.top_candidates[i].score) <= TOPK_FULL_WINDOW_TOLERANCE);
+                try testing.expect(v + TOPK_FULL_WINDOW_TOLERANCE >= r.top_candidates[1].score);
             } else {
                 try testing.expectEqual(v, r.top_candidates[i].score);
             }

@@ -203,61 +203,6 @@ pub const SearchContext = struct {
 };
 
 // =============================================================================
-// 軽量脅威チェック（NMP用）
-// =============================================================================
-
-/// 相手に即座の脅威（四: 連続4個で片端以上開き）があるかを軽量にチェック
-fn hasImmediateThreat(cells: []const Cell, opponent_color: Cell) bool {
-    for (0..BOARD_SIZE) |r_usize| {
-        const row: u8 = @intCast(r_usize);
-        for (0..BOARD_SIZE) |c_usize| {
-            const col: u8 = @intCast(c_usize);
-            if (cells[@as(u16, row) * BOARD_SIZE + col] != opponent_color) continue;
-
-            for (DIRECTIONS) |dir| {
-                if (hasFourInDirection(cells, row, col, dir.dr, dir.dc, opponent_color)) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
-/// 指定位置から指定方向に四以上の連があるかチェック
-fn hasFourInDirection(cells: []const Cell, row: u8, col: u8, dr: i8, dc: i8, color: Cell) bool {
-    // 重複カウント防止: 正方向の起点のみチェック
-    const prev_r = @as(i16, row) - dr;
-    const prev_c = @as(i16, col) - dc;
-    if (board_mod.isValid(prev_r, prev_c) and
-        cells[@intCast(@as(u16, @intCast(prev_r)) * BOARD_SIZE + @as(u16, @intCast(prev_c)))] == color)
-    {
-        return false;
-    }
-
-    // 正方向に連続する石の数をカウント
-    var count: u8 = 1;
-    var r: i16 = @as(i16, row) + dr;
-    var c: i16 = @as(i16, col) + dc;
-    while (board_mod.isValid(r, c) and
-        cells[@intCast(@as(u16, @intCast(r)) * BOARD_SIZE + @as(u16, @intCast(c)))] == color)
-    {
-        count += 1;
-        r += dr;
-        c += dc;
-    }
-
-    if (count < 4) return false;
-
-    // 片端以上が空いていれば四
-    const end1_open = board_mod.isValid(r, c) and
-        cells[@intCast(@as(u16, @intCast(r)) * BOARD_SIZE + @as(u16, @intCast(c)))] == .empty;
-    const end2_open = board_mod.isValid(prev_r, prev_c) and
-        cells[@intCast(@as(u16, @intCast(prev_r)) * BOARD_SIZE + @as(u16, @intCast(prev_c)))] == .empty;
-    return end1_open or end2_open;
-}
-
-// =============================================================================
 // Threat Extension: 四三判定
 // =============================================================================
 
@@ -485,6 +430,11 @@ fn threatProbe(
     policy: budget_mod.BudgetPolicy,
 ) ThreatProbeResult {
     const budget = getThreatBudget(minimax_depth, no_time_limit, policy);
+
+    // プローブの中だけ、受ける側の五点が 1 つのときの VCF の制限を外す（理由は vcf.zig の変数の説明）
+    const prev_ignore = vcf_mod.probe_ignores_single_defender_five;
+    vcf_mod.probe_ignores_single_defender_five = true;
+    defer vcf_mod.probe_ignores_single_defender_five = prev_ignore;
 
     // プローブの親＝メイン探索の残り時間。プローブ独自の PROBE_VCF_TIME_LIMIT / PROBE_VCT_TIME_LIMIT は
     // 親の残りとの min を取る（`TimeLimiter.child` が SSoT）。
@@ -750,7 +700,7 @@ pub fn minimaxWithTT(
     if (ctx.eval_options.enable_counter_four and // NMP有効化フラグとして再利用
         allow_null_move and
         depth >= NMP_MIN_DEPTH and
-        !hasImmediateThreat(cells, current_color.opposite()))
+        !quiescence.hasFivePoint(cells, current_color.opposite()))
     {
         ctx.stats.null_move_trials += 1;
         const nmp_r = calcNmpReduction(depth);
@@ -1803,4 +1753,108 @@ test "minimaxWithTT: TT の下限で窓を狭めて fail-low した値は EXACT 
     _ = minimaxWithTT(&cells, hash, 2, true, .black, -scores.INFINITY, scores.INFINITY, null, &ctx2, false, 0);
     const entry = tt.probe(hash).?;
     try testing.expect(entry.score_type != .exact or entry.score >= bound);
+}
+
+fn ownFiveTestContext(tt: *tt_mod.TranspositionTable, history: *move_order.HistoryTable, killers: *move_order.KillerMoves, counter_moves: *[BOARD_SIZE][BOARD_SIZE]?Position) SearchContext {
+    var ctx = SearchContext.init(tt, history, killers, counter_moves, position_eval.DEFAULT_EVAL_OPTIONS, .{
+        .enable_leaf_mise = false,
+        .last_mover_is_perspective = .unset,
+        .single_four_penalty_multiplier = 100,
+        .connectivity_bonus = scores.CONNECTIVITY_BONUS,
+    });
+    ctx.no_time_limit = true;
+    return ctx;
+}
+
+test "minimaxWithTT 深さ0: 手番側に止め四があれば五（静止探索は自分の五を指さない）" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    // 黒 E8 F8 G8 H8（D8 は白で止め四、I8 が空き）、白の直前手は離れた点
+    for (4..8) |c| cells[7 * BOARD_SIZE + c] = .black;
+    cells[7 * BOARD_SIZE + 3] = .white;
+    cells[2 * BOARD_SIZE + 2] = .white;
+    cells[12 * BOARD_SIZE + 12] = .white;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+
+    var tt = tt_mod.TranspositionTable{ .entries = &tt_mod.global_tt_storage, .current_generation = 0 };
+    tt.clear();
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = ownFiveTestContext(&tt, &history, &killers, &counter_moves);
+
+    const hash = zobrist.computeBoardHash(&cells);
+    const score = minimaxWithTT(&cells, hash, 0, true, .black, -scores.INFINITY, scores.INFINITY, .{ .row = 12, .col = 12 }, &ctx, true, 0);
+    try testing.expectEqual(scores.FIVE, score);
+}
+
+test "hasFivePoint: 跳び四・止め四を見つけ、三や黒の長連になる点は五点としない" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    // 白の跳び四 B?: C5 D5 _ F5 G5
+    cells[4 * BOARD_SIZE + 2] = .white;
+    cells[4 * BOARD_SIZE + 3] = .white;
+    cells[4 * BOARD_SIZE + 5] = .white;
+    cells[4 * BOARD_SIZE + 6] = .white;
+    // 黒の三（五点なし）
+    cells[10 * BOARD_SIZE + 5] = .black;
+    cells[10 * BOARD_SIZE + 6] = .black;
+    cells[10 * BOARD_SIZE + 7] = .black;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+    try testing.expect(quiescence.hasFivePoint(&cells, .white));
+    try testing.expect(!quiescence.hasFivePoint(&cells, .black));
+
+    // 黒 B12 C12 D12 E12 _ G12（A12 は白）: F12 は長連になるので五点ではない
+    for ([_]u8{ 1, 2, 3, 4, 6 }) |c| cells[11 * BOARD_SIZE + c] = .black;
+    cells[11 * BOARD_SIZE + 0] = .white;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+    try testing.expect(!quiescence.hasFivePoint(&cells, .black));
+}
+
+test "minimaxWithTT 深さ0: 白の四四を黒が 1 つ受けても、残る五点で白の勝ち" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    // 白 E8 F8 G8 H8・H5 H6 H7（H8 で四四）、黒 D8 H4 と離れた石
+    for (4..8) |c| cells[7 * BOARD_SIZE + c] = .white;
+    for (4..7) |r| cells[r * BOARD_SIZE + 7] = .white;
+    cells[7 * BOARD_SIZE + 3] = .black;
+    cells[3 * BOARD_SIZE + 7] = .black;
+    for ([_]u16{ 12 * BOARD_SIZE + 12, 1 * BOARD_SIZE + 1, 13 * BOARD_SIZE + 1 }) |i| cells[i] = .black;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+
+    var tt = tt_mod.TranspositionTable{ .entries = &tt_mod.global_tt_storage, .current_generation = 0 };
+    tt.clear();
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = ownFiveTestContext(&tt, &history, &killers, &counter_moves);
+
+    // 白 H8 の直後、黒番・深さ 0（白の視点）
+    const hash = zobrist.computeBoardHash(&cells);
+    const score = minimaxWithTT(&cells, hash, 0, false, .white, -scores.INFINITY, scores.INFINITY, .{ .row = 7, .col = 7 }, &ctx, true, 0);
+    try testing.expectEqual(scores.FIVE, score);
+}
+
+test "minimaxWithTT 深さ0: 相手の活四を前にした手番は負け（stand-pat で逃げない）" {
+    const ll = @import("line_lookup.zig");
+    ll.init();
+    var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
+    // 白 E8-H8 の活四、黒は離れた石だけ
+    for (4..8) |c| cells[7 * BOARD_SIZE + c] = .white;
+    for ([_]u16{ 12 * BOARD_SIZE + 12, 1 * BOARD_SIZE + 1, 13 * BOARD_SIZE + 1, 2 * BOARD_SIZE + 12 }) |i| cells[i] = .black;
+    incremental_eval.initFromBoard(&cells, .{ .connectivity_bonus = scores.CONNECTIVITY_BONUS, .single_four_penalty_multiplier = 100 });
+
+    var tt = tt_mod.TranspositionTable{ .entries = &tt_mod.global_tt_storage, .current_generation = 0 };
+    tt.clear();
+    var history = move_order.HistoryTable.init();
+    var killers = move_order.KillerMoves.init();
+    var counter_moves = initCounterMoveTable();
+    var ctx = ownFiveTestContext(&tt, &history, &killers, &counter_moves);
+
+    const hash = zobrist.computeBoardHash(&cells);
+    const score = minimaxWithTT(&cells, hash, 0, false, .white, -scores.INFINITY, scores.INFINITY, .{ .row = 7, .col = 7 }, &ctx, true, 0);
+    try testing.expectEqual(scores.FIVE, score);
 }
