@@ -22,6 +22,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { counterFourSearchLimitsWithTime } from "@/logic/cpu/coach/coachEvalLimits";
 import { isWellFormedLine, verifyLine } from "@/logic/cpu/earlyMate/verifyLine";
 import { preloadForbiddenWasm } from "@/logic/cpu/wasm/forbiddenAdapter";
 import { loadWasmModule } from "@/logic/cpu/wasm/loader";
@@ -98,7 +99,16 @@ async function checkLine(
   const { board, nextColor } = createBoardFromRecord(history);
   const attacker = nextColor as "black" | "white";
   const positions = line.map(parseMove);
-  if (verifyLine(board, attacker, positions, engine, NO_TIME)) {
+  if (
+    verifyLine(
+      board,
+      attacker,
+      positions,
+      engine,
+      NO_TIME,
+      counterFourSearchLimitsWithTime(NO_TIME),
+    )
+  ) {
     return "verifyLine";
   }
   if (

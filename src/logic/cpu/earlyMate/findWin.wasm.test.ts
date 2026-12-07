@@ -18,6 +18,7 @@ import {
 import { checkWin } from "@/logic/renjuRules";
 
 import { fivePoints, withStone } from "../coach/coachBoard";
+import { counterFourSearchLimitsWithTime } from "../coach/coachEvalLimits";
 import { wasmFindVCTSequence } from "../review/wasmAdapters";
 import { preloadForbiddenWasm } from "../wasm/forbiddenAdapter";
 import { loadWasmModule } from "../wasm/loader";
@@ -44,12 +45,15 @@ const problems = problemsJson as EarlyMateProblem[];
 
 /** 時間切れにならない上限。 */
 const AMPLE_MS = 60_000;
+/** 反撃の四の検査の内側の探索も、時間切れにしない（高負荷時に結果が揺れないように）。 */
+const AMPLE_COUNTER_FOUR = counterFourSearchLimitsWithTime(AMPLE_MS);
 const AMPLE: EarlyMateLimits = {
   ...EARLY_MATE_LIMITS,
   miseVcf: { ...EARLY_MATE_LIMITS.miseVcf, timeLimit: AMPLE_MS },
   vcf: { ...EARLY_MATE_LIMITS.vcf, timeLimit: AMPLE_MS },
   vct: { ...EARLY_MATE_LIMITS.vct, timeLimit: AMPLE_MS },
   verifyMs: AMPLE_MS,
+  counterFour: AMPLE_COUNTER_FOUR,
   prolongMs: AMPLE_MS,
 };
 
@@ -80,7 +84,14 @@ describe("verifyLine", () => {
       const found = wasmFindVCTSequence(engine, board, attacker, AMPLE.vct);
       expect(fmt(found?.sequence ?? null)).toBe("I8 K8 H7 G6 I7 K7 H6 H4 K9");
       expect(
-        verifyLine(board, attacker, found?.sequence ?? [], engine, AMPLE_MS),
+        verifyLine(
+          board,
+          attacker,
+          found?.sequence ?? [],
+          engine,
+          AMPLE_MS,
+          AMPLE_COUNTER_FOUR,
+        ),
       ).toBe(false);
     });
   });
@@ -92,9 +103,16 @@ describe("verifyLine", () => {
     at(`${problem?.moves} ${mistake?.move}`, (board, attacker) => {
       const line = findWin(board, attacker, engine, AMPLE);
       expect(line).not.toBeNull();
-      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
-        true,
-      );
+      expect(
+        verifyLine(
+          board,
+          attacker,
+          line ?? [],
+          engine,
+          AMPLE_MS,
+          AMPLE_COUNTER_FOUR,
+        ),
+      ).toBe(true);
       expect(verifyLine(board, attacker, line ?? [], engine, 0)).toBe(false);
     });
   });
@@ -103,7 +121,9 @@ describe("verifyLine", () => {
     at(BROKEN_HISTORY, (board, attacker) => {
       const line = "I8 K8 H7 G6 I7 K7 H6 H4 K9".split(" ").map(parseMove);
       expect(isWellFormedLine(board, attacker, line)).toBe(true);
-      expect(verifyLine(board, attacker, line, engine, AMPLE_MS)).toBe(false);
+      expect(
+        verifyLine(board, attacker, line, engine, AMPLE_MS, AMPLE_COUNTER_FOUR),
+      ).toBe(false);
     });
   });
 
@@ -112,7 +132,9 @@ describe("verifyLine", () => {
     at("H8 A1 I8 A2 J8 A3 B15 A4", (board, attacker) => {
       const line = [parseMove("K8")];
       expect(isWellFormedLine(board, attacker, line)).toBe(false);
-      expect(verifyLine(board, attacker, line, engine, AMPLE_MS)).toBe(false);
+      expect(
+        verifyLine(board, attacker, line, engine, AMPLE_MS, AMPLE_COUNTER_FOUR),
+      ).toBe(false);
       // 止めれば通る
       expect(isWellFormedLine(board, attacker, [parseMove("A5")])).toBe(true);
     });
@@ -138,7 +160,9 @@ describe("verifyLine: 相手の四を残す手順", () => {
     at(COUNTER_FOUR_HISTORY, (board, attacker) => {
       expect(attacker).toBe("black");
       const line = ["J10", "K11", "G10"].map(parseMove);
-      expect(verifyLine(board, attacker, line, engine, AMPLE_MS)).toBe(false);
+      expect(
+        verifyLine(board, attacker, line, engine, AMPLE_MS, AMPLE_COUNTER_FOUR),
+      ).toBe(false);
     });
   });
 
@@ -146,7 +170,9 @@ describe("verifyLine: 相手の四を残す手順", () => {
     // 白: H9 I9 J9 K9（両端が空いた四）。黒が G9 を止めても、白 L9 で五
     at("H8 H9 I8 I9 A1 J9 C1 K9", (board, attacker) => {
       const line = ["G9", "L9", "J8"].map(parseMove);
-      expect(verifyLine(board, attacker, line, engine, AMPLE_MS)).toBe(false);
+      expect(
+        verifyLine(board, attacker, line, engine, AMPLE_MS, AMPLE_COUNTER_FOUR),
+      ).toBe(false);
     });
   });
 
@@ -185,9 +211,16 @@ describe("findWin", () => {
       expect(line).not.toBeNull();
       // 攻め手で終わる（長さが奇数）
       expect((line ?? []).length % 2).toBe(1);
-      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
-        true,
-      );
+      expect(
+        verifyLine(
+          board,
+          attacker,
+          line ?? [],
+          engine,
+          AMPLE_MS,
+          AMPLE_COUNTER_FOUR,
+        ),
+      ).toBe(true);
     });
   });
 
@@ -197,9 +230,16 @@ describe("findWin", () => {
     at(BROKEN_HISTORY, (board, attacker) => {
       const line = findWin(board, attacker, engine, AMPLE);
       expect(line).not.toBeNull();
-      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
-        true,
-      );
+      expect(
+        verifyLine(
+          board,
+          attacker,
+          line ?? [],
+          engine,
+          AMPLE_MS,
+          AMPLE_COUNTER_FOUR,
+        ),
+      ).toBe(true);
     });
   });
 
@@ -225,9 +265,16 @@ describe("findHintLine（ヒントの探索）", () => {
       });
       expect(line).not.toBeNull();
       expect((line ?? []).length % 2).toBe(1);
-      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
-        true,
-      );
+      expect(
+        verifyLine(
+          board,
+          attacker,
+          line ?? [],
+          engine,
+          AMPLE_MS,
+          AMPLE_COUNTER_FOUR,
+        ),
+      ).toBe(true);
     });
   });
 
@@ -281,9 +328,16 @@ describe("両ミセからの勝ち", () => {
       // 攻め手で終わる（長さが奇数）
       expect((line ?? []).length).toBeGreaterThanOrEqual(3);
       expect((line ?? []).length % 2).toBe(1);
-      expect(verifyLine(board, attacker, line ?? [], engine, AMPLE_MS)).toBe(
-        true,
-      );
+      expect(
+        verifyLine(
+          board,
+          attacker,
+          line ?? [],
+          engine,
+          AMPLE_MS,
+          AMPLE_COUNTER_FOUR,
+        ),
+      ).toBe(true);
     });
   });
 });
