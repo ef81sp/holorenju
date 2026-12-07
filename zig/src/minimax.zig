@@ -421,7 +421,50 @@ const ThreatProbeResult = struct {
     nodes: u32,
     /// VCT 探索が上限（時間 or ノード）で打ち切られたか（VCT 子 limiter の `tripped`）
     vct_cap_hit: bool = false,
+    /// 時間の上限で打ち切られたか（ノード上限での打ち切りは含まない）。時間で切れた
+    /// 「見つからない」は、残り時間しだいで変わるのでキャッシュしない
+    time_cut: bool = false,
 };
+
+/// 時間の上限で打ち切られたか（ノード上限に達していれば、ノードでの打ち切りとみなす）
+fn cutByTime(limiter: *const vcf_mod.TimeLimiter) bool {
+    return limiter.tripped and !(limiter.max_nodes > 0 and limiter.nodes >= limiter.max_nodes);
+}
+
+// =============================================================================
+// 脅威プローブのキャッシュ
+//
+// 反復深化と再探索で、同じ局面を同じ予算で何度もプローブする（決定的モード 4 局で
+// プローブの 38%、プローブノードの 63% が同じキーの再実行で、結果はすべて初回と一致）。
+// プローブの結果は盤・手番・予算の段（depth 3 / 4 以上）・防御ノードかどうかで決まる。
+// 予算の方針（時間・決定的）は探索 1 回の間は変わらないので、探索ごとに世代を進めて
+// 前の探索のエントリを無効にする。有効にするのは `findBestMoveIterative` の間だけ。
+// =============================================================================
+
+const PROBE_CACHE_SIZE: usize = 1 << 16;
+
+const ProbeCacheEntry = struct {
+    key: u64 = 0,
+    generation: u32 = 0,
+    result: ThreatProbeResult = .{ .move = null, .nodes = 0 },
+};
+
+var probe_cache: [PROBE_CACHE_SIZE]ProbeCacheEntry = [_]ProbeCacheEntry{.{}} ** PROBE_CACHE_SIZE;
+var probe_cache_generation: u32 = 0;
+/// `findBestMoveIterative` の間だけ true（ほかの入口では予算の方針が揃う保証がない）
+pub var probe_cache_active: bool = false;
+
+/// 新しい探索の開始。前の探索のエントリを無効にする（世代 0 は「空」に使う）
+pub fn newProbeCacheGeneration() void {
+    probe_cache_generation +%= 1;
+    if (probe_cache_generation == 0) probe_cache_generation = 1;
+}
+
+fn probeCacheKey(hash: u64, is_maximizing: bool, depth: u8) u64 {
+    return hash ^
+        (if (is_maximizing) @as(u64, 0x9E3779B97F4A7C15) else 0) ^
+        (if (depth >= 4) @as(u64, 0xC2B2AE3D27D4EB4F) else 0);
+}
 
 /// 脅威プローブ: 手番側のVCF/VCTをチェック
 /// VCF/VCTが見つかれば初手を返す
@@ -451,15 +494,16 @@ fn threatProbe(
 
     // VCF探索（軽量・常にチェック）。VCFは受け一意で偽陽性が出にくいため常に lenient。
     var vcf_budget = parent.child(budget.vcf_time, budget.vcf_nodes);
-    if (vcf_budget.exceeded()) return .{ .move = null, .nodes = parent.nodes };
+    if (vcf_budget.exceeded()) return .{ .move = null, .nodes = parent.nodes, .time_cut = cutByTime(&vcf_budget) };
     const vcf_move = vcf_mod.findVCFMoveWithLimiter(cells, color, budget.vcf_depth, &vcf_budget);
     parent.charge(vcf_budget.nodes);
     if (vcf_move) |m| return .{ .move = m, .nodes = parent.nodes };
+    const vcf_time_cut = cutByTime(&vcf_budget);
 
     // VCT探索（予算が許す場合のみ）
     if (budget.vct_depth > 0) {
         var vct_budget = parent.child(budget.vct_time, budget.vct_nodes);
-        if (vct_budget.exceeded()) return .{ .move = null, .nodes = parent.nodes };
+        if (vct_budget.exceeded()) return .{ .move = null, .nodes = parent.nodes, .time_cut = true };
         const vct_move = vct_mod.findVCTMoveWithLimiter(
             cells,
             color,
@@ -469,10 +513,37 @@ fn threatProbe(
         );
         parent.charge(vct_budget.nodes);
         if (vct_move) |m| return .{ .move = m, .nodes = parent.nodes, .vct_cap_hit = vct_budget.tripped };
-        return .{ .move = null, .nodes = parent.nodes, .vct_cap_hit = vct_budget.tripped };
+        return .{ .move = null, .nodes = parent.nodes, .vct_cap_hit = vct_budget.tripped, .time_cut = vcf_time_cut or cutByTime(&vct_budget) };
     }
 
-    return .{ .move = null, .nodes = parent.nodes };
+    return .{ .move = null, .nodes = parent.nodes, .time_cut = vcf_time_cut };
+}
+
+/// `threatProbe` をキャッシュ越しに呼ぶ。命中しても消費ノードは初回と同じ値を返す
+/// （決定的モードのノード計上を変えないため）。
+fn cachedThreatProbe(
+    cells: []Cell,
+    hash: u64,
+    is_maximizing: bool,
+    color: Cell,
+    minimax_depth: u8,
+    no_time_limit: bool,
+    search_deadline: u32,
+    policy: budget_mod.BudgetPolicy,
+) ThreatProbeResult {
+    if (!probe_cache_active) {
+        return threatProbe(cells, color, minimax_depth, no_time_limit, !is_maximizing, search_deadline, policy);
+    }
+    const key = probeCacheKey(hash, is_maximizing, minimax_depth);
+    const slot = &probe_cache[@as(usize, @truncate(key & (PROBE_CACHE_SIZE - 1)))];
+    if (slot.generation == probe_cache_generation and slot.key == key) {
+        return slot.result;
+    }
+    const result = threatProbe(cells, color, minimax_depth, no_time_limit, !is_maximizing, search_deadline, policy);
+    if (result.move != null or !result.time_cut) {
+        slot.* = .{ .key = key, .generation = probe_cache_generation, .result = result };
+    }
+    return result;
 }
 
 // =============================================================================
@@ -622,12 +693,13 @@ pub fn minimaxWithTT(
     // =========================================================================
     if (threat_probe_enabled and depth >= 3) {
         // !is_maximizing = 相手手番ノード = 自分の被詰み判定 → strict で幻を棄却。
-        const probe = threatProbe(
+        const probe = cachedThreatProbe(
             cells,
+            hash,
+            is_maximizing,
             current_color,
             depth,
             ctx.no_time_limit,
-            !is_maximizing,
             ctx.deadline,
             ctx.budget,
         );
@@ -765,12 +837,19 @@ pub fn minimaxWithTT(
         {
             const futility_margins = if (is_maximizing) FUTILITY_MARGINS_SELF else FUTILITY_MARGINS_OPPONENT;
             const futility_margin = futility_margins[depth];
+            // 相手の脅威は着手前の盤だけで決まり、ノード内の全候補で同じ。候補生成で
+            // 計算済みのものを渡す（渡さないと候補ごとに盤全体を走査し直す）。
+            var futility_opts = ctx.eval_options;
+            if (sort_result.precomputed_threats) |threats_before| {
+                futility_opts.has_precomputed_threats = true;
+                futility_opts.precomputed_threats = threats_before;
+            }
             const static_eval = position_eval.evaluatePosition(
                 cells,
                 move.row,
                 move.col,
                 current_color,
-                ctx.eval_options,
+                futility_opts,
             );
             // static_eval は手番側（current_color）から見た手の価値。相手番（最小化）では
             // 相手にとって弱い手（-static_eval が大きい＝自分に有利なまま）を刈る。

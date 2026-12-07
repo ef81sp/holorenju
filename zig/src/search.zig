@@ -695,6 +695,12 @@ pub fn findBestMoveIterative(
 
     // 新しい探索開始
     tt_mod.global_tt.newGeneration();
+    minimax.newProbeCacheGeneration();
+    minimax.probe_cache_active = true;
+    defer minimax.probe_cache_active = false;
+    // 探索の間はビットボードが盤と同期しているので、禁手判定の足切りを使える
+    forbidden.search_prefilter = true;
+    defer forbidden.search_prefilter = false;
 
     // ビットボード・LUT・インクリメンタル評価状態の初期化
     // initFromBoard は内部で ll.init() / bitboard.initFromCells を呼ぶ

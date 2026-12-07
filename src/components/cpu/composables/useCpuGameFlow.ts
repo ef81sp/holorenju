@@ -19,6 +19,7 @@ import type { CoachFlowStone } from "@/types/coach";
 import type { BattleResult, CpuDifficulty } from "@/types/cpu";
 import type { Position } from "@/types/game";
 
+import { fallbackPosition } from "@/logic/cpu/core/boardUtils";
 import { isForbiddenForBlack } from "@/logic/cpu/wasm/forbiddenAdapter";
 import { formatMove } from "@/logic/gameRecordParser";
 import { useAppStore } from "@/stores/appStore";
@@ -110,6 +111,11 @@ export interface UseCpuGameFlowReturn {
   handlePlaceStone: (position: Position) => void;
   /** CPUの着手処理（Web Worker経由） */
   cpuMove: () => Promise<void>;
+  /**
+   * 待ったが押せるか。プレイヤーの手番か終局後で、CPU の思考中・指導中でないとき。
+   * CPU の手番（演出待ち・思考・最小待機・承認セリフの間）は押せない
+   */
+  canUndoNow: ComputedRef<boolean>;
   /** 待った（2手戻す） */
   handleUndo: () => void;
   /** もう一度（リマッチ） */
@@ -176,6 +182,19 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       coachFlow.isActive.value,
   );
 
+  // 待ったが押せるか。CPU の手番に戻すと、待っていた CPU の手と戻した後の CPU の手が
+  // 両方盤に置かれる（worker の応答から最小待機が終わるまでは isThinking が false）
+  const canUndoNow = computed(
+    () =>
+      cpuGameStore.canUndo &&
+      (cpuGameStore.isPlayerTurn || cpuGameStore.isGameOver) &&
+      !isThinking.value &&
+      !coachFlow.isActive.value,
+  );
+
+  // CPU の手の要求の世代。対局をやり直したら進め、前の対局への応答を捨てる
+  let cpuMoveGeneration = 0;
+
   // 珠型オプションの構築
   function buildOpeningOption():
     | { jushu: string; fixedDirection: boolean }
@@ -194,6 +213,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       return;
     }
 
+    cpuMoveGeneration++;
     const opening = buildOpeningOption();
     cpuGameStore.startGame(
       appStore.cpuDifficulty,
@@ -266,6 +286,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     if (cpuGameStore.isGameOver) {
       return;
     }
+    const generation = ++cpuMoveGeneration;
 
     // 思考中セリフを表示
     showDialogue("cpuThinking");
@@ -274,6 +295,9 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     await new Promise<void>((resolve) => {
       setTimeout(resolve, CPU_THINKING_INTRO_MS);
     });
+    if (generation !== cpuMoveGeneration) {
+      return;
+    }
 
     // Worker経由でAIに着手をリクエスト
     const response = await requestMove(
@@ -282,14 +306,29 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
       cpuGameStore.difficulty,
       preferencesStore.fastCpuMove,
     );
+    // 待つ間に対局をやり直した（前の盤への手は置かない）
+    if (generation !== cpuMoveGeneration) {
+      return;
+    }
 
     // Phase 2: この解決点と applyCpuMove の間に coach 分岐（保留/解放/破棄）が入る
     applyCpuMove(response.position);
   }
 
   // CPU応手を盤面へ適用する（Phase 2 の差し替え点）
-  function applyCpuMove(position: Position): void {
-    cpuGameStore.addMove(position, cpuGameStore.currentTurn);
+  function applyCpuMove(proposed: Position): void {
+    const color = cpuGameStore.currentTurn;
+    let position = proposed;
+    // 置けない手（埋まった点）なら、空いている点に打つ。打たずに返すと手番が CPU の
+    // まま残り、待ったも押せずに対局が止まる
+    if (!cpuGameStore.addMove(position, color)) {
+      const fallback = fallbackPosition(boardStore.board);
+      console.error("CPU の手が置けない:", proposed, "→", fallback);
+      if (!fallback || !cpuGameStore.addMove(fallback, color)) {
+        return;
+      }
+      position = fallback;
+    }
     audioStore.playSfx("stone-place");
     getBoardAnnouncer()?.announceCpuMove(position);
 
@@ -349,7 +388,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
 
   // 待った機能（2手戻す）。coach 介入中は不可（介入の打ち直しを使う）。
   function handleUndo(): void {
-    if (!cpuGameStore.canUndo || isThinking.value || coachFlow.isActive.value) {
+    if (!canUndoNow.value) {
       return;
     }
     hideCutin();
@@ -403,6 +442,7 @@ export function useCpuGameFlow(deps: UseCpuGameFlowDeps): UseCpuGameFlowReturn {
     startGame,
     handlePlaceStone,
     cpuMove,
+    canUndoNow,
     handleUndo,
     handleRematch,
     handleOpenReview,

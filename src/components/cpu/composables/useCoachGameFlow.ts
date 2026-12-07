@@ -420,9 +420,14 @@ export function useCoachGameFlow(
       );
       showCoachMessage({ text: approval.text, emotion: approval.emotion });
       // 承認セリフを一定時間見せてから CPU が着手する（即上書きを防ぐ）。
+      // 待つ間に打ち切られたら（もう一度・戻る）、CPU は打たない。
+      const generation = activeGeneration;
       await new Promise<void>((resolve) => {
         setTimeout(resolve, APPROVAL_LINGER_MS);
       });
+      if (generation !== activeGeneration) {
+        return;
+      }
       await plainCpuMove();
       return;
     }

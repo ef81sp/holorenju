@@ -78,7 +78,14 @@ function firstVerified(
     if (
       line &&
       line.length > 0 &&
-      verifyLine(board, attacker, line, engine, limits.verifyMs)
+      verifyLine(
+        board,
+        attacker,
+        line,
+        engine,
+        limits.verifyMs,
+        limits.counterFour,
+      )
     ) {
       return line;
     }
@@ -168,7 +175,14 @@ function prolonged(
     },
     line,
   );
-  return verifyLine(board, attacker, longer, engine, limits.verifyMs)
+  return verifyLine(
+    board,
+    attacker,
+    longer,
+    engine,
+    limits.verifyMs,
+    limits.counterFour,
+  )
     ? longer
     : line;
 }
