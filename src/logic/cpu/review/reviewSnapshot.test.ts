@@ -49,6 +49,10 @@ import {
   type ForcedLossCheckOptions,
 } from "./forcedLossCheck";
 import { detectForcedWin } from "./forcedWinDetection";
+import {
+  type ForcedWinSearchLimits,
+  REVIEW_FORCED_WIN_LIMITS,
+} from "./reviewConstants";
 
 // 決定的設定: timeLimit を Infinity にして探索を node/maxDepth のみで打ち切る
 const DETERMINISTIC_LOSS_OPTIONS: ForcedLossCheckOptions = {
@@ -57,16 +61,41 @@ const DETERMINISTIC_LOSS_OPTIONS: ForcedLossCheckOptions = {
   vctOptions: { ...FORCED_LOSS_VCT_OPTIONS, timeLimit: Infinity },
 };
 
+/**
+ * detectForcedWin の決定的設定。VCT は直接探索がノード上限で確定する局面だけを置く
+ * （初手ごとの fallback には 1 手あたりの時間上限が別にあり、決定的にできない）。
+ * mise-vcf-#18 は修正（VCF の根で受ける側の五点を見る）後に VCT（直接）で約 2 秒かかり、
+ * 既定の 10 秒上限のままでは高負荷時に打ち切られて結果が変わった。
+ */
+const DETERMINISTIC_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
+  vcf: { ...REVIEW_FORCED_WIN_LIMITS.vcf, timeLimit: Infinity },
+  miseVcf: {
+    vcfOptions: {
+      ...REVIEW_FORCED_WIN_LIMITS.miseVcf.vcfOptions,
+      timeLimit: Infinity,
+    },
+    timeLimit: Infinity,
+  },
+  vct: { ...REVIEW_FORCED_WIN_LIMITS.vct, timeLimit: Infinity },
+};
+
 /** コーパス: 速攻確定する forcing 局面に厳選（決定性＋CI速度の前提） */
 const CORPUS: { name: string; record: string; moveCount: number }[] = [
   {
-    // #18 Mise-VCF 局面（44手目=白番、G6 ミセ手で追詰）
+    // #18 局面（44手目=白番）。以前は G6 ミセ手の追詰としていたが、受け I4 で黒に五点 I3 が
+    // できるので不成立。現在は M7 からの追い詰め（Rapfi でも白勝ち）
     name: "mise-vcf-#18",
     record:
       "H8 H9 I9 I8 G7 F6 G10 G9 F9 H11 H7 F7 F10 G8 I10 H10 K11 J10 " +
       "F8 K9 I11 I13 H6 E9 F11 F12 I5 J4 G5 H5 I7 J8 J6 J7 K7 L8 " +
       "F4 E3 G3 H4 I6 K6 L5",
     moveCount: 43,
+  },
+  {
+    // Mise-VCF 局面（13手目=黒番、G7 ミセ手から四追い）
+    name: "mise-vcf-12",
+    record: "H8 I9 I7 G9 J8 H10 H6 K9 H7 H9 J9 I10",
+    moveCount: 12,
   },
   {
     // 被追い詰め多数の白番棋譜（reference_review_test_kifu）。複数手数で凍結
@@ -165,7 +194,14 @@ await preloadThreatWasm();
 describe("review 戦術出力スナップショット (#37 P0)", () => {
   it.each(CORPUS)("detectForcedWin: $name", ({ record, moveCount }) => {
     const { board, nextColor } = createBoardFromRecord(record, moveCount);
-    const r = detectForcedWin(board, nextColor, false, false, engine);
+    const r = detectForcedWin(
+      board,
+      nextColor,
+      false,
+      false,
+      engine,
+      DETERMINISTIC_FORCED_WIN_LIMITS,
+    );
     const snapshot = {
       forcedWinType: r.forcedWinType ?? null,
       doubleMiseBestMove: r.doubleMiseBestMove,

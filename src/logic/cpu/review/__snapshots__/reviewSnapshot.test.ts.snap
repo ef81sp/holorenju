@@ -10,6 +10,16 @@ exports[`review 図形プリミティブ出力スナップショット (#43 PR-3
 ]
 `;
 
+exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): mise-vcf-12 1`] = `
+[
+  {
+    "col": 8,
+    "row": 4,
+    "type": "double-three",
+  },
+]
+`;
+
 exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): white29-m20 1`] = `[]`;
 
 exports[`review 図形プリミティブ出力スナップショット (#43 PR-3 安全網) > detectWhiteWinningPattern (全空き点): white29-m24 1`] = `[]`;
@@ -47,6 +57,8 @@ exports[`review 図形プリミティブ出力スナップショット (#43 PR-3
 `;
 
 exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: mise-vcf-#18 1`] = `[]`;
+
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: mise-vcf-12 1`] = `[]`;
 
 exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > annotateFukumiMoves: white29-m20 1`] = `
 [
@@ -107,6 +119,8 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 `;
 
 exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: mise-vcf-#18 1`] = `[]`;
+
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: mise-vcf-12 1`] = `[]`;
 
 exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > checkCandidateForcedLoss: white29-m20 1`] = `
 [
@@ -201,6 +215,15 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > counterThreatGuards: mise-vcf-12 1`] = `
+{
+  "hasFourThreeOpponent": false,
+  "hasFourThreeSelf": false,
+  "hasOpenThreeOpponent": false,
+  "hasOpenThreeSelf": false,
+}
+`;
+
 exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > counterThreatGuards: white29-m20 1`] = `
 {
   "hasFourThreeOpponent": false,
@@ -235,6 +258,30 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
         "row": 11,
       },
     ],
+    "fours": [],
+    "mises": [],
+    "openFours": [],
+    "openThrees": [],
+  },
+}
+`;
+
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > detectOpponentThreats: mise-vcf-12 1`] = `
+{
+  "opponent": {
+    "doubleThrees": [
+      {
+        "col": 8,
+        "row": 4,
+      },
+    ],
+    "fours": [],
+    "mises": [],
+    "openFours": [],
+    "openThrees": [],
+  },
+  "self": {
+    "doubleThrees": [],
     "fours": [],
     "mises": [],
     "openFours": [],
@@ -298,6 +345,13 @@ exports[`review 戦術プリミティブ出力スナップショット (#37 P3 �
 }
 `;
 
+exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > findDoubleMiseMoves: mise-vcf-12 1`] = `
+{
+  "opponent": [],
+  "self": [],
+}
+`;
+
 exports[`review 戦術プリミティブ出力スナップショット (#37 P3 安全網) > findDoubleMiseMoves: white29-m20 1`] = `
 {
   "opponent": [],
@@ -321,32 +375,52 @@ exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss:
 {
   "sequence": [
     {
-      "col": 6,
-      "row": 9,
-    },
-    {
       "col": 8,
       "row": 11,
     },
+  ],
+  "type": "double-three",
+}
+`;
+
+exports[`review 戦術出力スナップショット (#37 P0) > checkForcedLoss: mise-vcf-12 1`] = `
+{
+  "sequence": [
     {
-      "col": 4,
-      "row": 7,
+      "col": 6,
+      "row": 8,
     },
     {
-      "col": 3,
-      "row": 6,
-    },
-    {
-      "col": 4,
-      "row": 9,
-    },
-    {
-      "col": 3,
-      "row": 10,
+      "col": 9,
+      "row": 8,
     },
     {
       "col": 4,
       "row": 8,
+    },
+    {
+      "col": 5,
+      "row": 8,
+    },
+    {
+      "col": 6,
+      "row": 10,
+    },
+    {
+      "col": 5,
+      "row": 11,
+    },
+    {
+      "col": 7,
+      "row": 11,
+    },
+    {
+      "col": 7,
+      "row": 10,
+    },
+    {
+      "col": 5,
+      "row": 9,
     },
   ],
   "type": "mise-vcf",
@@ -642,13 +716,17 @@ exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin:
   "doubleMiseMoves": [],
   "forcedWin": {
     "firstMove": {
-      "col": 6,
-      "row": 9,
+      "col": 12,
+      "row": 8,
     },
     "isForbiddenTrap": false,
     "sequence": [
       {
-        "col": 6,
+        "col": 12,
+        "row": 8,
+      },
+      {
+        "col": 13,
         "row": 9,
       },
       {
@@ -656,36 +734,24 @@ exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin:
         "row": 11,
       },
       {
-        "col": 4,
-        "row": 7,
+        "col": 10,
+        "row": 11,
       },
       {
-        "col": 3,
-        "row": 6,
-      },
-      {
-        "col": 4,
+        "col": 6,
         "row": 9,
-      },
-      {
-        "col": 3,
-        "row": 10,
-      },
-      {
-        "col": 4,
-        "row": 8,
       },
     ],
     "tree": {
       "attackerMove": {
-        "col": 6,
-        "row": 9,
+        "col": 12,
+        "row": 8,
       },
       "defenses": [
         {
           "defenderMove": {
-            "col": 4,
-            "row": 7,
+            "col": 13,
+            "row": 9,
           },
           "next": {
             "attackerMove": {
@@ -693,6 +759,155 @@ exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin:
               "row": 11,
             },
             "defenses": [
+              {
+                "defenderMove": {
+                  "col": 4,
+                  "row": 7,
+                },
+                "next": {
+                  "attackerMove": {
+                    "col": 10,
+                    "row": 11,
+                  },
+                  "defenses": [],
+                },
+              },
+              {
+                "defenderMove": {
+                  "col": 6,
+                  "row": 9,
+                },
+                "next": {
+                  "attackerMove": {
+                    "col": 6,
+                    "row": 11,
+                  },
+                  "defenses": [
+                    {
+                      "defenderMove": {
+                        "col": 10,
+                        "row": 11,
+                      },
+                      "next": {
+                        "attackerMove": {
+                          "col": 12,
+                          "row": 7,
+                        },
+                        "defenses": [
+                          {
+                            "defenderMove": {
+                              "col": 10,
+                              "row": 7,
+                            },
+                            "next": {
+                              "attackerMove": {
+                                "col": 4,
+                                "row": 9,
+                              },
+                              "defenses": [
+                                {
+                                  "defenderMove": {
+                                    "col": 3,
+                                    "row": 10,
+                                  },
+                                  "next": {
+                                    "attackerMove": {
+                                      "col": 9,
+                                      "row": 10,
+                                    },
+                                    "defenses": [
+                                      {
+                                        "defenderMove": {
+                                          "col": 11,
+                                          "row": 8,
+                                        },
+                                        "next": {
+                                          "attackerMove": {
+                                            "col": 7,
+                                            "row": 12,
+                                          },
+                                          "defenses": [
+                                            {
+                                              "defenderMove": {
+                                                "col": 6,
+                                                "row": 13,
+                                              },
+                                              "next": {
+                                                "attackerMove": {
+                                                  "col": 5,
+                                                  "row": 10,
+                                                },
+                                                "defenses": [],
+                                              },
+                                            },
+                                          ],
+                                        },
+                                      },
+                                    ],
+                                  },
+                                },
+                              ],
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+              {
+                "defenderMove": {
+                  "col": 6,
+                  "row": 11,
+                },
+                "next": {
+                  "attackerMove": {
+                    "col": 6,
+                    "row": 9,
+                  },
+                  "defenses": [],
+                },
+              },
+              {
+                "defenderMove": {
+                  "col": 10,
+                  "row": 11,
+                },
+                "next": {
+                  "attackerMove": {
+                    "col": 6,
+                    "row": 9,
+                  },
+                  "defenses": [],
+                },
+              },
+              {
+                "defenderMove": {
+                  "col": 11,
+                  "row": 11,
+                },
+                "next": {
+                  "attackerMove": {
+                    "col": 10,
+                    "row": 10,
+                  },
+                  "defenses": [
+                    {
+                      "defenderMove": {
+                        "col": 13,
+                        "row": 7,
+                      },
+                      "next": {
+                        "attackerMove": {
+                          "col": 6,
+                          "row": 9,
+                        },
+                        "defenses": [],
+                      },
+                    },
+                  ],
+                },
+              },
               {
                 "defenderMove": {
                   "col": 9,
@@ -709,39 +924,141 @@ exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin:
             ],
           },
         },
+      ],
+    },
+  },
+  "forcedWinType": "vct",
+}
+`;
+
+exports[`review 戦術出力スナップショット (#37 P0) > detectForcedWin: mise-vcf-12 1`] = `
+{
+  "doubleMiseBestMove": null,
+  "doubleMiseMoves": [],
+  "forcedWin": {
+    "firstMove": {
+      "col": 6,
+      "row": 8,
+    },
+    "isForbiddenTrap": false,
+    "sequence": [
+      {
+        "col": 6,
+        "row": 8,
+      },
+      {
+        "col": 9,
+        "row": 8,
+      },
+      {
+        "col": 4,
+        "row": 8,
+      },
+      {
+        "col": 5,
+        "row": 8,
+      },
+      {
+        "col": 6,
+        "row": 10,
+      },
+      {
+        "col": 5,
+        "row": 11,
+      },
+      {
+        "col": 7,
+        "row": 11,
+      },
+      {
+        "col": 7,
+        "row": 10,
+      },
+      {
+        "col": 5,
+        "row": 9,
+      },
+    ],
+    "tree": {
+      "attackerMove": {
+        "col": 6,
+        "row": 8,
+      },
+      "defenses": [
         {
           "defenderMove": {
-            "col": 8,
-            "row": 11,
+            "col": 5,
+            "row": 8,
           },
           "next": {
             "attackerMove": {
-              "col": 4,
-              "row": 7,
+              "col": 9,
+              "row": 8,
             },
             "defenses": [
               {
                 "defenderMove": {
-                  "col": 3,
-                  "row": 6,
+                  "col": 10,
+                  "row": 8,
                 },
                 "next": {
                   "attackerMove": {
-                    "col": 4,
-                    "row": 9,
+                    "col": 9,
+                    "row": 5,
+                  },
+                  "defenses": [],
+                },
+              },
+            ],
+          },
+        },
+        {
+          "defenderMove": {
+            "col": 9,
+            "row": 8,
+          },
+          "next": {
+            "attackerMove": {
+              "col": 4,
+              "row": 8,
+            },
+            "defenses": [
+              {
+                "defenderMove": {
+                  "col": 5,
+                  "row": 8,
+                },
+                "next": {
+                  "attackerMove": {
+                    "col": 6,
+                    "row": 10,
                   },
                   "defenses": [
                     {
                       "defenderMove": {
-                        "col": 3,
-                        "row": 10,
+                        "col": 5,
+                        "row": 11,
                       },
                       "next": {
                         "attackerMove": {
-                          "col": 4,
-                          "row": 8,
+                          "col": 7,
+                          "row": 11,
                         },
-                        "defenses": [],
+                        "defenses": [
+                          {
+                            "defenderMove": {
+                              "col": 7,
+                              "row": 10,
+                            },
+                            "next": {
+                              "attackerMove": {
+                                "col": 5,
+                                "row": 9,
+                              },
+                              "defenses": [],
+                            },
+                          },
+                        ],
                       },
                     },
                   ],

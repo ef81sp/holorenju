@@ -263,6 +263,11 @@ pub fn findMiseVCFMoveWithParent(cells: []Cell, color: Cell, parent: *vcf.TimeLi
         return null;
     }
 
+    // 相手がすでに五点を持つ場合、ミセ手（四でない）を打てば相手が五を作るのでスキップ
+    if (quiescence.hasFivePoint(cells, opponent)) {
+        return null;
+    }
+
     // 相手にミセ手（四三が作れる手）がある場合、ミセの強制応手の前提が崩れるためスキップ
     if (vct.hasFourThreeAvailable(cells, opponent)) {
         return null;
@@ -438,6 +443,11 @@ pub fn findMiseVCFSequence(
 
     // 相手に活三がある場合、ミセ手の強制応手の前提が崩れるためスキップ
     if (vct.hasOpenThree(cells, opponent)) {
+        return result;
+    }
+
+    // 相手がすでに五点を持つ場合、ミセ手（四でない）を打てば相手が五を作るのでスキップ
+    if (quiescence.hasFivePoint(cells, opponent)) {
         return result;
     }
 
@@ -818,7 +828,7 @@ test "findMiseVCFSequence: 空盤面では不成立" {
     try testing.expect(!result.found);
 }
 
-test "findMiseVCFSequence: collect_branches で三の代替防御を分岐収集 (issue #18)" {
+test "findMiseVCFSequence: 受けの石で相手に五点ができる手順は成立しない (issue #18 の局面)" {
     ll.init();
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     const P = struct {
@@ -876,24 +886,38 @@ test "findMiseVCFSequence: collect_branches で三の代替防御を分岐収集
     P.place(&cells, 'L', 5, B);
     bitboard.initFromCells(&cells);
 
+    // 以前は G6（ミセ手）→ I4 → 白 VCF E8 D9 E6 D5 E7 を返していたが、受け I4 で黒に五点 I3 が
+    // できるので、白の E8 の四に黒は受けずに I3 で五を作る（2026-12-07 VCF の根で受ける側の五点を
+    // 見るよう修正。Rapfi でも白の最善は I3 の止め）
     const result = findMiseVCFSequence(&cells, W, 0, 5000, true);
+    try testing.expect(!result.found);
+}
+
+test "findMiseVCFSequence: collect_branches で三の代替防御を分岐収集し、詰み木を作る (issue #18)" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    // 12 手目局面 H8 I9 I7 G9 J8 H10 H6 K9 H7 H9 J9 I10（黒番、ミセ手 G7）
+    const pts = [_][3]u8{ .{ 7, 7, 1 }, .{ 6, 8, 2 }, .{ 8, 8, 1 }, .{ 6, 6, 2 }, .{ 7, 9, 1 }, .{ 5, 7, 2 }, .{ 9, 7, 1 }, .{ 6, 10, 2 }, .{ 8, 7, 1 }, .{ 6, 7, 2 }, .{ 6, 9, 1 }, .{ 5, 8, 2 } };
+    for (pts) |p| cells[@as(u16, p[0]) * BOARD_SIZE + p[1]] = if (p[2] == 1) .black else .white;
+    bitboard.initFromCells(&cells);
+
+    const result = findMiseVCFSequence(&cells, Cell.black, 0, 5000, true);
     try testing.expect(result.found);
-    // 主筋防御は I4 (col='I'-'A'=8, row=15-4=11)
-    try testing.expectEqual(@as(u8, 8), result.sequence[1].col);
-    try testing.expectEqual(@as(u8, 11), result.sequence[1].row);
-    // 三の代替防御 E8 (col='E'-'A'=4, row=15-8=7) が分岐に含まれること
+    try testing.expectEqual(@as(u8, 8), result.sequence[0].row);
+    try testing.expectEqual(@as(u8, 6), result.sequence[0].col);
+    // 三の代替防御 F7 (row 8, col 5) が分岐に含まれること
     try testing.expect(result.branch_count >= 1);
-    var found_e8 = false;
+    var found_alt = false;
     for (0..result.branch_count) |i| {
         const d = result.branches[i].defense_move;
-        if (d.row == 7 and d.col == 4) {
-            found_e8 = true;
+        if (d.row == 8 and d.col == 5) {
+            found_alt = true;
             // 分岐は M の次手なので defense_index は 1、continuation が存在する
             try testing.expectEqual(@as(u8, 1), result.branches[i].defense_index);
             try testing.expect(result.branches[i].continuation_len >= 1);
         }
     }
-    try testing.expect(found_e8);
+    try testing.expect(found_alt);
 
     // 詰み木の検証（#22）
     try testing.expect(result.tree_root != ft.TREE_TERMINAL);
@@ -922,14 +946,14 @@ test "findMiseVCFSequence: collect_branches で三の代替防御を分岐収集
         node_idx = d.child_node;
     }
     try testing.expectEqual(result.len, k);
-    // E8 が root の代替防御(defenses[1..])として木に存在する
-    var tree_has_e8 = false;
+    // F7 が root の代替防御(defenses[1..])として木に存在する
+    var tree_has_alt = false;
     var di: u16 = 1;
     while (di < root.defense_count) : (di += 1) {
         const d = g_tree_arena.defenses[root.defense_start + di];
-        if (d.defender.row == 7 and d.defender.col == 4) tree_has_e8 = true;
+        if (d.defender.row == 8 and d.defender.col == 5) tree_has_alt = true;
     }
-    try testing.expect(tree_has_e8);
+    try testing.expect(tree_has_alt);
 }
 
 test "findMiseVCFSequence: collect_branches=false では分岐を収集しない" {
@@ -1006,4 +1030,19 @@ test "getCreatedOpenThreeDefenses: 窓外の石が無ければ本物の活三の
     const defenses = getCreatedOpenThreeDefenses(&cells, 7, 6, .black);
     try testing.expect(defenses.contains(7, 4));
     try testing.expect(defenses.contains(7, 8));
+}
+
+test "findMiseVCFSequence: 相手がすでに五点を持つ局面では成立しない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    // 12 手目局面（黒のミセ G7 が成立）に、白の止め四 (0,0)-(0,3)（五点 (0,4)）を足す
+    const pts = [_][3]u8{ .{ 7, 7, 1 }, .{ 6, 8, 2 }, .{ 8, 8, 1 }, .{ 6, 6, 2 }, .{ 7, 9, 1 }, .{ 5, 7, 2 }, .{ 9, 7, 1 }, .{ 6, 10, 2 }, .{ 8, 7, 1 }, .{ 6, 7, 2 }, .{ 6, 9, 1 }, .{ 5, 8, 2 } };
+    for (pts) |p| cells[@as(u16, p[0]) * BOARD_SIZE + p[1]] = if (p[2] == 1) .black else .white;
+    for (0..4) |c| cells[c] = .white;
+    // 黒は (0,4) に打てば白の五点を塞ぎつつ縦の四になる（VCF の根の五点ゲートは通る）。
+    // それでもミセ手 G7 は四でないので、白は受けずに (0,4) で五を作る
+    for (1..4) |r| cells[r * BOARD_SIZE + 4] = .black;
+    try testing.expect(!findMiseVCFSequence(&cells, .black, 0, 5000, false).found);
+    var parent = vcf.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expect(findMiseVCFMoveWithParent(&cells, .black, &parent) == null);
 }
