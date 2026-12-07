@@ -255,6 +255,42 @@ pub fn findFourMoves(cells: []Cell, color: Cell, buf: *[225]Position) u16 {
 // hasVCF
 // =============================================================================
 
+/// 対局の探索の脅威プローブ（`minimax.threatProbe`）の間だけ true にする。true の間は、受ける側の
+/// 五点が 1 つのときの制限を外す（従来の扱い）。VCT の `.lenient/.strict`（反撃の四への耐性）とは別。
+///
+/// 受ける側の五点が 1 つ（止め四）の局面で、その点を塞がない四を勝ちとするのは詰みとして誤り
+/// （受ける側は五を作る）。しかし探索の脅威プローブでは、この誤った「勝ち」が、負けている側の
+/// 苦し紛れの四（相手は止めるだけ）を負けと見なす働きをしていて、水平線効果を抑えていた。
+/// 厳密にすると、固定ノードのベンチ（416 局 × 2 開局集）で −11 / −29 Elo になった
+/// （判定が変わった局面は Rapfi でも負けの局面だった）。五点 2 つ以上だけを厳密にした場合は
+/// 全局一致（2026-12-07）。そこで探索のプローブの中だけ従来どおりにし、根の即決（事前探索の
+/// VCF・ミセ VCF・VCT）や V1c、振り返り・指導対局・問題の詰み判定は厳密にする（即決まで従来どおり
+/// にすると、issue #18 の局面で詰みでないミセ G6 を「詰み」として打つ）。
+pub var probe_ignores_single_defender_five: bool = false;
+
+/// 受ける側がすでに五点を持つ局面での、攻め側の四の制約（VCF の根でだけ見る）
+///
+/// 受ける側は攻め側の四を受けずに五を作れるので、攻め側の手は次に限られる:
+/// 五点が 2 つ以上なら即座の五だけ、1 つならその点に打つ四（受けを兼ねる）だけ
+/// （1 つの場合は `probe_ignores_single_defender_five` の間は制限しない）。
+/// 途中の局面では、受けの石が作る四は反撃の四として別に除いているので、根で見れば足りる。
+const DefenderFives = struct {
+    count: u8,
+    point: u8,
+
+    fn of(cells: []const Cell, defender: Cell) DefenderFives {
+        const fp = quiescence.collectFivePoints(cells, defender, 2);
+        return .{ .count = fp.count, .point = if (fp.count > 0) fp.cells[0] else 0 };
+    }
+
+    /// 五でない四として `move` を打ってよいか
+    fn allowsFour(self: DefenderFives, move: Position) bool {
+        if (self.count == 0) return true;
+        if (self.count >= 2) return false;
+        return probe_ignores_single_defender_five or @as(u16, move.row) * BOARD_SIZE + move.col == self.point;
+    }
+};
+
 /// VCFが成立するかチェック
 pub fn hasVCF(
     cells: []Cell,
@@ -270,6 +306,7 @@ pub fn hasVCF(
     const four_count = findFourMoves(cells, color, &buf);
 
     const opponent = color.opposite();
+    const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
 
     for (0..four_count) |i| {
         const move = buf[i];
@@ -285,6 +322,13 @@ pub fn hasVCF(
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             return true;
+        }
+
+        // 受ける側が五点を持つ: 五でない四は（受けを兼ねる 1 点を除き）勝ちにならない
+        if (!defender_fives.allowsFour(move)) {
+            cells[idx] = .empty;
+            bitboard.removeStone(move.row, move.col);
+            continue;
         }
 
         // 相手の応手（四を止める）
@@ -437,6 +481,7 @@ fn findVCFMoveRecursive(
     const four_count = findFourMoves(cells, color, &buf);
 
     const opponent = color.opposite();
+    const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
 
     // Phase 1: 即勝ちチェック（五連・活四・禁手防御不能）
     const MAX_RECURSIVE = 225;
@@ -458,6 +503,13 @@ fn findVCFMoveRecursive(
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             return move;
+        }
+
+        // 受ける側が五点を持つ: 五でない四は（受けを兼ねる 1 点を除き）勝ちにならない
+        if (!defender_fives.allowsFour(move)) {
+            cells[idx] = .empty;
+            bitboard.removeStone(move.row, move.col);
+            continue;
         }
 
         const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
@@ -630,6 +682,9 @@ pub fn findVCFSequenceFromFirstMove(
     bitboard.initFromCells(cells);
     ll.init();
 
+    // 受ける側がすでに五点を持つなら、初手は五か、その 1 点に打つ四でなければならない
+    const defender_fives = DefenderFives.of(cells, color.opposite());
+
     // 仮配置
     cells[idx] = color;
     bitboard.placeStone(first_move.row, first_move.col, color);
@@ -644,8 +699,8 @@ pub fn findVCFSequenceFromFirstMove(
         return result;
     }
 
-    // 四を作るかチェック
-    if (!quiescence.createsFour(cells, first_move.row, first_move.col, color)) {
+    // 四を作るかチェック（受ける側の五点を塞がない四は、受けずに五を作られる）
+    if (!defender_fives.allowsFour(first_move) or !quiescence.createsFour(cells, first_move.row, first_move.col, color)) {
         cells[idx] = .empty;
         bitboard.removeStone(first_move.row, first_move.col);
         return result;
@@ -735,6 +790,7 @@ fn findVCFSequenceRecursive(
     const four_count = findFourMoves(cells, color, &buf);
 
     const opponent = color.opposite();
+    const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
 
     // Phase 1: 即勝ちチェック
     const MAX_RECURSIVE = 225;
@@ -758,6 +814,13 @@ fn findVCFSequenceRecursive(
             sequence[seq_len.*] = move;
             seq_len.* += 1;
             return true;
+        }
+
+        // 受ける側が五点を持つ: 五でない四は（受けを兼ねる 1 点を除き）勝ちにならない
+        if (!defender_fives.allowsFour(move)) {
+            cells[idx] = .empty;
+            bitboard.removeStone(move.row, move.col);
+            continue;
         }
 
         const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
@@ -1319,4 +1382,81 @@ test "findVCFSequence: グローバル絶対デッドライン超過で即打ち
 
     const result = findVCFSequence(&cells, .black, VCF_MAX_DEPTH, 0, 0);
     try testing.expect(!result.found);
+}
+
+/// 受ける側（黒）の四と、攻め側（白）の三を置く（受ける側の五点の検査用）
+fn setupDefenderFour(cells: []Cell, black_blocked: bool) void {
+    @memset(cells, .empty);
+    // 黒の四 (2,4)-(2,7)。black_blocked なら (2,3) を白で止め、五点は (2,8) だけ
+    for (4..8) |c| cells[2 * BOARD_SIZE + c] = .black;
+    if (black_blocked) cells[2 * BOARD_SIZE + 3] = .white;
+    // 白の活三 (10,5)-(10,7)：(10,4) か (10,8) で活四
+    for (5..8) |c| cells[10 * BOARD_SIZE + c] = .white;
+    bitboard.initFromCells(cells);
+}
+
+test "VCF: 受ける側に五点が 2 つ（活四）あれば、即座の五以外は勝ちにならない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, false);
+    // 白が活四を作っても、黒が先に五を作る
+    try testing.expect(findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) == null);
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expect(!hasVCF(&cells, .white, 0, &limiter, VCF_MAX_DEPTH));
+    try testing.expect(!findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
+
+    // 白に五点があれば、即座の五は勝ち
+    cells[10 * BOARD_SIZE + 8] = .white;
+    bitboard.initFromCells(&cells);
+    const m = findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) orelse return error.TestUnexpectedResult;
+    try testing.expect(m.row == 10 and (m.col == 4 or m.col == 9));
+}
+
+test "VCF: 受ける側の五点が 1 つなら、その点に打つ四だけが続けられる" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, true);
+    // 五点 (2,8) を通らない白の活三だけ: 勝ちにならない
+    try testing.expect(findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) == null);
+
+    // 白の縦の三 (3,8)-(5,8) を足す: (2,8) は黒の五点を塞ぎつつ白の活四
+    for (3..6) |r| cells[r * BOARD_SIZE + 8] = .white;
+    bitboard.initFromCells(&cells);
+    const m = findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) orelse return error.TestUnexpectedResult;
+    try testing.expect(m.row == 2 and m.col == 8);
+    try testing.expect(findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
+}
+
+test "findVCFSequenceFromFirstMove: 受ける側の五点を塞がない初手は、活四でも成立しない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, true); // 黒の五点は (2,8) だけ
+    // 白 (10,4) は活四だが、黒は (2,8) で先に五
+    try testing.expect(!findVCFSequenceFromFirstMove(&cells, .{ .row = 10, .col = 4 }, .white, VCF_MAX_DEPTH, 0, 0).found);
+    // (2,8) を塞ぎつつ四を作る初手なら続けられる
+    for (3..6) |r| cells[r * BOARD_SIZE + 8] = .white;
+    try testing.expect(findVCFSequenceFromFirstMove(&cells, .{ .row = 2, .col = 8 }, .white, VCF_MAX_DEPTH, 0, 0).found);
+    try testing.expect(!findVCFSequenceFromFirstMove(&cells, .{ .row = 10, .col = 4 }, .white, VCF_MAX_DEPTH, 0, 0).found);
+}
+
+test "VCF: 受ける側の五点が 1 つのとき、その点を通らない四は hasVCF / findVCFSequence でも勝ちにならない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, true);
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expect(!hasVCF(&cells, .white, 0, &limiter, VCF_MAX_DEPTH));
+    try testing.expect(!findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
+}
+
+test "VCF: 探索のプローブの間（probe_ignores_single_defender_five）は、受ける側の五点が 1 つでも制限しない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupDefenderFour(&cells, true);
+    const prev = probe_ignores_single_defender_five;
+    probe_ignores_single_defender_five = true;
+    defer probe_ignores_single_defender_five = prev;
+    try testing.expect(findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) != null);
+    // 五点 2 つ（活四）は探索の間も厳密
+    setupDefenderFour(&cells, false);
+    try testing.expect(findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) == null);
 }

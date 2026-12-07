@@ -11,6 +11,7 @@ import {
   applyMove,
   applyMoveInPlace,
   countStones,
+  fallbackPosition,
   getOppositeColor,
   selectRandom,
   undoMove,
@@ -133,5 +134,29 @@ describe("undoMove", () => {
     expect(board[7]?.[8]).toBeNull();
     expect(countStones(board)).toBe(1);
     expect(board[7]?.[7]).toBe("black"); // 元の石は残っている
+  });
+});
+
+describe("fallbackPosition", () => {
+  it("空の盤では天元", () => {
+    expect(fallbackPosition(createEmptyBoard())).toEqual({ row: 7, col: 7 });
+  });
+
+  it("天元が埋まっていれば、天元にいちばん近い空点", () => {
+    const board = createEmptyBoard();
+    board[7]![7] = "black";
+    const position = fallbackPosition(board);
+    expect(position).not.toBeNull();
+    expect(board[position!.row]![position!.col]).toBeNull();
+    expect(
+      Math.max(Math.abs(position!.row - 7), Math.abs(position!.col - 7)),
+    ).toBe(1);
+  });
+
+  it("空点が無ければ null", () => {
+    const board = createEmptyBoard().map((row) =>
+      row.map(() => "white" as const),
+    );
+    expect(fallbackPosition(board)).toBeNull();
   });
 });

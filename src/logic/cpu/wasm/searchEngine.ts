@@ -130,6 +130,7 @@ export const Q_TRACE_CUTS = [
   "forced_loss",
   "searched",
   "aborted",
+  "five_point",
 ] as const;
 export type QTraceCut = (typeof Q_TRACE_CUTS)[number];
 

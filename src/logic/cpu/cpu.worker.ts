@@ -18,7 +18,7 @@ import {
 import type { WasmModuleContext } from "./wasm/types";
 
 import { isBookEligible } from "./bookGate";
-import { countStones } from "./core/boardUtils";
+import { countStones, fallbackPosition } from "./core/boardUtils";
 import { getOpeningMove, isOpeningPhase } from "./opening";
 import { getBookMove, preloadOpeningBook } from "./openingBook";
 import {
@@ -126,10 +126,10 @@ self.onmessage = async (event: MessageEvent<CpuRequest>) => {
 
     self.postMessage(response);
   } catch (error) {
-    // エラー時はデフォルト位置を返す
+    // エラー時は空いている点を返す（埋まった点を返すと、置けずに対局が止まる）
     console.error("CPU Worker error:", error);
     const response: CpuResponse = {
-      position: { row: 7, col: 7 },
+      position: fallbackPosition(event.data.board) ?? { row: 7, col: 7 },
       score: 0,
       thinkingTime: 0,
       depth: 0,

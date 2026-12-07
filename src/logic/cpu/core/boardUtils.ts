@@ -148,3 +148,23 @@ export const defaultRandom: RandomSource = {
 export function isSamePosition(a: Position, b: Position): boolean {
   return a.row === b.row && a.col === b.col;
 }
+
+/**
+ * 天元にいちばん近い空点（Chebyshev 距離。同じ距離なら行・列の小さい順）。
+ * 探索が失敗したときの代わりの手。空点が無ければ null。
+ */
+export function fallbackPosition(board: BoardState): Position | null {
+  const center = Math.floor(board.length / 2);
+  for (let radius = 0; radius <= center; radius++) {
+    for (let row = center - radius; row <= center + radius; row++) {
+      for (let col = center - radius; col <= center + radius; col++) {
+        const onRing =
+          Math.max(Math.abs(row - center), Math.abs(col - center)) === radius;
+        if (onRing && board[row]?.[col] === null) {
+          return { row, col };
+        }
+      }
+    }
+  }
+  return null;
+}

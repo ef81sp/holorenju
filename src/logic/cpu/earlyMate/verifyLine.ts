@@ -19,6 +19,7 @@ import type { BoardState, Position } from "@/types/game";
 
 import { checkWin } from "@/logic/renjuRules";
 
+import type { CounterFourSearchLimits } from "../coach/coachEvalLimits";
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
 import {
@@ -86,6 +87,7 @@ function walkLine(
  * @param board 手順の最初の局面（攻め番。検査中に一時的に石を置くが、戻して返す）
  * @param line 攻め手から始まる手順
  * @param budgetMs 検査全体の予算。使い切ったら「確かめ切れない」として false
+ * @param searchLimits 反撃の四 1 つごとの内側の探索の上限（無ければ指導対局と同じ値）
  * @returns 手順のどの三も反撃の四で崩れないと確かめられたら true
  */
 export function verifyLine(
@@ -94,13 +96,21 @@ export function verifyLine(
   line: Position[],
   engine: WasmSearchEngine,
   budgetMs: number,
+  searchLimits?: CounterFourSearchLimits,
 ): boolean {
   const deadline = performance.now() + budgetMs;
   return walkLine(board, attacker, line, (move) => {
     const remaining = deadline - performance.now();
     return (
       remaining > 0 &&
-      !isBrokenByCounterFour(board, move, attacker, engine, remaining)
+      !isBrokenByCounterFour(
+        board,
+        move,
+        attacker,
+        engine,
+        remaining,
+        searchLimits,
+      )
     );
   });
 }

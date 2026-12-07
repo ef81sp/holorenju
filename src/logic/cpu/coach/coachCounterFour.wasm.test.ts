@@ -5,7 +5,7 @@
  * 同じ結果になる。ここでは予算を大きく取り、時間切れによらない判定を確かめる。
  */
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { createBoardFromRecord, parseMove } from "@/logic/gameRecordParser";
 
@@ -14,13 +14,19 @@ import { loadWasmModule } from "../wasm/loader";
 import { WasmSearchEngine } from "../wasm/searchEngine";
 import { preloadThreatWasm } from "../wasm/threatAdapter";
 import { isBrokenByCounterFour } from "./coachCounterFour";
+import { counterFourSearchLimitsWithTime } from "./coachEvalLimits";
 
 const engine = new WasmSearchEngine(await loadWasmModule());
 await preloadThreatWasm();
 await preloadForbiddenWasm();
 
+// 内側の探索を時間で打ち切らないので、マシンの負荷で既定の 5 秒を超えうる
+vi.setConfig({ testTimeout: 60_000 });
+
 /** 時間切れにならない予算。 */
 const AMPLE_MS = 60_000;
+/** 反撃の四ごとの内側の探索も、時間切れにしない（高負荷時に結果が揺れないように）。 */
+const AMPLE_SEARCH = counterFourSearchLimitsWithTime(AMPLE_MS);
 
 function broken(record: string, firstMove: string, budgetMs: number): boolean {
   const { board, nextColor } = createBoardFromRecord(record);
@@ -31,6 +37,7 @@ function broken(record: string, firstMove: string, budgetMs: number): boolean {
     nextColor as "black" | "white",
     engine,
     budgetMs,
+    AMPLE_SEARCH,
   );
   expect(JSON.stringify(board)).toBe(before);
   return result;

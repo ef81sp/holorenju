@@ -14,10 +14,24 @@ import { createEmptyBoard } from "@/logic/renjuRules";
 
 // Web Workerのモック
 class MockWorker {
+  /** 作られた数 */
+  static created = 0;
+  /** true なら次の要求で onerror を起こす */
+  static failNext = false;
+
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: ((error: ErrorEvent) => void) | null = null;
 
+  constructor() {
+    MockWorker.created++;
+  }
+
   postMessage(_data: unknown): void {
+    if (MockWorker.failNext) {
+      MockWorker.failNext = false;
+      setTimeout(() => this.onerror?.(new Event("error") as ErrorEvent), 10);
+      return;
+    }
     // 非同期でレスポンスを返す
     setTimeout(() => {
       const response: CpuResponse = {
@@ -54,6 +68,7 @@ vi.mock("vue", async () => {
 
 // useCpuPlayerをモックの後にインポート
 const { useCpuPlayer } = await import("./useCpuPlayer");
+const { onUnmounted } = await import("vue");
 
 describe("useCpuPlayer", () => {
   beforeEach(() => {
@@ -217,6 +232,34 @@ describe("useCpuPlayer", () => {
       await vi.advanceTimersByTimeAsync(1000);
       await promise;
       expect(resolved).toBe(true);
+    });
+  });
+
+  describe("失敗と破棄", () => {
+    it("worker が失敗したら、空いている点を返す（埋まった天元を返さない）", async () => {
+      const { requestMove } = useCpuPlayer();
+      const board: BoardState = createEmptyBoard();
+      board[7]![7] = "black";
+      MockWorker.failNext = true;
+      const promise = requestMove(board, "white", "beginner", true);
+      await vi.advanceTimersByTimeAsync(20);
+      const { position } = await promise;
+      expect(board[position.row]![position.col]).toBeNull();
+    });
+
+    it("画面を離れた後の要求では worker を作らず、応答もしない", async () => {
+      vi.mocked(onUnmounted).mockClear();
+      const { requestMove } = useCpuPlayer();
+      const unmount = vi.mocked(onUnmounted).mock.calls[0]?.[0];
+      unmount?.();
+      const before = MockWorker.created;
+      const resolved = vi.fn();
+      requestMove(createEmptyBoard(), "black", "beginner", true)
+        .then(resolved)
+        .catch(resolved);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(MockWorker.created).toBe(before);
+      expect(resolved).not.toHaveBeenCalled();
     });
   });
 });

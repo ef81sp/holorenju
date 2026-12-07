@@ -9,8 +9,14 @@ import { ref, onUnmounted, type Ref } from "vue";
 import type { CpuRequest, CpuResponse, CpuDifficulty } from "@/types/cpu";
 import type { BoardState } from "@/types/game";
 
+import { fallbackPosition } from "@/logic/cpu/core/boardUtils";
 // Viteの?workerサフィックスでWorkerをインポート
 import CpuWorker from "@/logic/cpu/cpu.worker?worker";
+
+/** 決して解決しない Promise の executor（破棄した画面からの要求に使う） */
+function neverSettle(): void {
+  // 何もしない
+}
 
 /** CPUの着手を待つ最小時間（ミリ秒） */
 const MIN_CPU_WAIT_MS = 2000;
@@ -62,8 +68,12 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
   // 各 Promise を必ず自身のリクエスト結果で解決する。
   const pending: {
     generation: number;
+    /** 要求した盤（worker が失敗したとき、代わりの手を空点から選ぶ） */
+    board: BoardState;
     resolve: (response: CpuResponse) => void;
   }[] = [];
+  /** 画面を離れた後。要求に応えず、worker も作らない */
+  let disposed = false;
 
   /** キュー先頭のリクエストを与えられたレスポンスで解決する */
   function resolveNext(response: CpuResponse): void {
@@ -89,9 +99,12 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
     worker.onerror = (error) => {
       console.error("CPU Worker error:", error);
 
-      // エラー時はデフォルト位置を返す
+      // エラー時は空いている点を返す（埋まった点を返すと、置けずに対局が止まる）
       const defaultResponse: CpuResponse = {
-        position: { row: 7, col: 7 },
+        position: (pending[0] && fallbackPosition(pending[0].board)) ?? {
+          row: 7,
+          col: 7,
+        },
         score: 0,
         thinkingTime: 0,
         depth: 0,
@@ -112,13 +125,17 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
     difficulty: CpuDifficulty,
     skipMinWait = false,
   ): Promise<CpuResponse> {
+    if (disposed) {
+      // 応えない（破棄した画面の呼び出し側は、もう結果を使わない）
+      return new Promise<CpuResponse>(neverSettle);
+    }
     const workerPromise = new Promise<CpuResponse>((resolve) => {
       const w = initWorker();
       isThinking.value = true;
 
       // この呼び出しに世代トークンを割り振る（呼び出し側が解決時に照合できる）
       generation.value += 1;
-      pending.push({ generation: generation.value, resolve });
+      pending.push({ generation: generation.value, board, resolve });
 
       const request: CpuRequest = {
         board,
@@ -158,6 +175,7 @@ export function useCpuPlayer(): UseCpuPlayerReturn {
 
   // コンポーネントのアンマウント時にWorkerを終了
   onUnmounted(() => {
+    disposed = true;
     terminate();
   });
 

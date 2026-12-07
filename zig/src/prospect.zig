@@ -767,6 +767,7 @@ fn refreshFullAt(cells: []const Cell, idx: u16) void {
 pub fn initFromBoard(cells: []const Cell) void {
     ensureTables();
     prospect_state.sum = .{ .{ 0, 0 }, .{ 0, 0 } };
+    clearUndo();
 
     for (0..BOARD_SIZE) |r_usize| {
         const r: u8 = @intCast(r_usize);
@@ -857,6 +858,44 @@ fn replaceNibble(packed_val: u16, dir_idx: u8, new_code: DirCode) u16 {
 /// 新旧の packed dir_code（黒白とも）が不変なら subtract/refresh/add を丸ごと
 /// skip する（perf レビュー指摘対応: 分類結果が変わらない周辺セルの無駄な
 /// CELL_CAT 参照・sum 加減算を避ける）。
+// ============================================================================
+// 置いた石を除くときの巻き戻し
+//
+// 探索の make/unmake は後入れ先出しなので、置くときに書き換えた周辺空点の状態
+// （dir_code・contrib）と sum を積んでおけば、除くときは書き戻すだけで済む（周辺空点の
+// 再分類を省く。再分類は差分評価の時間の大半を占めていた）。整数の状態をそのまま戻すので
+// 結果は再計算と同じ。積んだ順と違う石を除いたときは、積んだものを捨てて再計算する。
+// ============================================================================
+
+const MAX_UNDO_FRAMES = 128;
+/// 1 回の配置で書き換わる周辺空点は最大 32（`collectAffectedEmptyCells`）
+const MAX_UNDO_ENTRIES = MAX_UNDO_FRAMES * 32;
+
+const UndoEntry = struct {
+    idx: u16,
+    dir_code: [2]u16,
+    contrib: [2][2]i32,
+};
+
+const UndoFrame = struct {
+    stone_idx: u16,
+    entry_start: u16,
+    sum: [2][2]i32,
+};
+
+var undo_frames: [MAX_UNDO_FRAMES]UndoFrame = undefined;
+var undo_frame_count: u16 = 0;
+var undo_entries: [MAX_UNDO_ENTRIES]UndoEntry = undefined;
+var undo_entry_count: u16 = 0;
+/// いま積んでいる配置（`updateNeighborDirections` が書き換える前の値を積む）
+var undo_recording: bool = false;
+
+fn clearUndo() void {
+    undo_frame_count = 0;
+    undo_entry_count = 0;
+    undo_recording = false;
+}
+
 fn updateNeighborDirections(cells: []const Cell, row: u8, col: u8) void {
     var buf: [32]AffectedEmptyCell = undefined;
     const count = collectAffectedEmptyCells(cells, row, col, &buf);
@@ -872,6 +911,14 @@ fn updateNeighborDirections(cells: []const Cell, row: u8, col: u8) void {
 
         if (new_black == old_black and new_white == old_white) continue;
 
+        if (undo_recording) {
+            undo_entries[undo_entry_count] = .{
+                .idx = aff.idx,
+                .dir_code = prospect_state.dir_code[aff.idx],
+                .contrib = prospect_state.contrib[aff.idx],
+            };
+            undo_entry_count += 1;
+        }
         subtractContribAt(aff.idx);
         prospect_state.dir_code[aff.idx] = .{ new_black, new_white };
         refreshContribAt(aff.idx);
@@ -886,8 +933,18 @@ pub fn updateOnPlace(cells: []const Cell, row: u8, col: u8, color: Cell) void {
     const self_idx: u16 = @as(u16, row) * BOARD_SIZE + col;
     std.debug.assert(cells[self_idx] == color);
 
+    // 置点自身の dir_code・contrib は書き換えない（空点でなくなるので古いまま残る）ので、
+    // 積むのは sum と周辺空点だけ
+    if (undo_frame_count < MAX_UNDO_FRAMES) {
+        undo_frames[undo_frame_count] = .{ .stone_idx = self_idx, .entry_start = undo_entry_count, .sum = prospect_state.sum };
+        undo_frame_count += 1;
+        undo_recording = true;
+    } else {
+        clearUndo();
+    }
     subtractContribAt(self_idx);
     updateNeighborDirections(cells, row, col);
+    undo_recording = false;
 }
 
 /// 石を除去した後に呼ぶ（cells/bitboard は既に更新済みの前提）。
@@ -897,6 +954,20 @@ pub fn updateOnRemove(cells: []const Cell, row: u8, col: u8) void {
     const self_idx: u16 = @as(u16, row) * BOARD_SIZE + col;
     std.debug.assert(cells[self_idx] == .empty);
 
+    if (undo_frame_count > 0 and undo_frames[undo_frame_count - 1].stone_idx == self_idx) {
+        undo_frame_count -= 1;
+        const frame = undo_frames[undo_frame_count];
+        while (undo_entry_count > frame.entry_start) {
+            undo_entry_count -= 1;
+            const entry = undo_entries[undo_entry_count];
+            prospect_state.dir_code[entry.idx] = entry.dir_code;
+            prospect_state.contrib[entry.idx] = entry.contrib;
+        }
+        prospect_state.sum = frame.sum;
+        return;
+    }
+    // 積んだ順と違う石を除く: 積んだものは前提の盤が崩れるので捨てて再計算する
+    clearUndo();
     refreshFullAt(cells, self_idx);
     addContribAt(self_idx);
     updateNeighborDirections(cells, row, col);

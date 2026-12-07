@@ -135,11 +135,13 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
   }
 
   /**
-   * 着手を追加
+   * 着手を追加。置けなかった（埋まった点など）ときは false
    */
-  function addMove(position: Position, color: "black" | "white"): void {
-    // 盤面に石を配置
-    boardStore.placeStone(position, color, { animate: true });
+  function addMove(position: Position, color: "black" | "white"): boolean {
+    // 盤面に石を配置（置けなければ履歴にも積まない。手番がずれて対局が止まる）
+    if (!boardStore.placeStone(position, color, { animate: true }).success) {
+      return false;
+    }
 
     // 履歴に追加
     moveHistory.value.push(position);
@@ -149,6 +151,7 @@ export const useCpuGameStore = defineStore("cpuGame", () => {
       isGameOver.value = true;
       winner.value = color;
     }
+    return true;
   }
 
   /**

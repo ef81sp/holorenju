@@ -91,7 +91,12 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
   const failedCount = ref(0);
 
   let workers: Worker[] = [];
-  let cancelled = false;
+  /**
+   * 評価の世代。evaluate のたびと cancel で進める。真偽値の cancelled だと、cancel の
+   * 直後の evaluate が値を戻し、前の評価が打ち切りに気づかない（読込で前の棋譜の
+   * 結果が新しい棋譜に混ざり、watchdog が前の評価の worker を作り直した）
+   */
+  let runId = 0;
   let cancelResolve: (() => void) | null = null;
 
   function initPool(): Worker[] {
@@ -147,7 +152,7 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
     }
 
     const enablePV = usePreferencesStore().preciseAnalysis;
-    cancelled = false;
+    const run = ++runId;
     isEvaluating.value = true;
     completedCount.value = 0;
     totalCount.value = allMoveItems.length;
@@ -156,7 +161,7 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
 
     const pool = initPool();
     const results: (FullEvalResult | LightEvalResult)[] = [];
-    const isCancelled = (): boolean => cancelled;
+    const isCancelled = (): boolean => run !== runId;
 
     /** watchdog 共通設定（silent kill 対策、#104） */
     const watchdogConfig = {
@@ -192,6 +197,9 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
         return request;
       },
       handleResult: (_item, data: FullEvalResult | LightEvalResult) => {
+        if (isCancelled()) {
+          return;
+        }
         results.push(data);
         onResult?.(data);
       },
@@ -200,7 +208,7 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
       ...watchdogConfig,
     });
 
-    if (cancelled) {
+    if (isCancelled()) {
       return [];
     }
 
@@ -224,7 +232,7 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
           return request;
         },
         handleResult: (item, data: VCTCheckResult) => {
-          if (data.forcedLossType) {
+          if (!isCancelled() && data.forcedLossType) {
             item.forcedLossType = data.forcedLossType;
             item.forcedLossSequence = data.forcedLossSequence;
             item.forcedLossTree = data.forcedLossTree;
@@ -237,7 +245,7 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
       });
     }
 
-    if (cancelled) {
+    if (isCancelled()) {
       return [];
     }
 
@@ -262,6 +270,9 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
             _moveIndex,
             data: FullEvalResult | LightEvalResult,
           ) => {
+            if (isCancelled()) {
+              return;
+            }
             // 高速結果を精密結果で上書き（Phase 2 VCT結果は保持）
             const idx = results.findIndex(
               (r) => r.moveIndex === data.moveIndex,
@@ -289,12 +300,12 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
         });
       }
 
-      if (!cancelled) {
+      if (!isCancelled()) {
         propagateForcedLossBackward(results, playerFirst, moves);
       }
     }
 
-    if (cancelled) {
+    if (isCancelled()) {
       return [];
     }
 
@@ -306,7 +317,7 @@ export function useReviewEvaluator(): UseReviewEvaluatorReturn {
   }
 
   function cancel(): void {
-    cancelled = true;
+    runId++;
     isEvaluating.value = false;
     cancelResolve?.();
     cancelResolve = null;

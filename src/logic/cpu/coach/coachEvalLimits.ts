@@ -199,7 +199,7 @@ export const COACH_WIN_TREE_FIRST_MS = 1_500;
  * 取り消す（介入しない側に倒す）。
  */
 export const COACH_COUNTER_FOUR_BUDGET_MS = 600;
-export const COACH_COUNTER_FOUR_LIMITS: ForcedWinSearchLimits = {
+const COACH_COUNTER_FOUR_LIMITS: ForcedWinSearchLimits = {
   vcf: { maxDepth: 16, timeLimit: 100, maxNodes: NODE_CAP },
   miseVcf: {
     vcfOptions: { maxDepth: 12, timeLimit: 100, maxNodes: NODE_CAP },
@@ -213,11 +213,55 @@ export const COACH_COUNTER_FOUR_LIMITS: ForcedWinSearchLimits = {
  * 反撃の四を止めた後の盤で見つかった詰みの初手が提示手と違うとき、提示手が詰みの
  * 手かを確かめる上限。
  */
-export const COACH_COUNTER_FOUR_PLAYED_LIMITS: PlayedForcedWinLimits = {
+const COACH_COUNTER_FOUR_PLAYED_LIMITS: PlayedForcedWinLimits = {
   vcf: { maxDepth: 16, timeLimit: 100, maxNodes: NODE_CAP },
   vct: { ...OWN_WIN_VCT, timeLimit: 300 },
   vctFirstMoveCheck: { ...OWN_WIN_VCT, timeLimit: 200 },
 };
+
+/** 反撃の四の検査の内側の探索の上限（検査を使う側が差し替えられるように組にしたもの）。 */
+export interface CounterFourSearchLimits {
+  /** 反撃の四を止めた後の盤で、詰みが残るかを探す上限 */
+  forcedWin: ForcedWinSearchLimits;
+  /** 見つかった詰みの初手が提示手と違うとき、提示手が詰みの手かを確かめる上限 */
+  played: PlayedForcedWinLimits;
+}
+
+export const COACH_COUNTER_FOUR_SEARCH_LIMITS: CounterFourSearchLimits = {
+  forcedWin: COACH_COUNTER_FOUR_LIMITS,
+  played: COACH_COUNTER_FOUR_PLAYED_LIMITS,
+};
+
+/**
+ * 内側の探索の時間上限だけを `timeLimitMs` に差し替えた上限（深さ・ノード数は既定のまま）。
+ * 結果を負荷に左右させたくないテストや問題データの焼き込みが、時間を大きく取るのに使う。
+ */
+export function counterFourSearchLimitsWithTime(
+  timeLimitMs: number,
+): CounterFourSearchLimits {
+  const timed = <T extends { timeLimit?: number }>(options: T): T => ({
+    ...options,
+    timeLimit: timeLimitMs,
+  });
+  const { forcedWin, played } = COACH_COUNTER_FOUR_SEARCH_LIMITS;
+  return {
+    forcedWin: {
+      ...forcedWin,
+      vcf: timed(forcedWin.vcf),
+      miseVcf: {
+        ...timed(forcedWin.miseVcf),
+        vcfOptions: timed(forcedWin.miseVcf.vcfOptions ?? {}),
+      },
+      vct: timed(forcedWin.vct),
+      vctTotalBudgetMs: timeLimitMs,
+    },
+    played: {
+      vcf: timed(played.vcf),
+      vct: timed(played.vct),
+      vctFirstMoveCheck: timed(played.vctFirstMoveCheck),
+    },
+  };
+}
 
 /**
  * 反撃の四の検査（`isBrokenByCounterFour`）が、渡した予算を超えて走りうる時間（ms）。
@@ -226,9 +270,11 @@ export const COACH_COUNTER_FOUR_PLAYED_LIMITS: PlayedForcedWinLimits = {
  * 探索の上限いっぱいまで走りうる。予算を変えて検査を使う側（序盤即詰み問題）も、
  * 待ち時間の見積もりにこれを使う。
  */
-export function counterFourOverrunMs(): number {
-  const { vcf, miseVcf, vctTotalBudgetMs } = COACH_COUNTER_FOUR_LIMITS;
-  const played = COACH_COUNTER_FOUR_PLAYED_LIMITS;
+export function counterFourOverrunMs(
+  limits: CounterFourSearchLimits = COACH_COUNTER_FOUR_SEARCH_LIMITS,
+): number {
+  const { vcf, miseVcf, vctTotalBudgetMs } = limits.forcedWin;
+  const { played } = limits;
   return (
     (vcf.timeLimit ?? Infinity) +
     (miseVcf.timeLimit ?? Infinity) +
