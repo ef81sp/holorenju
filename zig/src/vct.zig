@@ -311,10 +311,15 @@ pub fn findThreatMovesCounted(cells: []Cell, color: Cell, buf: *[225]Position) T
 
             // 四と活三を1パスで判定
             const threat = classifyThreat(cells, r, c, color);
+            // 黒の三だけの手は、達四の点に打てる（禁手でない）三があるときだけ攻め手にする。
+            // ウソの三（達四の点が長連・禁手で四にしかならない三）は白に受ける義務がない。
+            const fake_three = color == .black and !threat.creates_four and threat.creates_open_three and
+                !threatIsLive(cells, .{ .row = r, .col = c }, color);
             cells[idx] = .empty;
             bitboard.removeStone(r, c);
 
             if (!threat.creates_four and !threat.creates_open_three) continue;
+            if (fake_three) continue;
 
             // 禁手チェック
             if (color == .black) {
@@ -2493,7 +2498,11 @@ pub fn findVCTSequenceFromFirstMove(
     }
 
     // 防御位置を列挙（issue #130: 脅威判定は列挙と同時に返るので `isThreat` は不要）
-    const defense_positions = switch (getThreatDefensePositions(cells, first_move.row, first_move.col, color)) {
+    // 黒のウソの三は脅威ではない（findThreatMovesCounted と同じ基準）
+    const defense_positions = switch (if (color == .black and !threatIsLive(cells, first_move, color))
+        ThreatDefense.no_threat
+    else
+        getThreatDefensePositions(cells, first_move.row, first_move.col, color)) {
         .no_threat => {
             // 四でも活三でもない ＝ 追い詰めの初手ではない
             cells[idx] = .empty;
@@ -2749,7 +2758,11 @@ pub fn isVCTFirstMove(
     }
 
     // 防御位置を列挙（issue #130: 脅威判定は列挙と同時に返るので `isThreat` は不要）
-    const defense_positions = switch (getThreatDefensePositions(cells, move_pos.row, move_pos.col, color)) {
+    // 黒のウソの三は脅威ではない（findThreatMovesCounted と同じ基準）
+    const defense_positions = switch (if (color == .black and !threatIsLive(cells, move_pos, color))
+        ThreatDefense.no_threat
+    else
+        getThreatDefensePositions(cells, move_pos.row, move_pos.col, color)) {
         .no_threat => {
             // 四でも活三でもない ＝ 追い詰めの手ではない
             cells[idx] = .empty;
@@ -4726,4 +4739,48 @@ test "findVCTSequenceFromFirstMove: 止めた石の三が反撃の四で消え�
 
     const result = findVCTSequenceFromFirstMove(&cells, kifuPos("G6"), .black, VCT_MAX_DEPTH, 0, 0, false);
     try testing.expect(!result.found);
+}
+
+// 黒のウソの三（達四の点が長連で四にしかならない）を攻めの脅威に数えて偽の追い詰めを返していた。
+// 黒 F8 は F8 G8 _ I8 の跳び三に見えるが、H8 は E8 側が D8-I8 の長連、E8 は H8 側が長連で、
+// どちらも止め四にしかならない。白は受けずに J7 と打てて、黒に勝ちはない（Rapfi: 黒 +456）。
+// 修正前は findVCTMove が F8 を返し、手順 F8 C8 F7 F9 H9 E6 H8 J8 H7 H10 G6 を勝ちとしていた。
+const FAKE3_BLACK = [_][]const u8{ "J12", "D8", "G8", "I8", "L8", "H6", "F5" };
+const FAKE3_WHITE = [_][]const u8{ "D11", "E11", "K9", "G7", "I6", "H5", "K5" };
+
+fn setupFake3Position(cells: []Cell) void {
+    for (FAKE3_BLACK) |t| {
+        const p = kifuPos(t);
+        cells[@as(u16, p.row) * BOARD_SIZE + p.col] = .black;
+    }
+    for (FAKE3_WHITE) |t| {
+        const p = kifuPos(t);
+        cells[@as(u16, p.row) * BOARD_SIZE + p.col] = .white;
+    }
+    bitboard.initFromCells(cells);
+}
+
+test "ウソの三: F8 は classifyThreat では三だが、達四の点に打てないので生きた三ではない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupFake3Position(&cells);
+    const f8 = kifuPos("F8");
+    cells[@as(u16, f8.row) * BOARD_SIZE + f8.col] = .black;
+    bitboard.placeStone(f8.row, f8.col, .black);
+    const cls = classifyThreat(&cells, f8.row, f8.col, .black);
+    try testing.expect(!cls.creates_four and cls.creates_open_three);
+    try testing.expect(!threatIsLive(&cells, f8, .black));
+    try testing.expect(!hasOpenThree(&cells, .black));
+}
+
+test "ウソの三: F8 を起点とする偽の追い詰めを返さない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupFake3Position(&cells);
+    try testing.expect(findVCTMove(&cells, .black, VCT_MAX_DEPTH, 0) == null);
+    const seq = findVCTSequence(&cells, .black, VCT_MAX_DEPTH, 0, 0, false, .strict);
+    try testing.expect(!seq.found);
+    try testing.expect(!isVCTFirstMove(&cells, kifuPos("F8"), .black, VCT_MAX_DEPTH, 0, 0));
+    const from_f8 = findVCTSequenceFromFirstMove(&cells, kifuPos("F8"), .black, VCT_MAX_DEPTH, 0, 0, false);
+    try testing.expect(!from_f8.found);
 }
