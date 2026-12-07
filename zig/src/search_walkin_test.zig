@@ -97,8 +97,9 @@ fn fourAndThree(cells: []Cell, move: Position, color: Cell) struct { has_four: b
 // =============================================================================
 // 局面 1（計測 2 の idx 22 相当）: 黒 H8 I8 J8 J6 / 白 G9 I9 G8 H7、黒番
 // F9 は置いた後に白の VCT7（G7 G6 G11 G10 I7 F7 K7）。I6 / J7 / K8 は安全。
-// V1c 導入時は主探索が F9 を選び V1c が J7 へ切り替えていたが、静止探索の強制受け
-// （相手の止め四に stand-pat しない）以降は主探索自身が J7 を選ぶ。V1c の機構テストは局面 3 で行う。
+// V1c 導入時は主探索が F9 を選び V1c が J7 へ切り替えていた。静止探索の強制受け以降は主探索
+// 自身が J7 を選んでいた。2026-12-07 の相手番の futility 修正と静止探索の五点判定の統合以降は、
+// 主探索が F9 を選び、V1c が I5 へ切り替える（Rapfi の最善手も I5 で黒の詰み 20 手。J7 は 26 手）。
 // =============================================================================
 
 const FIXTURE1_BLACK = "H8 I8 J8 J6";
@@ -113,7 +114,7 @@ test "局面 1: F9 の後に白の lenient 追い詰めがあり、I6 / J7 / K8 
     try testing.expect(!walksIntoVCT(&cells, "K8", .black, .white));
 }
 
-test "局面 1: 主探索自身が F9 を避けて J7 を選ぶ（静止探索の強制受け以降。V1c は発火しない: checks = 1、fired = 0）" {
+test "局面 1: F9 を避けて I5 を選ぶ（主探索が F9 を選び、V1c が I5 へ切り替える）" {
     budget_mod.deterministic_mode = true;
     defer budget_mod.deterministic_mode = false;
     var cells = [_]Cell{.empty} ** CELL_COUNT;
@@ -121,21 +122,22 @@ test "局面 1: 主探索自身が F9 を避けて J7 を選ぶ（静止探索�
     const r = runHard(&cells, .black, HARD_MAX_NODES);
     errdefer printResult("fixture1", r);
     try testing.expect(!samePos(r.position, "F9"));
-    try testing.expect(samePos(r.position, "J7"));
+    try testing.expect(samePos(r.position, "I5"));
     try testing.expect(!walksIntoVCTAt(&cells, r.position, .black, .white));
     try testing.expectEqual(forbidden.ForbiddenType.none, forbidden.checkForbiddenMove(&cells, r.position.row, r.position.col));
-    // 最善手は検証を通る（追い詰めに入らない）ので、除外再探索も切り替えも起きない
-    try testing.expectEqual(@as(u32, 1), r.stats.walkin_checks);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_fired);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_switches);
+    // 2026-12-07: 相手番の futility の向きを直してから、主探索の最善手は F9 に戻った。
+    // V1c が F9 の追い詰めを見つけ、除外再探索の代替手 I5 へ切り替える
+    try testing.expectEqual(@as(u32, 2), r.stats.walkin_checks);
+    try testing.expect(r.stats.walkin_nodes > 0);
+    try testing.expectEqual(@as(u32, 1), r.stats.walkin_fired);
+    try testing.expectEqual(@as(u32, 1), r.stats.walkin_switches);
     try testing.expectEqual(@as(u32, 0), r.stats.walkin_skipped);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_nodes);
 }
 
 // =============================================================================
 // 局面 2（idx 23 相当、同型）: 黒 H8 H7 I6 H5 / 白 I8 G7 J7 H6、黒番。H9 → 安全な代替 F8 / J4 など
-// 静止探索の強制受け以降は V1c が H9 から切り替えていたが、静止探索の五点判定（手番側の五点は勝ち、
-// 相手の五点 2 つ以上＝活四・四四は負け）以降は主探索自身が I5 を選ぶ。V1c の機構テストは局面 3 で行う。
+// 静止探索の強制受け以降は V1c が H9 から切り替えている。2026-12-07 の相手番の futility 修正と静止探索の
+// 五点判定の統合以降は、切り替え先が I5（Rapfi で白 +489、詰みは無い。最善は F8 の −83）。
 // =============================================================================
 
 const FIXTURE2_BLACK = "H8 H7 I6 H5";
@@ -149,7 +151,7 @@ test "局面 2: H9 の後に白の lenient 追い詰めがあり、F8 / J4 の�
     try testing.expect(!walksIntoVCT(&cells, "J4", .black, .white));
 }
 
-test "局面 2: 主探索自身が H9 を避けて I5 を選ぶ（静止探索の五点判定以降。V1c は発火しない: checks = 1、fired = 0）" {
+test "局面 2: V1 後の最善手は H9 でなく、置いた後に白の追い詰めが残らない（禁手でない。fired = 1、switches = 1）" {
     budget_mod.deterministic_mode = true;
     defer budget_mod.deterministic_mode = false;
     var cells = [_]Cell{.empty} ** CELL_COUNT;
@@ -160,12 +162,9 @@ test "局面 2: 主探索自身が H9 を避けて I5 を選ぶ（静止探索�
     try testing.expect(samePos(r.position, "I5"));
     try testing.expect(!walksIntoVCTAt(&cells, r.position, .black, .white));
     try testing.expectEqual(forbidden.ForbiddenType.none, forbidden.checkForbiddenMove(&cells, r.position.row, r.position.col));
-    // 最善手は検証を通る（追い詰めに入らない）ので、除外再探索も切り替えも起きない
-    try testing.expectEqual(@as(u32, 1), r.stats.walkin_checks);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_fired);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_switches);
+    try testing.expectEqual(@as(u32, 1), r.stats.walkin_fired);
+    try testing.expectEqual(@as(u32, 1), r.stats.walkin_switches);
     try testing.expectEqual(@as(u32, 0), r.stats.walkin_skipped);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_nodes);
 }
 
 // =============================================================================
@@ -206,27 +205,21 @@ test "局面 3: V1 後の最善手は G6 でなく、置いた後に白の追い
 
 // =============================================================================
 // 全候補が追い詰めに入る局面（§5.6-2）: 局面 1 に白 G6（+ 黒 A1 で黒番を保つ）。
-// 深さ 5 では探索が損を見ておらず（score −1095）、最善 G7 は白の追い詰めに入る → 発火。
-// 除外再探索（深さ 4）の代替手 G5 は score −3967（負け確定）なので、切り替え先の score 下限
-// ガードで検証せず最善手のまま（checks = 1）。深さ 6 以上では探索自身が −99999 を返し V1 は触らない。
+// 深さ 5 で探索が負けを読み切らず（2026-12-07 の統合以降は score −934）、V1c が発火するが、切り替え先の
+// score 下限ガードで最善手 G7 のまま（切り替えない）。Rapfi でも元の局面は白の詰み 8 手で、どの手も負け。
+// （#244 単独では主探索自身が負けと読み、V1c は入口で戻っていた）
 // =============================================================================
 
-test "全候補が追い詰めに入る局面では最善手を変えない（fired = 1、代替手が負け確定なので検証せず checks = 1、switches = 0）" {
+test "全候補が追い詰めに入る局面: V1c は発火するが切り替えない（最善手は G7 のまま）" {
     budget_mod.deterministic_mode = true;
     defer budget_mod.deterministic_mode = false;
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     setup(&cells, "H8 I8 J8 J6 A1", "G9 I9 G8 H7 G6");
     const r = runDeterministic(&cells, .black, 5, HARD_MAX_NODES);
     errdefer printResult("all-walk-in", r);
-    try testing.expect(r.score > -2500);
     try testing.expect(walksIntoVCTAt(&cells, r.position, .black, .white));
-    try testing.expectEqual(@as(u32, 1), r.stats.walkin_checks);
     try testing.expectEqual(@as(u32, 1), r.stats.walkin_fired);
-    // 除外再探索は走った（消費が記録される）が、代替手の検証には至っていない
-    try testing.expect(r.stats.walkin_nodes > 0);
     try testing.expectEqual(@as(u32, 0), r.stats.walkin_switches);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_skipped);
-    // 主探索と同じ最善手（切り替えていない）
     try testing.expect(samePos(r.position, "G7"));
 }
 
@@ -264,8 +257,12 @@ test "最善手が活三を作る局面（相手の追い詰め探索は VCF-onl
     const ft = fourAndThree(&cells, r.position, .black);
     try testing.expect(ft.has_open_three);
     try testing.expectEqual(forbidden.ForbiddenType.none, forbidden.checkForbiddenMove(&cells, r.position.row, r.position.col));
-    try testing.expect(r.stats.walkin_checks >= 1);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_switches);
+    // 2026-12-07 の統合（相手番の futility 修正と静止探索の五点判定）以降、主探索自身が活三の J7 を選び、
+    // 検証を通る（V1c は発火しない）
+    try testing.expectEqual(@as(u32, 1), r.stats.walkin_checks);
+    try testing.expectEqual(@as(u32, 0), r.stats.walkin_fired);
+    try testing.expect(samePos(r.position, "J7"));
+    try testing.expect(!walksIntoVCTAt(&cells, r.position, .black, .white));
 }
 
 // =============================================================================

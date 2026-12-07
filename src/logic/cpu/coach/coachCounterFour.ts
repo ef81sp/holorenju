@@ -32,8 +32,8 @@ import {
 } from "./coachBoard";
 import {
   COACH_COUNTER_FOUR_BUDGET_MS,
-  COACH_COUNTER_FOUR_LIMITS,
-  COACH_COUNTER_FOUR_PLAYED_LIMITS,
+  COACH_COUNTER_FOUR_SEARCH_LIMITS,
+  type CounterFourSearchLimits,
 } from "./coachEvalLimits";
 
 /**
@@ -41,6 +41,7 @@ import {
  *
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
  * @param budgetMs 検査の予算（テストで時間切れを避けるために変えられる）
+ * @param searchLimits 反撃の四 1 つごとの内側の探索の上限（同上）
  */
 export function isBrokenByCounterFour(
   board: BoardState,
@@ -48,6 +49,7 @@ export function isBrokenByCounterFour(
   color: Color,
   engine: WasmSearchEngine,
   budgetMs = COACH_COUNTER_FOUR_BUDGET_MS,
+  searchLimits: CounterFourSearchLimits = COACH_COUNTER_FOUR_SEARCH_LIMITS,
 ): boolean {
   const opponent = opponentOf(color);
   const deadline = performance.now() + budgetMs;
@@ -87,7 +89,7 @@ export function isBrokenByCounterFour(
               false,
               false,
               engine,
-              COACH_COUNTER_FOUR_LIMITS,
+              searchLimits.forcedWin,
             );
             if (
               (forcedWin !== null &&
@@ -105,7 +107,7 @@ export function isBrokenByCounterFour(
                 color,
                 firstMove,
                 engine,
-                COACH_COUNTER_FOUR_PLAYED_LIMITS,
+                searchLimits.played,
               ).wins;
             return !stillWins;
           });
