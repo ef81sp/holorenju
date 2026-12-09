@@ -12,98 +12,91 @@
 
 `zig/src/vct.zig` は、相手が活三・ミセ手（四三点）・四追いを持つなら三で追わない。この判定を**着手前の局面**で行う。
 
-| 箇所 | 現状 |
-|---|---|
-| `findVCTSequenceInner` の入口（`opponentBlocksThreePursuitAtRoot`） | 真なら四追いのみ（`tryVCFOnly`） |
-| `findVCTSequenceFromFirstMove` / `isVCTFirstMove` の入口 | 真なら即「なし」 |
-| `hasVCT` / `findVCTSequenceRecursive` の三の区間の直前 | 真なら残りの三をすべて打ち切る |
+| 箇所                                                                                 | 修正前                                                    |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `findVCTSequenceInner` の入口（`opponentBlocksThreePursuitAtRoot`）                  | 真なら四追いのみ（`tryVCFOnly`）                          |
+| `findVCTSequenceFromFirstMove` / `isVCTFirstMove` の入口                             | 真なら即「なし」                                          |
+| `hasVCT` / `findVCTSequenceRecursive` の三の区間の直前                               | 真なら残りの三をすべて打ち切る                            |
 | `checkSequenceBreaksByCF`（Zig）/ `validateVCTSequence`（TS `vctValidation.ts:134`） | 相手に脅威があれば、次の攻め手は四/五でなければ崩壊とする |
 
 着手前に真でも、三がその脅威を止めていれば、着手後は偽になりうる。その三を候補から外しているのが誤り。
 
-単調性に注意する。攻め側が黒で相手が白の場合、自分の石を置いても相手の脅威は増えない。攻め側が白の場合は、白石が黒の三三点を崩して合法の四三点に変えることがあり、増えうる。着手前に偽なら再判定しない現状の挙動はこの穴を含むが、従来からあるので本件では変えない（範囲外に記載）。
+単調性に注意する。攻め側が白の場合は、白石が黒の三三点を崩して合法の四三点に変えることがあり、相手の脅威が増えうる。攻め側が黒でも、黒石が増えると黒の禁手点が生じ、白の四追い（止め点が禁手）が成立しうる。着手前に偽なら再判定しない現状の挙動はこの穴を含むが、従来からあるので本件では変えない。
 
-## 方針
+## 方針（実装済み）
 
-範囲は「着手前に真となった理由が**活三・ミセ手（安い述語）だけ**で、相手に四追いがない」場合に限る。相手に四追いがある場合は従来どおりとする（打ち切り / `tryVCFOnly`）。根の四から入る追い詰めも従来どおりで、入れない。
+止める三は**根に限る**。範囲は「相手の脅威が活三・ミセ手（安い述語）で、四追いではない」場合。
 
 ### 判定の一元化
 
-着手前の判定を3値にする。
-
-```zig
-const OpponentThreat = enum { none, three_or_mise, vcf };
-```
-
-強さ（`cheap` / `shallow(node_depth)` / `root`）は enum で渡し、1つの関数 `classifyOpponentThreat(cells, opp, strength, limiter)` で評価する。既存の `opponentBlocksThreePursuit*` 3種はこの関数の薄い呼び出しにする。
-
-三を打つ前に使う判定は `threeMoveClearsThreat(cells, color, move, strength, limiter) bool` に一本化する。仮置きして安い述語が偽であることを確かめ、強さに応じて浅い/フルの `hasVCF` が偽であることを確かめてから戻す。安い述語を先に評価して、ほとんどの三をここで落とす。
-
-`hasVCF` は予算切れでも偽を返す。予算切れのときは「止めていない」と判定し、根の集合には入れず、記憶もしない（偽の追い詰めを防ぐ）。根の三の評価順は「安い述語 → 反撃の四の判定 → フル `hasVCF`」とする。
-
-着手後の `hasVCF` は省かない。攻め側が黒でも、黒石が増えると黒の禁手点が新たに生じ、白の四追い（止め点が禁手）が成立しうるため。
-
-初手検証の2関数・根の候補選び・手順検証（Zig `checkSequenceBreaksByCF`）は、いずれも `threeMoveClearsThreat` を使い、同じ判定を手書きしない。初手の可否は `firstMoveAllowed(cells, color, move, limiter)` にまとめて2関数から呼ぶ。
+- `classifyOpponentThreat(cells, opp, strength, limiter) OpponentThreat`: 着手前の判定を3値（`none` / `three_or_mise` / `vcf`）にする。活三・ミセ手があれば VCF は見ない。強さは `ThreatCheck`（`cheap` / `shallow(node_depth)` / `root` / `capped(nodes)`）。既存の `opponentBlocksThreePursuit*` はこの関数の薄い呼び出し。
+- `threeMoveClearsThreat(cells, color, move, strength, limiter) bool`: 三を仮置きし、相手の活三・ミセ手・（強さに応じた）VCF がすべて消えるか。VCF が予算切れで判定できなければ「消えない」。着手後の VCF は省かない（上の単調性の理由）。
 
 ### 各箇所
 
-1. `hasVCT` / `findVCTSequenceRecursive`（深さ 1 以上）
-   - 着手前の判定が `none` なら従来どおり。
-   - `vcf` なら従来どおり `break` する。
-   - `three_or_mise` なら `continue` 化し、三ごとに `threeMoveClearsThreat` を通ったものだけを展開する。
-2. 根（深さ 0、`findVCTSequenceInner`）
-   - 入口でフル判定（安い述語 → フル `hasVCF`）を行う。`vcf` なら `tryVCFOnly`（従来どおり）。
-   - `three_or_mise` なら、まず根の三のうち `threeMoveClearsThreat(root)` を通る集合を計算する。集合が空なら `tryVCFOnly`（従来どおり）。空でなければ反復深化に入り、深さ 0 ではこの集合の三だけを展開する。四は展開しない。
-   - この集合と入口の判定結果は、`RootCFCache` を「根の記憶」（`RootCache`）に拡張してそこに入れる。context の独立フィールドにはしない。反撃の四による崩壊の判定（既存の `rootThreeBrokenByCounterFour`）も同じ構造体に入れる。深さ 0 の三は従来どおりこの判定も通す。
-3. `findVCTSequenceFromFirstMove` / `isVCTFirstMove`
-   - 入口が `three_or_mise` で初手が三の場合に限り、`threeMoveClearsThreat(root)` と `!rootThreeBrokenByCounterFour(.lenient)` の両方を満たせば先に進む。
-   - それ以外（`vcf`、初手が四）は従来どおり「なし」。
-   - この2関数は、ほかに反撃の四の検証を持たない（レビュー指摘）。止める三でこの穴が表に出ないように、反撃の四の検証を必須とする。
-   - `findVCTSequenceFromFirstMove` は、得た手順を `isResilientToCounterFours` にも通す（根の採用基準と揃える）。`isVCTFirstMove` は手順を持たないので、手順に依存しない判定（`rootThreeBrokenByCounterFour`）だけとする。
+1. 根（`findVCTSequenceInner`）
+   - `vcf` なら従来どおり `tryVCFOnly`。
+   - `three_or_mise` なら、VCF 優先探索の後、根の三のうち `threeMoveClearsThreat(.root)` を通るものを `RootCache` に集める（旧 `RootCFCache` を拡張）。空なら「なし」（従来の `tryVCFOnly` と同じ結果）。空でなければ反復深化に入り、深さ 0 ではこの三だけを展開する（四は展開しない。四追いは VCF 優先探索で先に見ている）。深さ 0 の三は従来どおり反撃の四の判定（`rootThreeBrokenByCounterFour`）と採用時の耐性検証も通す。
+   - 止める三からの反復深化は別枠のノード予算 `BLOCKING_THREE_ROOT_MAX_NODES`（5 万）で回す（下の「予算」）。
+2. 初手検証（`findVCTSequenceFromFirstMove` / `isVCTFirstMove`）
+   - `firstMoveGate` にまとめた。`three_or_mise` で初手が三の場合に限り、`threeMoveClearsThreat(.root)` と `!rootThreeBrokenByCounterFour(.lenient)` の両方を満たせば先に進む。`vcf`・初手が四・五は従来どおり「なし」。
+   - この2関数はほかに反撃の四の検証を持たないため、止める三では必須とした。`findVCTSequenceFromFirstMove` は得た手順を `isResilientToCounterFours` にも通す。
+3. 手順の途中（`hasVCT` / `findVCTSequenceRecursive` の深さ 1 以上）は**従来どおり**（相手に脅威があれば三を打ち切る）。
 4. 手順検証（Zig `checkSequenceBreaksByCF`、TS `validateVCTSequence`）
-   - 次の攻め手が四/五でなくても、それを置いた後に相手の活三・ミセ手・四追いがすべてなければ崩壊としない。
-   - 線形リプレイなので、四追いまで見る（TS はもとから四追いまで見る）。
-   - Zig と TS を同時に直し、パリティテストを足す。
+   - 次の攻め手が四/五でなくても、それを置いた後に相手の活三・ミセ手・四追いがすべて消えるなら崩壊としない。初手検証の継続（受けの後の `findVCTSequenceWithLimiter`）は根として止める三を使うので、手順の途中に止める三が現れる。
+   - Zig は四追いをノード上限 3000 で見る（予算切れは崩壊扱い）。TS はもとから四追いまで見る。両方に同じ局面のテストを置いた。
 
-`tryVCFOnly` は根の `vcf` と「集合が空」の経路で残る。根で四を展開しなくても取りこぼさない。四追いの優先探索（`findVCFSequenceWithParent`）が反復深化より先に走るため。
+### 止める三を根に限る理由
 
-`hasVCT` は入口の判定を持たない公開 API で、深さ 0 でも浅い強さで判定する（従来どおり）。フル判定を使うのは `findVCTSequenceInner` 系の根だけ。
+止められた相手の三は止め三として残り、反撃の四の材料になる。手順の途中でも止める三を許したところ、ベンチ対局の局面（`H8 I9 J7 G9 H5 H9 J9 I6 J8 J10` の回転形）で、途中の止める三（白のミセ手を止める黒 H9）を含む手順が返るようになった。Rapfi では詰んでいるが、その手順は反撃の四に耐えず、検査（`verifyLine`）で落ちて問題集の詰み手順が出なくなった。反撃の四を厳密に検証できるのは根（候補の採用時の耐性検証）と初手検証だけなので、止める三はそこに限る。
+
+### 予算
+
+詰みの無い局面では、止める三からの探索が予算を使い切るまで読む。従来は四追いだけで即答していた局面が時間切れになり、指導対局の受けの検査で、安全な受け（ノリ手の局面の J7。Rapfi で白勝ち）を時間内に確かめられなくなった。
+
+ベンチ対局 100 局の「相手に活三かミセ手がある局面」985 個（時間上限 1 秒、深さ 5）:
+
+|                | 修正前 | 予算なし | 予算 5 万 |
+| -------------- | ------ | -------- | --------- |
+| 見つかった詰み | 146    | 159      | 154       |
+| 平均時間       | 8.0ms  | 21.3ms   | 10.8ms    |
+| p99            | 245ms  | 991ms    | 371ms     |
+| 時間切れ       | 4      | 10       | 5         |
+
+止める三から見つかる詰み 191 個（3 ファイル分）のうち、探索全体のノード上限 5 万で見つかるのは 136 個（71%）。参考に、相手に脅威の無い局面（1842 個）の追い詰め探索は平均 149ms・時間切れ 10%。
+
+## 第2段（未着手）: H6 が詰みと判定されない
+
+本修正で H6 は止める三として候補に入るが、H6 以降の継続が見つからない。
+
+| H6 の後の白 | Rapfi            | 当エンジン                                                   |
+| ----------- | ---------------- | ------------------------------------------------------------ |
+| H5          | 黒の詰み（25手） | 深さ 12 なら発見。通常の深さ 5（振り返り 6）では見つからない |
+| H9          | 黒の詰み（21手） | 深さ 12・2000 万ノードでも見つからない                       |
+
+Rapfi の手順（H6 H9 の後）は黒の四・三と白の反撃の四への止めだけでできている（`H6 H9 E10 E11 C8 G5 G4 B7 D6 F11 F12 D5 C10 …`）。白 G5 は C8 の三を受けずに挟む四。反撃の四が絡む継続の扱いか深さが原因とみる。H6 局面のテストは第2段の完了条件にする。
 
 ## 範囲外（別件）
 
 - `evaluateCounterThreat` の `.three`（受けの手が活三を作る）→ 四追いのみ。
-- 相手に四追いがある局面での止める三、根の四から入る追い詰め。
-- 白の攻めで、相手黒の禁手が外れて脅威が増えるケース（着手前に偽 → 着手後に真）。
+- 相手に四追いがある局面での止める三、根の四から入る追い詰め、手順の途中の止める三。
+- 単調性の穴（着手前に偽 → 着手後に真）。
 - `mise_vcf.zig:262, 445` の着手前の `hasOpenThree`。
 - ミセ手の連続を詰みとして読む探索。
-- 相手の三の防御点の共通部分による事前絞り込み。計測でコストが見えたら入れる。
 
-## テスト（TDD）
+## テスト
 
 Zig（`vct.zig` 末尾）:
 
-- H6: `findVCTSequence` が見つけ、初手は H6。`isVCTFirstMove(H6)`・`findVCTSequenceFromFirstMove(H6)`・`hasVCT` も真。**（修正前は赤を確認済み）**
-- D6: 2関数とも偽（Rapfi で詰まない）。
-- H6 の後の局面: 白の `findVCTSequence`（strict / lenient）がともに「なし」（Rapfi で黒勝ち）。白が H5/H9 などの止める三で偽の追い詰めを作らないことを確かめる。
-- 止める三が反撃の四で崩れる局面: 初手検証の2関数が偽を返すこと（Rapfi で確認した局面を探して使う）。
-- 相手に四追いがある局面: 止める三があっても従来どおり三で追わないこと。
-- 既存の活三判定のテスト（#116/#118）は緑のまま。
+- 止める三の詰み（ベンチ対局から採取、白 I8。Rapfi: 白の 11 手）: 3値判定・`threeMoveClearsThreat`・`findVCTSequence`・`isVCTFirstMove`・`findVCTSequenceFromFirstMove`。
+- D6: 初手検証の2関数とも偽（Rapfi で詰まない）。
+- H6 の後: 白の `findVCTSequence`（strict / lenient）がともに「なし」。
+- 止めても反撃の四で三が消える局面（手作り）: `firstMoveGate` が `reject`（反撃の四の判定を外すと赤になることを確認済み）。
+- `checkSequenceBreaksByCF`: 受けでできた相手の活三を止める三（TS と同じ局面）。
 
-TS:
+TS（`vctValidation.wasm.test.ts`）: `validateVCTSequence` が上と同じ局面で止める三を受理し、止めない三は崩壊とする。
 
-- `validateVCTSequence` の止める三の受理（Zig とのパリティ）。
-- 振り返りの予算（`REVIEW_FORCED_WIN_LIMITS`）で H6 局面の `detectForcedWin` が H6 を返すこと（wasm テスト）。
+## 検証
 
-手順の正しさは Rapfi で確認する（H6 の手順を打ち進めて詰みが続くこと）。
-
-## 影響と検証
-
-- 対局 CPU（`search.zig` の事前の追い詰め、`minimax.zig` のプローブ）と振り返りの両方に効く。
-- コスト: 根では、従来は安い述語で短絡していた局面でも、3値を区別するためにフル `hasVCF` が1回走る。それ以外は `three_or_mise` のノードだけで増える。三ごとに安い述語2回（全盤走査。ノードとして数えない）がかかり、深さ 0〜1 では止める三だけ浅い `hasVCF` が加わる。根ではフル `hasVCF` が止める三の本数だけ走る。
-- 計測:
-  - プローブの上限到達率と1回あたりのノード数を修正前後で比べる（`vct_cap_hit`）。
-  - 時間モードの思考時間を比べる（全盤走査は固定ノードに現れないため）。
-  - 必要なら `/profile-cpu` で `hasOpenThree` / `hasFourThreeAvailable` を見る。
-- ゴールデン（`search_golden_test.zig` 等）が変わった場合は、差分の局面を Rapfi で確認してから更新する。
-- ベンチ: commit-bench（固定ノードの決定的モード、開局スイート v2）で dev と比べる。強さが中立以上で、思考時間が悪化しないこと。
-- 振り返り: 本局面で H6 が悪手にならないことをブラウザで確認する。
+- Rapfi による偽の詰みの確認: ベンチ対局の局面で、修正後に初めて見つかる詰み（初手が三）を Rapfi で確認する。
+- ベンチ: commit-bench で dev と比べる。

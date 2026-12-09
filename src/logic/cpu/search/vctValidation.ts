@@ -126,8 +126,9 @@ function validateSubsequence(
         // 以降の openThree チェックは次の防御手（i+1）で処理する。
         continue;
       }
-      // 防御手配置後に相手の活三・ミセ手・VCF が存在する → 次の攻撃手が四/五連でなければ
-      // VCT手順崩壊（issue #116 / #118 相当）。
+      // 防御手配置後に相手の活三・ミセ手・VCF が存在する → 次の攻撃手が四/五連でも、
+      // 相手の脅威を止めて消す三でもなければ VCT手順崩壊（issue #116 / #118 相当）。
+      // 止める三の判定は Zig `threeMoveClearsThreat` と同じ意味論（二重実装）。
       // Zig 探索側は各ノードで同じ判定をするが（#118 の VCF はノード深さ <= 1 限定）、
       // 本検証は詰み木・手順の最終ゲートとして独立に判定する。線形リプレイで局面数が
       // 少ないため、ここでは深さゲート無しで全局面の相手 VCF まで見る。
@@ -149,10 +150,12 @@ function validateSubsequence(
         const makesFourOrFive =
           createsFour(board, nextPos.row, nextPos.col, color) ||
           checkFive(board, nextPos.row, nextPos.col, color);
+        const clearsThreat =
+          !makesFourOrFive && !opponentBlocksThreePursuit(board, opponentColor);
         if (nextRow) {
           nextRow[nextPos.col] = null;
         }
-        if (!makesFourOrFive) {
+        if (!makesFourOrFive && !clearsThreat) {
           valid = false;
           break;
         }

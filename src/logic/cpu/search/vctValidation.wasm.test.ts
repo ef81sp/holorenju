@@ -252,3 +252,49 @@ describe("classifyBlock: 止めた石の三の生死", () => {
     );
   });
 });
+
+/**
+ * 受けの石で相手に活三ができた後、攻め手の三がその活三を止める手順（Zig `checkSequenceBreaksByCF` と同じ意味論）
+ *
+ * 黒 (6,8) の四 → 白 (7,8) で止めると白の活三 (7,6)(7,7)(7,8) ができる。
+ * 黒 (7,5) は白の三の端を止めつつ縦の三 (5,5)(6,5)(7,5) を作る＝白の脅威は消える。
+ */
+const BOARD_BLOCKING_THREE = [
+  "---------------",
+  "---------------",
+  "--------o------",
+  "--------x------",
+  "--------x------",
+  "-----x--x------",
+  "-----x---------",
+  "------oo-------",
+  "---------------",
+  "---------------",
+  "---------------",
+  "---------------",
+  "---------------",
+  "---------------",
+  "---------------",
+];
+
+describe("validateVCTSequence: 相手の活三を止める三", () => {
+  it("受けでできた相手の活三を止める三は手順を崩さない", () => {
+    const board = parseInitialBoard(BOARD_BLOCKING_THREE);
+    const sequence = [
+      { row: 6, col: 8 },
+      { row: 7, col: 8 },
+      { row: 7, col: 5 },
+    ];
+    expect(validateVCTSequence(board, "black", sequence)).toBe(true);
+  });
+
+  it("相手の活三を止めない三は手順を崩す", () => {
+    const board = parseInitialBoard(BOARD_BLOCKING_THREE);
+    const sequence = [
+      { row: 6, col: 8 },
+      { row: 7, col: 8 },
+      { row: 4, col: 5 },
+    ];
+    expect(validateVCTSequence(board, "black", sequence)).toBe(false);
+  });
+});
