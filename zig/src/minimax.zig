@@ -325,7 +325,7 @@ const ThreatBudget = struct {
 /// **issue #119 注意: `vct_nodes = 0` は「旧挙動の維持」ではなく意図的な緩和**
 ///
 /// #119 以前、VCT 経路は攻め手をノードとして計上していなかったが、`limiter` を
-/// 共有する VCF 経路（`opponentBlocksThreePursuitAtRoot` のフル深度 `hasVCF` や
+/// 共有する VCF 経路（`classifyOpponentThreat(.root)` のフル深度 `hasVCF` や
 /// `hasVCT` 冒頭の `hasVCF` など）ではノードが進んでいたため、旧 `vct_nodes = 500`
 /// は**部分的に効く上限**で、実際しばしば食い潰されていた。
 ///

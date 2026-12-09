@@ -37,14 +37,17 @@
 1. 根（`findVCTSequenceInner`）
    - `vcf` なら従来どおり `tryVCFOnly`。
    - `three_or_mise` なら、VCF 優先探索の後、根の三のうち `threeMoveClearsThreat(.root)` を通るものを `RootCache` に集める（旧 `RootCFCache` を拡張）。空なら「なし」（従来の `tryVCFOnly` と同じ結果）。空でなければ反復深化に入り、深さ 0 ではこの三だけを展開する（四は展開しない。四追いは VCF 優先探索で先に見ている）。深さ 0 の三は従来どおり反撃の四の判定（`rootThreeBrokenByCounterFour`）と採用時の耐性検証も通す。
-   - 止める三からの反復深化は別枠のノード予算 `BLOCKING_THREE_ROOT_MAX_NODES`（5 万）で回す（下の「予算」）。
+   - 止める三からの反復深化は別枠のノード予算 `BLOCKING_THREE_ROOT_MAX_NODES`（5 万）で回す（下の「予算」）。親にノード上限があり残りが 5 万以下なら親の残りを継承する（`TimeLimiter.child` はノードの min を取らないため。プローブの 3000 などを超えない）。別枠の上限で止まったときは親の打ち切り（`tripped`）にしないが、時間・デッドラインで止まったときは伝える。候補集め（`restrictToBlockingThrees`）は親の予算で回す。
 2. 初手検証（`findVCTSequenceFromFirstMove` / `isVCTFirstMove`）
    - `firstMoveGate` にまとめた。`three_or_mise` で初手が三の場合に限り、`threeMoveClearsThreat(.root)` と `!rootThreeBrokenByCounterFour(.lenient)` の両方を満たせば先に進む。`vcf`・初手が四・五は従来どおり「なし」。
    - この2関数はほかに反撃の四の検証を持たないため、止める三では必須とした。`findVCTSequenceFromFirstMove` は得た手順を `isResilientToCounterFours` にも通す。
+   - `isVCTFirstMove` は止める三を `findVCTSequenceFromFirstMove` の判定に委ねる。継続の `hasVCT` は手順を持たず手順込みの検証ができないうえ、振り返り（`evaluatePlayedMove.ts`）は FromFirstMove が失敗すると `isVCTFirstMove` に戻るため、判定を揃えないと FromFirstMove が棄却した手を詰みと返す。
+   - 初手検証の継続（受けの後の `findVCTSequenceWithLimiter`）は根の探索なので、手順の途中に止める三が現れうる。継続の根でも候補採用時の耐性検証が働く。
+   - 反撃の四の厳格度は `.lenient` 固定（初手検証を呼ぶのは攻め側の詰み判定だけ）。根の探索は呼び出し元の `ResilienceMode` に従う。strict（被詰み判定）では、テストの I8 も反撃の四の判定（止めた石が四にならなければ崩壊）で棄却される。修正前と同じく見逃し側。
 3. 手順の途中（`hasVCT` / `findVCTSequenceRecursive` の深さ 1 以上）は**従来どおり**（相手に脅威があれば三を打ち切る）。
 4. 手順検証（Zig `checkSequenceBreaksByCF`、TS `validateVCTSequence`）
    - 次の攻め手が四/五でなくても、それを置いた後に相手の活三・ミセ手・四追いがすべて消えるなら崩壊としない。初手検証の継続（受けの後の `findVCTSequenceWithLimiter`）は根として止める三を使うので、手順の途中に止める三が現れる。
-   - Zig は四追いをノード上限 3000 で見る（予算切れは崩壊扱い）。TS はもとから四追いまで見る。両方に同じ局面のテストを置いた。
+   - Zig は四追いをノード上限 3000 で見る（呼び出し元の予算を継承して計上し、予算切れは崩壊扱い）。TS はもとから四追いを上限なしで見る。活三・ミセ手の部分は同じで、両方に同じ局面のテストを置いた。
 
 ### 止める三を根に限る理由
 
