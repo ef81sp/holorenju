@@ -4784,3 +4784,36 @@ test "ウソの三: F8 を起点とする偽の追い詰めを返さない" {
     const from_f8 = findVCTSequenceFromFirstMove(&cells, kifuPos("F8"), .black, VCT_MAX_DEPTH, 0, 0, false);
     try testing.expect(!from_f8.found);
 }
+
+// 白の活三（E6 F6 G6）を止めながら黒の三（H6 H7 H8）を作る H6 が詰み（Rapfi: 黒の 21 手）。
+// 修正前は「相手に活三がある局面では三で追わない」判定を着手前の局面で行っていたため、
+// 相手の三を止める三が候補に入らず、追い詰めなしと判定していた。
+// D6 も白の三を止める三だが、白 D7 以下で詰まない（Rapfi: D6 D7 C8 E10 C9 の後に白 D11 で白勝ち）。
+const BLOCKING_THREE_KIFU = "H8 I9 H7 G8 G9 F10 E7 F8 F7 G7 E9 F9 E8 E6 D9 G6 D8 F6";
+
+test "相手の活三を止める三: 止めた後に相手の脅威が残らない三は追い詰めの手になる" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, BLOCKING_THREE_KIFU);
+    try testing.expect(hasOpenThree(&cells, .white));
+
+    const seq = findVCTSequence(&cells, .black, VCT_MAX_DEPTH, 0, 0, false, .lenient);
+    try testing.expect(seq.found);
+    try testing.expectEqual(kifuPos("H6"), seq.sequence[0]);
+
+    try testing.expect(isVCTFirstMove(&cells, kifuPos("H6"), .black, VCT_MAX_DEPTH, 0, 0));
+    const from_h6 = findVCTSequenceFromFirstMove(&cells, kifuPos("H6"), .black, VCT_MAX_DEPTH, 0, 0, false);
+    try testing.expect(from_h6.found);
+
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expect(hasVCT(&cells, .black, 0, &limiter, VCT_MAX_DEPTH));
+}
+
+test "相手の活三を止める三: 詰まない D6 は追い詰めの手にしない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, BLOCKING_THREE_KIFU);
+    try testing.expect(!isVCTFirstMove(&cells, kifuPos("D6"), .black, VCT_MAX_DEPTH, 0, 0));
+    const from_d6 = findVCTSequenceFromFirstMove(&cells, kifuPos("D6"), .black, VCT_MAX_DEPTH, 0, 0, false);
+    try testing.expect(!from_d6.found);
+}
