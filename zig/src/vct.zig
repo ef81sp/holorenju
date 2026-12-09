@@ -41,9 +41,11 @@ pub const VCT_PRE_NODES_DETERMINISTIC: u32 = 40_000;
 
 /// 相手の活三/ミセ手を止める三から入る追い詰め（根）のノード予算
 ///
-/// 詰みの無い局面で予算を使い切らないための別枠。ベンチ対局の局面で、止める三から
-/// 見つかる詰みの約 7 割がこの予算内に収まる（設計メモ docs/plans/vct-blocking-three-2026-12-10.md）。
-pub const BLOCKING_THREE_ROOT_MAX_NODES: u32 = 50_000;
+/// 詰みの無い局面で予算を使い切らないための別枠。反撃の四の読み直し
+/// （`blockingThreeSurvivesCounterFours`）もこの中で回す。ベンチ対局の局面で、
+/// Rapfi が詰みと認めた止める三の詰みの約 8 割がこの予算内に収まる
+/// （設計メモ docs/plans/vct-blocking-three-2026-12-10.md）。
+pub const BLOCKING_THREE_ROOT_MAX_NODES: u32 = 150_000;
 
 /// 止める三からの探索の予算（`BLOCKING_THREE_ROOT_MAX_NODES` の別枠）
 ///
@@ -281,11 +283,6 @@ fn opponentBlocksThreePursuitWithShallowVCF(
 ) bool {
     return classifyOpponentThreat(cells, opponent, .{ .shallow = node_depth }, limiter) != .none;
 }
-
-/// エントリ（探索開始局面）用の相手脅威チェック
-///
-/// 開始局面は一度しか評価しないので、活三/ミセ手に加えてフル深度の VCF まで見る。
-/// 真なら「三では追えない」＝VCF-only にフォールバックする（呼び出し側の責務）。
 
 /// 相手の脅威の判定の強さ（「三で追ってよいか」の判定で使う）
 ///
@@ -2279,8 +2276,12 @@ fn findVCTSequenceRecursive(
                 // 来る非耐性は手順依存（`checkSequenceBreaksByCF`）のもの。手順は反復ごとに
                 // 変わりうるため初手でのメモ化はせず、反復ごとに再検証する。
                 // 採用され得ない長さの候補には検証（VCF プローブを含む）を走らせない。
+                //
+                // 止める三（根が制限されているときの三）は、反撃の四をはさまれても詰むかを
+                // 読み直す（`blockingThreeSurvivesCounterFours`。採用され得る候補だけに走らせる）。
                 const accepted = candidate_len < best_seq_len and
-                    (depth != 0 or isResilientToCounterFours(cells, color, candidate_seq[0..candidate_len], context.mode, limiter));
+                    (depth != 0 or (isResilientToCounterFours(cells, color, candidate_seq[0..candidate_len], context.mode, limiter) and
+                        (!(root_restricted and in_threes) or blockingThreeSurvivesCounterFours(cells, color, move, max_depth, limiter))));
 
                 // 最短の候補を保持（α 値の更新も兼ねる）
                 if (accepted) {
@@ -2626,6 +2627,79 @@ fn buildBranches(
 // =============================================================================
 
 /// 初手検証（`findVCTSequenceFromFirstMove` / `isVCTFirstMove`）の入口判定
+/// 止める三の反撃の四の読み直しの入れ子の上限（超えたら詰みとみなさない）
+const BLOCKING_THREE_CF_MAX_NEST: u8 = 1;
+/// 読み直しの入れ子の深さ（WASM は単一スレッド）
+var g_blocking_cf_nest: u8 = 0;
+
+/// 止める三 `move` が、相手の反撃の四をはさまれても詰むか
+///
+/// 受けの探索は三の止め点だけを受けとして読み、三と別の場所への反撃の四は
+/// `rootThreeBrokenByCounterFour` / `isResilientToCounterFours` の近似で判定する。
+/// 止める三では、止められた相手の三が反撃の四の材料になる。相手は四をはさんでから
+/// 止め点を打ち、その止めが新たな脅威を作る受けが生じるが、近似はこれを見逃す。
+/// そこで相手の四 cf と自分の止め bp を先に置いた局面で、`move` から詰むかを
+/// 初手検証で読み直す（着手順が違っても局面は同じ）。入れ子の読み直しで相手の四が
+/// 続く場合も同じ検証を繰り返し、`BLOCKING_THREE_CF_MAX_NEST` を超えたら詰みとみなさない。
+fn blockingThreeSurvivesCounterFours(
+    cells: []Cell,
+    color: Cell,
+    move: Position,
+    max_depth: u8,
+    limiter: *TimeLimiter,
+) bool {
+    if (g_blocking_cf_nest >= BLOCKING_THREE_CF_MAX_NEST) return true;
+    g_blocking_cf_nest += 1;
+    defer g_blocking_cf_nest -= 1;
+
+    const opponent = color.opposite();
+    const move_idx = @as(u16, move.row) * BOARD_SIZE + move.col;
+    cells[move_idx] = color;
+    bitboard.placeStone(move.row, move.col, color);
+    defer {
+        cells[move_idx] = .empty;
+        bitboard.removeStone(move.row, move.col);
+    }
+
+    var four_buf: [225]Position = undefined;
+    const four_count = vcf_mod.findFourMoves(cells, opponent, &four_buf);
+
+    for (four_buf[0..four_count]) |cf| {
+        if (limiter.exceeded()) return false;
+        const cf_idx = @as(u16, cf.row) * BOARD_SIZE + cf.col;
+        cells[cf_idx] = opponent;
+        bitboard.placeStone(cf.row, cf.col, opponent);
+        defer {
+            cells[cf_idx] = .empty;
+            bitboard.removeStone(cf.row, cf.col);
+        }
+        if (forbidden.checkFive(cells, cf.row, cf.col, opponent)) return false;
+        // 活四（止めが無い）は崩壊
+        const bp = quiescence.getFourDefensePosition(cells, cf.row, cf.col, opponent).blockPos() orelse return false;
+        if (color == .black and forbidden.checkForbiddenMove(cells, bp.row, bp.col) != .none) return false;
+
+        const bp_idx = @as(u16, bp.row) * BOARD_SIZE + bp.col;
+        cells[bp_idx] = color;
+        bitboard.placeStone(bp.row, bp.col, color);
+        defer {
+            cells[bp_idx] = .empty;
+            bitboard.removeStone(bp.row, bp.col);
+        }
+        // 止めが五なら、この四は手順を崩さない
+        if (forbidden.checkFive(cells, bp.row, bp.col, color)) continue;
+
+        // move を外し、cf・bp を置いた局面で move から詰むか
+        cells[move_idx] = .empty;
+        bitboard.removeStone(move.row, move.col);
+        defer {
+            cells[move_idx] = color;
+            bitboard.placeStone(move.row, move.col, color);
+        }
+        if (!fromFirstMoveSearch(cells, move, color, max_depth, limiter, false, true).found) return false;
+    }
+    return true;
+}
+
 const FirstMoveGate = enum {
     /// 相手に VCF がある / 相手に活三・ミセ手があるのに、初手が四・五か、脅威を止めない三
     /// か、止めても手順に依存しない反撃の四で崩れる三 → 追い詰めの初手ではない
@@ -2702,10 +2776,46 @@ pub fn findVCTSequenceFromFirstMove(
     // 詰み木アリーナを初期化（collect_branches 時のみ構築する。issue #122 レバー1）
     if (collect_branches) g_tree_arena.reset();
 
+    result = fromFirstMoveSearch(cells, first_move, color, max_depth, &limiter, collect_branches, false);
+    if (result.found) result.nodes = limiter.nodes;
+    return result;
+}
+
+/// `findVCTSequenceFromFirstMove` の本体（呼び出し元の limiter で回す。盤と bitboard は同期済みの前提）
+///
+/// 止める三の反撃の四の検証（`blockingThreeSurvivesCounterFours`）が、探索の途中から
+/// 入れ子で呼ぶ。`collect_branches` が false ならアリーナには何も残さない。
+fn fromFirstMoveSearch(
+    cells: []Cell,
+    first_move: Position,
+    color: Cell,
+    max_depth: u8,
+    limiter: *TimeLimiter,
+    collect_branches: bool,
+    /// 反撃の四の読み直しからの呼び出し（初手はすでに打たれている扱い）
+    replay: bool,
+) VCTSequenceResult {
+    var result = VCTSequenceResult{
+        .sequence = undefined,
+        .len = 0,
+        .is_forbidden_trap = false,
+        .found = false,
+        .branches = undefined,
+        .branch_count = 0,
+    };
+
+    const idx = @as(u16, first_move.row) * BOARD_SIZE + first_move.col;
+    if (cells[idx] != .empty) return result;
+
     const opponent = color.opposite();
 
-    // 相手に VCF がある / 相手の活三・ミセ手を止めない手は、VCT 開始手として無効
-    const gate = firstMoveGate(cells, color, first_move, &limiter);
+    // 相手に VCF がある / 相手の活三・ミセ手を止めない手は、VCT 開始手として無効。
+    // 読み直しでは初手（止める三）はすでに打たれた手で、打つ前の相手の脅威は問わない。
+    // 打った後に相手の脅威（活三・ミセ手・四追い）が残らないことだけを見る。
+    const gate: FirstMoveGate = if (replay)
+        (if (threeMoveClearsThreat(cells, color, first_move, .root, limiter)) .blocking_three else .reject)
+    else
+        firstMoveGate(cells, color, first_move, limiter);
     if (gate == .reject) return result;
 
     // 仮配置（bitboard も同期）
@@ -2806,7 +2916,7 @@ pub fn findVCTSequenceFromFirstMove(
 
             // `stop`（ブロック点が禁手 / ブロックしても攻めが続かない）なら
             // continuation_found が false のままになり、この受けで手順が切れる。
-            const block_ok: ?BlockDefSeqResult = switch (classifyBlock(cells, bp, color, 0, &limiter)) {
+            const block_ok: ?BlockDefSeqResult = switch (classifyBlock(cells, bp, color, 0, limiter)) {
                 .stop => null,
                 // ブロック石が五 → その場で勝ち（issue #140）。手順はブロック石で確定。
                 .win_now => blockWinSeqResult(),
@@ -2814,7 +2924,7 @@ pub fn findVCTSequenceFromFirstMove(
                     const block_idx = @as(u16, bp.row) * BOARD_SIZE + bp.col;
                     cells[block_idx] = color;
                     bitboard.placeStone(bp.row, bp.col, color);
-                    const seq_result = processBlockDefensesSeq(cells, bp, color, 0, max_depth, &limiter, true);
+                    const seq_result = processBlockDefensesSeq(cells, bp, color, 0, max_depth, limiter, true);
                     cells[block_idx] = .empty;
                     bitboard.removeStone(bp.row, bp.col);
                     break :blk seq_result;
@@ -2837,7 +2947,7 @@ pub fn findVCTSequenceFromFirstMove(
             }
         } else if (ct == .three) {
             const vcf_depth = @min(CT_THREE_VCF_MAX_DEPTH, vcf_mod.VCF_MAX_DEPTH);
-            const vcf_result = vcf_mod.findVCFSequenceWithParent(cells, color, vcf_depth, 0, 0, &limiter);
+            const vcf_result = vcf_mod.findVCFSequenceWithParent(cells, color, vcf_depth, 0, 0, limiter);
             if (vcf_result.found) {
                 var si: u8 = 0;
                 while (si < vcf_result.len) : (si += 1) {
@@ -2916,10 +3026,11 @@ pub fn findVCTSequenceFromFirstMove(
     }
     const seq_len = 2 + main_continuation_len;
 
-    // 相手の脅威を止める三は、手順込みの反撃の四の検証も通す
-    // （`findVCTSequenceRecursive` の根の候補採用と同じ基準）
+    // 相手の脅威を止める三は、手順込みの反撃の四の検証と、反撃の四をはさまれても
+    // 詰むかの読み直しも通す（`findVCTSequenceRecursive` の根の候補採用と同じ基準）
     if (gate == .blocking_three and
-        !isResilientToCounterFours(cells, color, result.sequence[0..seq_len], .lenient, &limiter)) return result;
+        (!isResilientToCounterFours(cells, color, result.sequence[0..seq_len], .lenient, limiter) or
+            !blockingThreeSurvivesCounterFours(cells, color, first_move, max_depth, limiter))) return result;
 
     result.len = seq_len;
     result.is_forbidden_trap = main_is_forbidden_trap;
@@ -2942,7 +3053,6 @@ pub fn findVCTSequenceFromFirstMove(
         }
         result.tree_root = g_tree_arena.addNodeMainFirst(first_move, tree_defenses[0..tree_defense_count], main_tree_index);
     }
-    result.nodes = limiter.nodes;
     return result;
 }
 
@@ -5150,4 +5260,36 @@ test "checkSequenceBreaksByCF: 受けでできた相手の活三を止める三�
     try testing.expect(!checkSequenceBreaksByCF(&cells, .black, &blocking, 0, null));
     const not_blocking = [_]Position{ .{ .row = 6, .col = 8 }, .{ .row = 7, .col = 8 }, .{ .row = 4, .col = 5 } };
     try testing.expect(checkSequenceBreaksByCF(&cells, .black, &not_blocking, 0, null));
+}
+
+/// 止める三 G4 が、白の反撃の四（F7）をはさまれると詰まない局面（Rapfi: G4 の後は白の勝ち）。
+/// 白は F7 の四で黒に E7 を打たせ、黒の三の止め点 E6 を新たな脅威つきで打つ。
+const BLOCKING_THREE_CF_KIFU = "H8 I8 J5 H7 I4 I7 H3 G2 I9 G7 J7 G6 F5 G5";
+
+test "相手の活三を止める三: 反撃の四をはさまれると詰まない三は追い詰めの手にしない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, BLOCKING_THREE_CF_KIFU);
+    const g4 = kifuPos("G4");
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    // 従来の近似（手順に依存しない反撃の四の判定）は見逃す
+    try testing.expectEqual(OpponentThreat.three_or_mise, classifyOpponentThreat(&cells, .white, .root, &limiter));
+    try testing.expect(!rootThreeBrokenByCounterFour(&cells, .black, g4, .lenient, &limiter));
+    // 反撃の四の読み直しで棄却する
+    bitboard.initFromCells(&cells);
+    try testing.expect(!blockingThreeSurvivesCounterFours(&cells, .black, g4, VCT_MAX_DEPTH, &limiter));
+    const r = findVCTSequence(&cells, .black, VCT_MAX_DEPTH, 0, 0, false, .lenient);
+    try testing.expect(!(r.found and r.sequence[0].row == g4.row and r.sequence[0].col == g4.col));
+    try testing.expect(!findVCTSequenceFromFirstMove(&cells, g4, .black, VCT_MAX_DEPTH, 0, 0, false).found);
+    try testing.expect(!isVCTFirstMove(&cells, g4, .black, VCT_MAX_DEPTH, 0, 0));
+}
+
+test "相手の活三を止める三: 反撃の四をはさまれても詰む三は読み直しを通る" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, BLOCKING_THREE_WIN_KIFU);
+    bitboard.initFromCells(&cells);
+    var limiter = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+    try testing.expect(blockingThreeSurvivesCounterFours(&cells, .white, kifuPos("I8"), VCT_MAX_DEPTH, &limiter));
+    try testing.expectEqual(@as(u8, 0), g_blocking_cf_nest);
 }
