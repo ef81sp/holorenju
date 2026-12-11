@@ -13,6 +13,7 @@ const quiescence = @import("quiescence.zig");
 const scores = @import("scores.zig");
 const threats = @import("threats.zig");
 const std = @import("std");
+const zobrist = @import("zobrist.zig");
 
 const Cell = board_mod.Cell;
 const BOARD_SIZE = board_mod.BOARD_SIZE;
@@ -299,9 +300,119 @@ pub fn hasVCF(
     limiter: *TimeLimiter,
     max_depth: u8,
 ) bool {
+    // 置換表を使わないあいだはハッシュも要らない
+    const hash = if (ttActive()) zobrist.computeBoardHash(cells) else 0;
+    return hasVCFNode(cells, color, depth, limiter, max_depth, hash);
+}
+
+// --- 四追いの置換表（同じ局面の読み直しを省く） ---
+//
+// 追い詰め探索（vct.zig）は、節点ごとに四追いの有無を調べる。反復深化のたびに、また
+// 手順を集める探索と有無だけを見る探索の両方から、同じ局面を何度も調べるので、
+// 結果（あり / この深さまでは無し）を局面ごとに覚えておく。
+//
+// 覚えるのは「置換表を使う区間」（追い詰め探索 1 回ぶん。`ttSessionBegin` 〜 `ttSessionEnd`）
+// の中だけ。区間の外（四追い単体の探索・ミセ手の探索・対局の探索本体）は従来どおり
+// 何も覚えない。
+
+/// 手順探索の前の先読みで、先に確かめる浅い深さ
+const VCF_PRECHECK_SHALLOW_DEPTH: u8 = 2;
+
+const VCF_TT_BITS = 17;
+const VCF_TT_SIZE = 1 << VCF_TT_BITS;
+const VcfTTEntry = struct {
+    key: u64 = 0,
+    /// 書いたときの世代。今の世代と違えば空として扱う（0 = 未使用）
+    generation: u32 = 0,
+    /// 調べたときの残り深さ（max_depth - depth）
+    remaining: u8 = 0,
+    found: bool = false,
+};
+var g_vcf_tt: [VCF_TT_SIZE]VcfTTEntry = [_]VcfTTEntry{.{}} ** VCF_TT_SIZE;
+
+/// 置換表の世代。エントリに書いておき、引くときに照合する。進めるとそれまでの中身は
+/// 引けなくなる（＝捨てたのと同じ）。キーには混ぜない: 混ぜると表の中の衝突の仕方が
+/// 世代ごとに変わり、同じ探索でも消費ノードが変わってしまう。
+var g_tt_generation: u32 = 1;
+/// 置換表を使う区間の入れ子の数。0 のあいだは置換表を使わない
+var g_tt_session: u32 = 0;
+/// テスト用: 置換表を止めて結果を比べる
+pub var tt_enabled: bool = true;
+
+/// 置換表を使う区間を始める。いちばん外側で始めるたびに世代を進めるので、結果も
+/// 消費ノードも、それまでに読んだ局面に左右されない（固定ノードのベンチの再現性を保つ）。
+pub fn ttSessionBegin() void {
+    if (g_tt_session == 0) g_tt_generation +%= 1;
+    g_tt_session += 1;
+}
+
+pub fn ttSessionEnd() void {
+    g_tt_session -= 1;
+}
+
+pub fn ttActive() bool {
+    return tt_enabled and g_tt_session > 0;
+}
+
+/// 置換表の世代（追い詰め探索の置換表も同じ世代を使う）
+pub fn ttGeneration() u32 {
+    return g_tt_generation;
+}
+
+fn vcfTTKey(hash: u64, color: Cell, depth: u8) u64 {
+    var h = hash;
+    if (color == .white) h ^= 0x165667B19E3779F9;
+    // 根だけ「受ける側の五点」を見るので、同じ盤でも別の局面として扱う
+    if (depth == 0) h ^= 0xD6E8FEB86659FD93;
+    if (probe_ignores_single_defender_five) h ^= 0x94D049BB133111EB;
+    // 上位ビットを下位へ混ぜる
+    h ^= h >> 29;
+    h *%= 0xBF58476D1CE4E5B9;
+    h ^= h >> 32;
+    return h;
+}
+
+/// `hasVCF` の 1 節点。置換表を引き、無ければ展開して結果を覚える
+fn hasVCFNode(
+    cells: []Cell,
+    color: Cell,
+    depth: u8,
+    limiter: *TimeLimiter,
+    max_depth: u8,
+    hash: u64,
+) bool {
     if (limiter.exceeded()) return false;
     if (depth >= max_depth) return false;
+    if (!ttActive()) return hasVCFExpand(cells, color, depth, limiter, max_depth, hash);
 
+    const remaining = max_depth - depth;
+    const key = vcfTTKey(hash, color, depth);
+    const slot = &g_vcf_tt[@intCast(key & (VCF_TT_SIZE - 1))];
+    const entry = slot.*;
+    if (entry.generation == g_tt_generation and entry.key == key) {
+        // 「あり」は、見つけたときより深く読めるなら必ず見つかる
+        if (entry.found and remaining >= entry.remaining) return true;
+        // 「なし」は、そのときより浅くしか読めないなら必ず無い
+        if (!entry.found and remaining <= entry.remaining) return false;
+    }
+    const found = hasVCFExpand(cells, color, depth, limiter, max_depth, hash);
+    // 予算切れの「なし」は確定ではないので覚えない
+    if (found or !limiter.exceeded()) {
+        slot.* = .{ .key = key, .generation = g_tt_generation, .remaining = remaining, .found = found };
+    }
+    return found;
+}
+
+/// `hasVCF` の 1 節点の展開（四の手をすべて試す）。`hash` は `cells` の Zobrist ハッシュ
+/// （置換表を使わないあいだは未使用）
+fn hasVCFExpand(
+    cells: []Cell,
+    color: Cell,
+    depth: u8,
+    limiter: *TimeLimiter,
+    max_depth: u8,
+    hash: u64,
+) bool {
     var buf: [225]Position = undefined;
     const four_count = findFourMoves(cells, color, &buf);
 
@@ -373,7 +484,8 @@ pub fn hasVCF(
 
         var result = false;
         if (!defense_wins and !defense_counter_four) {
-            result = hasVCF(cells, color, depth + 1, limiter, max_depth);
+            const next_hash = zobrist.updateHash(zobrist.updateHash(hash, move.row, move.col, color), dp.row, dp.col, opponent);
+            result = hasVCFNode(cells, color, depth + 1, limiter, max_depth, next_hash);
         }
 
         // Undo（逆順）
@@ -638,6 +750,22 @@ fn findVCFSequenceWithLimiter(
         .is_forbidden_trap = false,
         .found = false,
     };
+
+    // 追い詰め探索の中では、四追いの無い局面が大半。まず有無だけを 1 回で確かめて、
+    // 反復深化の空振り（深さ 1 から max_depth まで読み直す）を省く。結果は置換表に残るので、
+    // 同じ局面を後で調べるときも読み直さない。置換表の無い単体の探索では従来どおり。
+    //
+    // 先読みは深さ優先なので、予算が小さいと、深い枝で予算を使い切って浅い四追いに届かない
+    // ことがある。浅い四追い（深さ 2 まで）があれば先読みを飛ばして反復深化に任せる。
+    if (ttActive()) {
+        const shallow = @min(max_depth, VCF_PRECHECK_SHALLOW_DEPTH);
+        if (!hasVCF(cells, color, 0, limiter, shallow) and
+            (shallow == max_depth or !hasVCF(cells, color, 0, limiter, max_depth)))
+        {
+            result.nodes = limiter.nodes;
+            return result;
+        }
+    }
 
     // 反復深化: 浅い深度から探索し最短手順を優先
     var depth: u8 = 1;
@@ -1459,4 +1587,128 @@ test "VCF: 探索のプローブの間（probe_ignores_single_defender_five）�
     // 五点 2 つ（活四）は探索の間も厳密
     setupDefenderFour(&cells, false);
     try testing.expect(findVCFMove(&cells, .white, VCF_MAX_DEPTH, 0) == null);
+}
+
+// === 四追いの置換表 ===
+
+/// 白に 2 手の四追いがある局面。横 (7,3..5) と縦 (4..6,6) の三連（どちらも片側は黒で
+/// 止まっている）が (7,6) で交わる。(7,6) は四四で、黒がどちらを止めても次に五ができる。
+/// 1 手（深さ 1）では五にも活四にもならない。
+fn setupTwoStepVCF(cells: []Cell) void {
+    @memset(cells, .empty);
+    cells[7 * BOARD_SIZE + 3] = .white;
+    cells[7 * BOARD_SIZE + 4] = .white;
+    cells[7 * BOARD_SIZE + 5] = .white;
+    cells[7 * BOARD_SIZE + 2] = .black;
+    cells[4 * BOARD_SIZE + 6] = .white;
+    cells[5 * BOARD_SIZE + 6] = .white;
+    cells[6 * BOARD_SIZE + 6] = .white;
+    cells[3 * BOARD_SIZE + 6] = .black;
+    bitboard.initFromCells(cells);
+}
+
+fn unlimitedLimiter() TimeLimiter {
+    return .{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 0 };
+}
+
+test "四追いの置換表: 区間の中でも外でも hasVCF の結果は同じ（深さごと）" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupTwoStepVCF(&cells);
+    var depth: u8 = 1;
+    while (depth <= VCF_MAX_DEPTH) : (depth += 1) {
+        var plain_limiter = unlimitedLimiter();
+        const plain = hasVCF(&cells, .white, 0, &plain_limiter, depth);
+
+        ttSessionBegin();
+        defer ttSessionEnd();
+        var first_limiter = unlimitedLimiter();
+        try testing.expectEqual(plain, hasVCF(&cells, .white, 0, &first_limiter, depth));
+        // 2 回目は置換表から引く（結果は同じ・ノードは増えない）
+        var second_limiter = unlimitedLimiter();
+        try testing.expectEqual(plain, hasVCF(&cells, .white, 0, &second_limiter, depth));
+        try testing.expectEqual(@as(u32, 0), second_limiter.nodes);
+    }
+    // 前提: この局面は深さ 1 では無く、深さ 2 で四追いがある
+    var shallow = unlimitedLimiter();
+    try testing.expect(!hasVCF(&cells, .white, 0, &shallow, 1));
+    var deep = unlimitedLimiter();
+    try testing.expect(hasVCF(&cells, .white, 0, &deep, 2));
+}
+
+test "四追いの置換表: 浅い探索の「なし」を深い探索に、深い探索の「あり」を浅い探索に使い回さない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupTwoStepVCF(&cells);
+    ttSessionBegin();
+    defer ttSessionEnd();
+    var limiter = unlimitedLimiter();
+    try testing.expect(!hasVCF(&cells, .white, 0, &limiter, 1));
+    try testing.expect(hasVCF(&cells, .white, 0, &limiter, 2));
+    try testing.expect(!hasVCF(&cells, .white, 0, &limiter, 1));
+    try testing.expect(hasVCF(&cells, .white, 0, &limiter, VCF_MAX_DEPTH));
+}
+
+test "四追いの置換表: 予算切れの「なし」は覚えない" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupTwoStepVCF(&cells);
+    ttSessionBegin();
+    defer ttSessionEnd();
+    var tight = TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = 1 };
+    try testing.expect(!hasVCF(&cells, .white, 0, &tight, VCF_MAX_DEPTH));
+    try testing.expect(tight.tripped);
+    var limiter = unlimitedLimiter();
+    try testing.expect(hasVCF(&cells, .white, 0, &limiter, VCF_MAX_DEPTH));
+}
+
+test "四追いの置換表: 区間の外では覚えない・区間を始め直すと中身を捨てる" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupTwoStepVCF(&cells);
+    // 区間の外: 2 回目も同じだけノードを使う
+    var a = unlimitedLimiter();
+    _ = hasVCF(&cells, .white, 0, &a, VCF_MAX_DEPTH);
+    var b = unlimitedLimiter();
+    _ = hasVCF(&cells, .white, 0, &b, VCF_MAX_DEPTH);
+    try testing.expect(a.nodes > 0);
+    try testing.expectEqual(a.nodes, b.nodes);
+
+    // 区間を始め直すたびに、前の区間の結果は引けない（消費ノードが再現する）
+    var first = unlimitedLimiter();
+    {
+        ttSessionBegin();
+        defer ttSessionEnd();
+        _ = hasVCF(&cells, .white, 0, &first, VCF_MAX_DEPTH);
+    }
+    var second = unlimitedLimiter();
+    {
+        ttSessionBegin();
+        defer ttSessionEnd();
+        _ = hasVCF(&cells, .white, 0, &second, VCF_MAX_DEPTH);
+    }
+    try testing.expect(first.nodes > 0);
+    try testing.expectEqual(first.nodes, second.nodes);
+}
+
+test "findVCFSequence: 区間の中（有無の先読みあり）でも同じ手順を返す" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupTwoStepVCF(&cells);
+    const plain = findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0);
+    try testing.expect(plain.found);
+
+    ttSessionBegin();
+    defer ttSessionEnd();
+    const in_session = findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0);
+    try testing.expect(in_session.found);
+    try testing.expectEqual(plain.len, in_session.len);
+    for (0..plain.len) |i| {
+        try testing.expectEqual(plain.sequence[i].row, in_session.sequence[i].row);
+        try testing.expectEqual(plain.sequence[i].col, in_session.sequence[i].col);
+    }
+    // 四追いの無い局面（交点を黒が取った）は、先読みの 1 回で「なし」を返す
+    cells[7 * BOARD_SIZE + 6] = .black;
+    bitboard.initFromCells(&cells);
+    try testing.expect(!findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
 }

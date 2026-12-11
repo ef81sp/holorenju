@@ -17,8 +17,7 @@ import { classifyFourInDirection, createsFour } from "./threatMoves";
 import {
   checkDefenseCounterThreat,
   findFourMoves,
-  fourDefenseBlock,
-  getFourDefensePosition,
+  counterFourBlock,
 } from "./threatPatterns";
 import { hasVCF } from "./vcfCheck";
 
@@ -84,9 +83,7 @@ function validateSubsequence(
       if (ct === "four") {
         // 明示的ブロック: 次の攻撃手がブロック位置と一致するか確認
         // #124: not_four / unstoppable いずれも「この筋は追えない」＝保守側
-        const blockPos = fourDefenseBlock(
-          getFourDefensePosition(board, pos, opponentColor),
-        );
+        const blockPos = counterFourBlock(board, pos, opponentColor);
         if (!blockPos) {
           valid = false;
           break;
@@ -126,8 +123,12 @@ function validateSubsequence(
         // 以降の openThree チェックは次の防御手（i+1）で処理する。
         continue;
       }
-      // 防御手配置後に相手の活三・ミセ手・VCF が存在する → 次の攻撃手が四/五連でなければ
-      // VCT手順崩壊（issue #116 / #118 相当）。
+      // 防御手配置後に相手の活三・ミセ手・VCF が存在する → 次の攻撃手が四/五連でも、
+      // 相手の脅威を止めて消す三でもなければ VCT手順崩壊（issue #116 / #118 相当）。
+      // 止める三の判定は Zig `checkSequenceBreaksByCF`（`threeMoveClearsThreat`）と
+      // 活三・ミセ手の部分は同じ。VCF は Zig がノード上限 3000（予算切れは崩壊扱い）、
+      // TS は上限なしで見る（線形リプレイの最終ゲートなので厳しい側に倒す）。
+      // 次の手が三であることは見ない（検証するのは探索が生成した手順だけ）。
       // Zig 探索側は各ノードで同じ判定をするが（#118 の VCF はノード深さ <= 1 限定）、
       // 本検証は詰み木・手順の最終ゲートとして独立に判定する。線形リプレイで局面数が
       // 少ないため、ここでは深さゲート無しで全局面の相手 VCF まで見る。
@@ -149,10 +150,13 @@ function validateSubsequence(
         const makesFourOrFive =
           createsFour(board, nextPos.row, nextPos.col, color) ||
           checkFive(board, nextPos.row, nextPos.col, color);
+        // 四/五なら受けは強制なので、重い VCF を含む脅威の再判定は省く
+        const clearsThreat =
+          !makesFourOrFive && !opponentBlocksThreePursuit(board, opponentColor);
         if (nextRow) {
           nextRow[nextPos.col] = null;
         }
-        if (!makesFourOrFive) {
+        if (!makesFourOrFive && !clearsThreat) {
           valid = false;
           break;
         }
@@ -394,9 +398,7 @@ function blockThreeIsDead(
         return true;
       }
       // 活四（受け点 2 つ）・四でない（保守側 #124）は止められない
-      const block = fourDefenseBlock(
-        getFourDefensePosition(board, cf, opponentColor),
-      );
+      const block = counterFourBlock(board, cf, opponentColor);
       if (!block || !blockIsPlayable(board, block, color)) {
         return true;
       }
@@ -534,9 +536,7 @@ function hasBreakingCounterFour(
     }
 
     // ブロック位置取得（null = 活四 or 四でない → 防御側勝利扱い・保守側 #124）
-    const blockPos = fourDefenseBlock(
-      getFourDefensePosition(board, cf, opponentColor),
-    );
+    const blockPos = counterFourBlock(board, cf, opponentColor);
     if (!blockPos) {
       cfRow[cf.col] = null;
       return true;
@@ -623,9 +623,7 @@ function checkSequenceBreaksByCF(
         break;
       }
       if (ct === "four") {
-        const fourBlockPos = fourDefenseBlock(
-          getFourDefensePosition(board, pos, opponentColor),
-        );
+        const fourBlockPos = counterFourBlock(board, pos, opponentColor);
         if (!fourBlockPos) {
           breaks = true;
           break;

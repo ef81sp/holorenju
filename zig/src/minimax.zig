@@ -325,7 +325,7 @@ const ThreatBudget = struct {
 /// **issue #119 注意: `vct_nodes = 0` は「旧挙動の維持」ではなく意図的な緩和**
 ///
 /// #119 以前、VCT 経路は攻め手をノードとして計上していなかったが、`limiter` を
-/// 共有する VCF 経路（`opponentBlocksThreePursuitAtRoot` のフル深度 `hasVCF` や
+/// 共有する VCF 経路（`classifyOpponentThreat(.root)` のフル深度 `hasVCF` や
 /// `hasVCT` 冒頭の `hasVCF` など）ではノードが進んでいたため、旧 `vct_nodes = 500`
 /// は**部分的に効く上限**で、実際しばしば食い潰されていた。
 ///
@@ -1286,6 +1286,10 @@ test "probe_calls: プローブが走る局面で threatProbe の呼び出し回
 test "probe_cap_hits: 決定的モードで probe_vct_nodes を極小にすると VCT の上限到達が数えられる" {
     // vct.zig「四で相手の活三を潰してから三で追う手順は成立する」の局面:
     // 白に VCF はなく VCT がある → プローブは VCT 探索まで進む。
+    // 置換表を使うとこの局面の VCT 段は数ノードで終わるので、上限で打ち切る仕組みの
+    // 検査には置換表なしの消費量を使う。
+    vcf_mod.tt_enabled = false;
+    defer vcf_mod.tt_enabled = true;
     var cells = [_]Cell{.empty} ** board_mod.CELL_COUNT;
     cells[7 * BOARD_SIZE + 4] = .white;
     cells[7 * BOARD_SIZE + 5] = .white;

@@ -81,24 +81,28 @@ function at<T>(
   return result;
 }
 
-// 問題集から外した局面: 誤着 J10 の後、探索が出す手順が反撃の四で崩れる
+// 問題集から外した局面: 誤着 J10 の後、かつての探索が出していた手順は反撃の四で崩れる
+// （今の探索は、反撃の四を木の中で読むのでこの手順を出さない）
 const BROKEN_HISTORY = "H8 I9 J7 G9 H5 H9 J9 I6 J8 J10";
+const BROKEN_LINE = "I8 K8 H7 G6 I7 K7 H6 H4 K9";
 
 describe("verifyLine", () => {
-  test("反撃の四で崩れる手順は通さない", () => {
+  test("探索は、反撃の四で崩れる手順を出さない（出した手順は検査を通る）", () => {
     at(BROKEN_HISTORY, (board, attacker) => {
       const found = wasmFindVCTSequence(engine, board, attacker, AMPLE.vct);
-      expect(fmt(found?.sequence ?? null)).toBe("I8 K8 H7 G6 I7 K7 H6 H4 K9");
-      expect(
-        verifyLine(
-          board,
-          attacker,
-          found?.sequence ?? [],
-          engine,
-          AMPLE_MS,
-          AMPLE_COUNTER_FOUR,
-        ),
-      ).toBe(false);
+      expect(fmt(found?.sequence ?? null)).not.toBe(BROKEN_LINE);
+      if (found) {
+        expect(
+          verifyLine(
+            board,
+            attacker,
+            found.sequence,
+            engine,
+            AMPLE_MS,
+            AMPLE_COUNTER_FOUR,
+          ),
+        ).toBe(true);
+      }
     });
   });
 
@@ -125,7 +129,7 @@ describe("verifyLine", () => {
 
   test("形の検査（isWellFormedLine）は反撃の四を見ない: 崩れる手順でも形が整っていれば通す", () => {
     at(BROKEN_HISTORY, (board, attacker) => {
-      const line = "I8 K8 H7 G6 I7 K7 H6 H4 K9".split(" ").map(parseMove);
+      const line = BROKEN_LINE.split(" ").map(parseMove);
       expect(isWellFormedLine(board, attacker, line)).toBe(true);
       expect(
         verifyLine(board, attacker, line, engine, AMPLE_MS, AMPLE_COUNTER_FOUR),
