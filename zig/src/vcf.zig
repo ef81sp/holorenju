@@ -413,7 +413,6 @@ fn hasVCFExpand(
     max_depth: u8,
     hash: u64,
 ) bool {
-
     var buf: [225]Position = undefined;
     const four_count = findFourMoves(cells, color, &buf);
 
