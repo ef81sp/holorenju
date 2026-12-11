@@ -271,12 +271,16 @@ test "時間モード: probe_nodes / pre_search_nodes は記録されるが node
     try testing.expectEqual(@as(u32, 0), r2.stats.nodes);
 }
 
+/// 追い詰めは無いが、追い詰め探索が決定的モードの段の予算（4 万ノード）では読み切れない局面
+const HEAVY_PRE_SEARCH_KIFU = "I9 H7 H8 F5 H6 H5 I6 G5 I5 G6 I8 I7 G8 F8";
+
 test "決定的モード: 事前探索の各段が予算内で打ち切られる（§3-2）" {
-    // 即決しないが事前探索が重い局面（時計なしの時間モードで約 5.8 万ノード消費）。
+    // 即決しないが事前探索が重い局面（時計なしの時間モードで約 19 万ノード消費。追い詰め探索の
+    // 置換表の導入で従来の局面は 7 千ノードで読み切るようになったので、2026-12-11 に差し替えた）。
     // 予算を極小にすると VCF → 相手 VCF で親予算が尽き、ミセ VCF は候補ループ先頭で、
     // VCT は exhausted な子で、それぞれ即座に打ち切られる。
     var cells = [_]Cell{.empty} ** CELL_COUNT;
-    const n = parseKifu(DETERMINISTIC_KIFUS[5], &cells);
+    const n = parseKifu(HEAVY_PRE_SEARCH_KIFU, &cells);
     const color: Cell = if (n % 2 == 0) .black else .white;
     resetClock();
 
