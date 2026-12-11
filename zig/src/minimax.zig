@@ -1306,11 +1306,12 @@ test "probe_cap_hits: 決定的モードで probe_vct_nodes を極小にする�
     unlimited.probe_vct_nodes = 0;
     const full = threatProbe(&cells, .white, 4, true, false, 0, unlimited);
     try testing.expect(!full.vct_cap_hit);
-    try testing.expect(full.nodes > 5);
+    try testing.expect(full.nodes > 1);
 
-    // 極小予算（5 ノード）: VCT 探索が上限で打ち切られる
+    // 極小予算（1 ノード）: VCT 探索が上限で打ち切られる
+    // （この局面の VCT 段は、四追いの有無の先読みで 2 ノードしか使わない）
     var tiny = budget_mod.BudgetPolicy.DETERMINISTIC;
-    tiny.probe_vct_nodes = 5;
+    tiny.probe_vct_nodes = 1;
     const capped = threatProbe(&cells, .white, 4, true, false, 0, tiny);
     try testing.expect(capped.move == null);
     try testing.expect(capped.vct_cap_hit);

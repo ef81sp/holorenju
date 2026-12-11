@@ -229,10 +229,11 @@ describe("executeCoachEval: 提示手と違う追い詰めを打った場合", (
   });
 });
 
-// 黒番。黒が離れた点に打つと、白に追い詰めがある（四追いは無い）。受けの E6 は
-// 白の手順上に無い（Rapfi でも E6 の後に白の詰みは出ない。2026-12-01）。
-const ALLOWS_WHITE_VCT =
-  "H9 G8 H8 I7 J8 H6 G6 I6 H7 I8 I9 H10 G9 J9 H5 I4 I5 J5 L7 J4 F6 G7 F7 F5 E8 D9 E9 F9";
+// 白番。白に勝ちは無く、白が離れた点に打つと、黒に追い詰めがある（四追いは無い）。
+// 受けの K7 は黒の手順上に無い（Rapfi でも、着手前と K7 の後に詰みは出ず、A15 の後は
+// 黒の詰み。2026-12-11）。
+const ALLOWS_OPPONENT_VCT =
+  "G8 I8 H8 G7 F7 G6 I7 H9 J7 G9 F9 H7 J9 F8 J8 J10 H6 K9 H10 J6 K8 L8 M7 L7 L6 F5 E4 H12 I11";
 
 // 実対局（2026-11-29）: 白番。白 G12 のあと、黒に追い詰めがある。打つ前から白の
 // 負けで、受けは無い（Rapfi で照合。以前に受けとして示していた H11・J9 にも、
@@ -241,13 +242,13 @@ const ALREADY_LOST = "H8 I8 F7 H9 G10 I9 G9 I7 I10 I6 I5 H10 G11 G8 F9";
 
 describe("executeCoachEval: 相手の追い詰めを許す手", () => {
   test("相手の追い詰めを許せば allowedLoss（種類は追い詰め）", () => {
-    const result = evaluate(ALLOWS_WHITE_VCT, "A15");
+    const result = evaluate(ALLOWS_OPPONENT_VCT, "A15");
     expect(result.opponentWin?.type).toBe("vct");
-    expect(category(ALLOWS_WHITE_VCT, "A15")).toBe("allowedLoss");
+    expect(category(ALLOWS_OPPONENT_VCT, "A15")).toBe("allowedLoss");
   });
 
   test("受けは相手の手順上に無くても探す", () => {
-    const result = evaluate(ALLOWS_WHITE_VCT, "A15");
+    const result = evaluate(ALLOWS_OPPONENT_VCT, "A15");
     const defense = result.safeDefense!;
     expect(defense).not.toBeNull();
     const onSequence = result.opponentWin!.sequence.some(
@@ -255,7 +256,7 @@ describe("executeCoachEval: 相手の追い詰めを許す手", () => {
     );
     expect(onSequence).toBe(false);
     // 提示した受けを打てば、相手の追い詰めは消える。
-    expect(category(ALLOWS_WHITE_VCT, formatMove(defense))).toBeNull();
+    expect(category(ALLOWS_OPPONENT_VCT, formatMove(defense))).toBeNull();
   });
 
   test("受けが無い局面では、受けにならない手を示さず黙る", () => {

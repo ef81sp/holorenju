@@ -81,19 +81,24 @@ function at<T>(
   return result;
 }
 
-// 問題集から外した局面: 誤着 J10 の後、探索が出す手順が反撃の四で崩れる
+// 問題集から外した局面: 誤着 J10 の後、かつての探索が出していた手順は反撃の四で崩れる
+// （今の探索は、反撃の四を木の中で読むのでこの手順を出さない）
 const BROKEN_HISTORY = "H8 I9 J7 G9 H5 H9 J9 I6 J8 J10";
+const BROKEN_LINE = "I8 K8 H7 G6 I7 K7 H6 H4 K9";
 
 describe("verifyLine", () => {
   test("反撃の四で崩れる手順は通さない", () => {
     at(BROKEN_HISTORY, (board, attacker) => {
       const found = wasmFindVCTSequence(engine, board, attacker, AMPLE.vct);
-      expect(fmt(found?.sequence ?? null)).toBe("I8 K8 H7 G6 I7 K7 H6 H4 K9");
+      expect(fmt(found?.sequence ?? null)).not.toBe(BROKEN_LINE);
+      const brokenLine = BROKEN_LINE.split(" ").map(
+        (move) => parseMove(move) as Position,
+      );
       expect(
         verifyLine(
           board,
           attacker,
-          found?.sequence ?? [],
+          brokenLine,
           engine,
           AMPLE_MS,
           AMPLE_COUNTER_FOUR,
