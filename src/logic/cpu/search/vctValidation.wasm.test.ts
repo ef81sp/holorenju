@@ -19,7 +19,12 @@ import {
   hasOpenThree,
   preloadThreatWasm,
 } from "../wasm/threatAdapter";
-import { checkDefenseCounterThreat } from "./threatPatterns";
+import {
+  checkDefenseCounterThreat,
+  counterFourBlock,
+  fourDefenseBlock,
+  getFourDefensePosition,
+} from "./threatPatterns";
 import {
   blockThreatContinues,
   classifyBlock,
@@ -296,5 +301,38 @@ describe("validateVCTSequence: 相手の活三を止める三", () => {
       { row: 4, col: 5 },
     ];
     expect(validateVCTSequence(board, "black", sequence)).toBe(false);
+  });
+});
+
+// 黒 F6（三）に白 G9 が四四（D9 E9 F9 G9 と G7 G8 G9 G10）。Zig 側 vct.zig の
+// 「反撃の四: 四四は 1 手では止められない」と同じ局面。
+const DOUBLE_FOUR_RECORD =
+  "I9 G8 F8 G7 H8 I7 F7 F9 G6 D9 H7 E9 C9 G10 H6 H5 F6 G9";
+
+describe("counterFourBlock: 四四は 1 手では止められない", () => {
+  it("四を止める点は 1 つ返るが、五点が 2 つあるので止められない", () => {
+    const { board } = createBoardFromRecord(DOUBLE_FOUR_RECORD);
+    const g9 = parseMove("G9");
+    expect(g9).not.toBeNull();
+    if (!g9) {
+      return;
+    }
+    expect(
+      fourDefenseBlock(getFourDefensePosition(board, g9, "white")),
+    ).not.toBeNull();
+    expect(counterFourBlock(board, g9, "white")).toBeNull();
+  });
+
+  it("四が 1 つなら止める点を返す", () => {
+    // 白 G9 の代わりに G11（G7 G8 G10 G11 の四だけ）
+    const { board } = createBoardFromRecord(
+      DOUBLE_FOUR_RECORD.replace(/G9$/u, "G11"),
+    );
+    const g11 = parseMove("G11");
+    expect(g11).not.toBeNull();
+    if (!g11) {
+      return;
+    }
+    expect(counterFourBlock(board, g11, "white")).toEqual(parseMove("G9"));
   });
 });

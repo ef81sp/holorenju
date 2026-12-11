@@ -606,9 +606,11 @@ pub fn checkDefenseCounterThreat(cells: []const Cell, row: u8, col: u8, opponent
     return if (has_three) .three else .none;
 }
 
-/// 相手の四の石 `four`（配置済み）を止める 1 点。活四と四四（五点が 2 つ以上）は 1 手では
-/// 止められないので null。`getFourDefensePosition` は四四でも最初の 1 点を返すため、
-/// 五点の数を別に数える。
+/// 相手の四の石 `four`（配置済み）を止める 1 点。盤上の相手の五点が 2 つ以上（活四・四四、
+/// または別の四がすでにある）なら 1 手では止められないので null。`getFourDefensePosition` は
+/// `four` を通る最初の四の止め点しか返さないため、五点の数を別に数える。
+///
+/// TS 側 `threatPatterns.ts` の `counterFourBlock` と同じ意味論（二重実装のため両方を直すこと）。
 fn counterFourBlock(cells: []const Cell, four: Position, opponent: Cell) ?Position {
     const bp = quiescence.getFourDefensePosition(cells, four.row, four.col, opponent).blockPos() orelse return null;
     if (quiescence.countFivePoints(cells, opponent, 2) >= 2) return null;
@@ -1461,6 +1463,9 @@ fn pendingThreeHolds(
     nest: u8,
 ) bool {
     const opponent = color.opposite();
+    // 反撃の四と止めの石で、黒の三の達四の点が禁手になることがある。その三は脅威ではなく、
+    // 相手は受けずに他所へ打てる（`fromFirstMoveSearch` / `isVCTFirstMove` と同じ判定）
+    if (color == .black and !threatIsLive(cells, three, color)) return false;
     const defs = switch (getThreatDefensePositions(cells, three.row, three.col, color)) {
         .unstoppable => return true,
         // 反撃の四で三が消えた
@@ -1486,14 +1491,20 @@ fn pendingThreeHolds(
 // 追い詰め探索の置換表（同じ局面の読み直しを省く）
 // =============================================================================
 //
-// 攻め手の順序が違うだけの同じ局面や、反復深化・有無だけの探索（`hasVCT`）と手順を集める
-// 探索（`findVCTSequenceRecursive`）の重なりを省く。使うのは `vcf_mod.ttSessionBegin` 〜
-// `ttSessionEnd` の区間（追い詰め探索 1 回ぶん）の中だけで、世代は四追いの置換表と共有する。
+// 攻め手の順序が違うだけの同じ局面と、反復深化の読み直しを省く。使うのは
+// `vcf_mod.ttSessionBegin` 〜 `ttSessionEnd` の区間（追い詰め探索 1 回ぶん）の中だけで、
+// 世代は四追いの置換表と共有する。
 //
-// 結果は (盤, 手番, depth, max_depth, max_len) の関数なので、盤・手番・depth をキーにして、
+// depth 1 以上の節点の結果は (盤, 手番, depth, max_depth, max_len) で決まるので、盤・手番・
+// depth・探索の種類をキーにして、
 // - 成立: 見つけたときの max_depth。それ以上の max_depth なら成立
 // - 不成立: そのときの max_depth と max_len。どちらもそれ以下なら不成立
-// を覚える。根（depth 0）は `RootCache` や耐性検証に依存するので覚えない。
+// を覚える。根（depth 0）は mode・`RootCache`・耐性検証に依存するので覚えない。
+// `vcf_mod.probe_ignores_single_defender_five` は区間の外で決まり、区間の中では変わらない。
+//
+// 例外: 相手の四追いの浅い判定（`classifyOpponentThreat(.shallow)`）は独自のノード上限で
+// 四追いを読む。四追いの置換表に当たるとノードを使わないので、上限に届くかどうかが表の
+// 中身で変わりうる（表があるほうが相手の四追いを見つけやすい＝詰みを出さない側）。
 
 const VCT_TT_BITS = 16;
 const VCT_TT_SIZE = 1 << VCT_TT_BITS;
@@ -1507,9 +1518,15 @@ const VctTTEntry = struct {
 };
 var g_vct_tt: [VCT_TT_SIZE]VctTTEntry = [_]VctTTEntry{.{}} ** VCT_TT_SIZE;
 
-fn vctTTKey(cells: []const Cell, color: Cell, depth: u8) u64 {
+/// 置換表に覚える探索の種類。有無だけの探索と手順を集める探索は、成否がわずかに違う
+/// （止めの石が四のときの depth の数え方、「最初の受け」が要るか、など）ので、
+/// エントリを分けて互いの結果を引かない。
+const VctTTSearch = enum { has_vct, sequence };
+
+fn vctTTKey(cells: []const Cell, color: Cell, depth: u8, search: VctTTSearch) u64 {
     var h = zobrist.computeBoardHash(cells);
     h ^= @as(u64, depth) *% 0xC2B2AE3D27D4EB4F;
+    if (search == .sequence) h ^= 0x27D4EB2F165667C5;
     if (color == .white) h ^= 0x165667B19E3779F9;
     // 上位ビットを下位へ混ぜる
     h ^= h >> 29;
@@ -1560,7 +1577,7 @@ pub fn hasVCT(
     if (depth >= max_depth) return false;
     if (limiter.exceeded()) return false;
     if (!vcf_mod.ttActive()) return hasVCTExpand(cells, color, depth, limiter, max_depth);
-    const key = vctTTKey(cells, color, depth);
+    const key = vctTTKey(cells, color, depth, .has_vct);
     switch (vctTTProbe(key, max_depth, SEQ_LEN_UNBOUNDED)) {
         .found => return true,
         .not_found => return false,
@@ -2065,10 +2082,10 @@ fn findVCTSequenceRecursive(
     if (depth >= max_depth) return false;
     if (limiter.exceeded()) return false;
     // 根（depth 0）は耐性検証や `RootCache` に依存するので覚えない。収集モードは木を作るので引かない。
-    // 手順が要るので「成立」は引かず、「不成立」だけを引く（`hasVCT` と成否は同じ）。
+    // 手順が要るので「成立」は引かず、「不成立」だけを引く。
     const use_tt = vcf_mod.ttActive() and depth > 0 and !context.collect_branches and context.root_cache == null;
     if (!use_tt) return findVCTSequenceExpand(cells, color, depth, max_depth, limiter, sequence, seq_len, context, max_len);
-    const key = vctTTKey(cells, color, depth);
+    const key = vctTTKey(cells, color, depth, .sequence);
     if (vctTTProbe(key, max_depth, max_len) == .not_found) return false;
     const found = findVCTSequenceExpand(cells, color, depth, max_depth, limiter, sequence, seq_len, context, max_len);
     // 予算切れの「なし」は確定ではないので覚えない
@@ -4737,6 +4754,10 @@ test "VCT探索は委譲した VCF のノードも予算に計上する（issue 
     // VCT 経路は VCF を独自 limiter で回すので、その消費を親へ加算しないと
     // 予算が実態より小さく見える（＝ max_nodes が緩む）。
     // 白 (7,6) の四から始まる局面は VCF 探索が実際に走る。
+    // 置換表と「四追いの有無の先読み」が効くと消費が VCF 単体より減るので、計上の漏れを
+    // 見るこのテストは置換表なしで比べる。
+    vcf_mod.tt_enabled = false;
+    defer vcf_mod.tt_enabled = true;
     ll.init();
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     cells[7 * BOARD_SIZE + 2] = .black;
@@ -4755,10 +4776,10 @@ test "VCT探索は委譲した VCF のノードも予算に計上する（issue 
 
     const vct = findVCTSequence(&cells, .white, 6, 0, 0, false, .lenient);
     try testing.expect(vct.found);
-    // VCT は入口で同じ VCF を回すので、その消費ぶんが計上されていなければならない
-    // （委譲先の消費を加算していなかった #119 以前はここが 0 になる）。追い詰め探索の中では
-    // 置換表と「四追いの有無の先読み」が効くので、VCF 単体より少ないことはある。
-    try testing.expect(vct.nodes > 0);
+    // VCT は入口で同じ VCF を回すので、少なくともその消費ぶんは計上されていなければ
+    // ならない（この局面は入口の VCF で解決するので両者は一致する。委譲先の消費を
+    // 加算していなかった #119 以前はここが 0 になる）。
+    try testing.expect(vct.nodes >= vcf_only.nodes);
 
     // 三の追いが要る局面（入口の活三ガードで VCF-only に落ちる）でも、
     // 委譲先の VCF ぶんが計上されていること
@@ -4773,7 +4794,7 @@ test "VCT探索は委譲した VCF のノードも予算に計上する（issue 
     const vcf_only2 = vcf_mod.findVCFSequence(&cells2, .white, vcf_mod.VCF_MAX_DEPTH, 0, 0);
     try testing.expect(vcf_only2.nodes > 0);
     const vct2 = findVCTSequence(&cells2, .white, 6, 0, 0, false, .lenient);
-    try testing.expect(vct2.nodes > 0);
+    try testing.expect(vct2.nodes >= vcf_only2.nodes);
 }
 
 // === issue #130: getThreatDefensePositions の 3 値化 ===
@@ -5676,6 +5697,7 @@ test "追い詰め探索の置換表: 置換表の有無で手順は変わらず
         }
         const color: Cell = if (stones % 2 == 0) .black else .white;
 
+        defer vcf_mod.tt_enabled = true;
         vcf_mod.tt_enabled = false;
         const plain = findVCTSequence(&cells, color, VCT_MAX_DEPTH, 0, 0, false, .lenient);
         vcf_mod.tt_enabled = true;

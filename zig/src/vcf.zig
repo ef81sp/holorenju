@@ -315,6 +315,9 @@ pub fn hasVCF(
 // の中だけ。区間の外（四追い単体の探索・ミセ手の探索・対局の探索本体）は従来どおり
 // 何も覚えない。
 
+/// 手順探索の前の先読みで、先に確かめる浅い深さ
+const VCF_PRECHECK_SHALLOW_DEPTH: u8 = 2;
+
 const VCF_TT_BITS = 17;
 const VCF_TT_SIZE = 1 << VCF_TT_BITS;
 const VcfTTEntry = struct {
@@ -752,9 +755,17 @@ fn findVCFSequenceWithLimiter(
     // 追い詰め探索の中では、四追いの無い局面が大半。まず有無だけを 1 回で確かめて、
     // 反復深化の空振り（深さ 1 から max_depth まで読み直す）を省く。結果は置換表に残るので、
     // 同じ局面を後で調べるときも読み直さない。置換表の無い単体の探索では従来どおり。
-    if (ttActive() and !hasVCF(cells, color, 0, limiter, max_depth)) {
-        result.nodes = limiter.nodes;
-        return result;
+    //
+    // 先読みは深さ優先なので、予算が小さいと、深い枝で予算を使い切って浅い四追いに届かない
+    // ことがある。浅い四追い（深さ 2 まで）があれば先読みを飛ばして反復深化に任せる。
+    if (ttActive()) {
+        const shallow = @min(max_depth, VCF_PRECHECK_SHALLOW_DEPTH);
+        if (!hasVCF(cells, color, 0, limiter, shallow) and
+            (shallow == max_depth or !hasVCF(cells, color, 0, limiter, max_depth)))
+        {
+            result.nodes = limiter.nodes;
+            return result;
+        }
     }
 
     // 反復深化: 浅い深度から探索し最短手順を優先
