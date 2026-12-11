@@ -154,6 +154,56 @@ export function fourDefenseBlock(defense: FourDefense): Position | null {
   return defense.kind === "block" ? defense.position : null;
 }
 
+/** `color` が打てば五になる空点が `limit` 個以上あるか（黒の長連は五でない）。 */
+function hasFivePoints(
+  board: BoardState,
+  color: "black" | "white",
+  limit: number,
+): boolean {
+  let count = 0;
+  for (let row = 0; row < BOARD_SIZE; row++) {
+    const line = board[row];
+    if (!line) {
+      continue;
+    }
+    for (let col = 0; col < BOARD_SIZE; col++) {
+      if (line[col] !== null) {
+        continue;
+      }
+      line[col] = color;
+      const five = checkFive(board, row, col, color);
+      line[col] = null;
+      if (five) {
+        count++;
+        if (count >= limit) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * 相手の四の石 `four`（配置済み）を止める 1 点。盤上の相手の五点が 2 つ以上（活四・四四、
+ * または別の四がすでにある）なら 1 手では止められないので `null`。
+ * `getFourDefensePosition` は `four` を通る最初の四の止め点しか返さないため、五点の数を
+ * 別に数える。
+ *
+ * Zig 側 `vct.zig` の `counterFourBlock` と同じ意味論（二重実装のため両方を直すこと）。
+ */
+export function counterFourBlock(
+  board: BoardState,
+  four: Position,
+  opponent: "black" | "white",
+): Position | null {
+  const block = fourDefenseBlock(getFourDefensePosition(board, four, opponent));
+  if (!block || hasFivePoints(board, opponent, 2)) {
+    return null;
+  }
+  return block;
+}
+
 /**
  * 四に対する防御位置を取得
  * 四は1点でしか止められないので、その位置を返す

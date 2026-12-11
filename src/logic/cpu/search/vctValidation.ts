@@ -17,8 +17,7 @@ import { classifyFourInDirection, createsFour } from "./threatMoves";
 import {
   checkDefenseCounterThreat,
   findFourMoves,
-  fourDefenseBlock,
-  getFourDefensePosition,
+  counterFourBlock,
 } from "./threatPatterns";
 import { hasVCF } from "./vcfCheck";
 
@@ -84,9 +83,7 @@ function validateSubsequence(
       if (ct === "four") {
         // 明示的ブロック: 次の攻撃手がブロック位置と一致するか確認
         // #124: not_four / unstoppable いずれも「この筋は追えない」＝保守側
-        const blockPos = fourDefenseBlock(
-          getFourDefensePosition(board, pos, opponentColor),
-        );
+        const blockPos = counterFourBlock(board, pos, opponentColor);
         if (!blockPos) {
           valid = false;
           break;
@@ -401,9 +398,7 @@ function blockThreeIsDead(
         return true;
       }
       // 活四（受け点 2 つ）・四でない（保守側 #124）は止められない
-      const block = fourDefenseBlock(
-        getFourDefensePosition(board, cf, opponentColor),
-      );
+      const block = counterFourBlock(board, cf, opponentColor);
       if (!block || !blockIsPlayable(board, block, color)) {
         return true;
       }
@@ -541,9 +536,7 @@ function hasBreakingCounterFour(
     }
 
     // ブロック位置取得（null = 活四 or 四でない → 防御側勝利扱い・保守側 #124）
-    const blockPos = fourDefenseBlock(
-      getFourDefensePosition(board, cf, opponentColor),
-    );
+    const blockPos = counterFourBlock(board, cf, opponentColor);
     if (!blockPos) {
       cfRow[cf.col] = null;
       return true;
@@ -630,9 +623,7 @@ function checkSequenceBreaksByCF(
         break;
       }
       if (ct === "four") {
-        const fourBlockPos = fourDefenseBlock(
-          getFourDefensePosition(board, pos, opponentColor),
-        );
+        const fourBlockPos = counterFourBlock(board, pos, opponentColor);
         if (!fourBlockPos) {
           breaks = true;
           break;
