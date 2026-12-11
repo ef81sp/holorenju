@@ -19,7 +19,12 @@ import {
   hasOpenThree,
   preloadThreatWasm,
 } from "../wasm/threatAdapter";
-import { checkDefenseCounterThreat } from "./threatPatterns";
+import {
+  checkDefenseCounterThreat,
+  counterFourBlock,
+  fourDefenseBlock,
+  getFourDefensePosition,
+} from "./threatPatterns";
 import {
   blockThreatContinues,
   classifyBlock,
@@ -250,5 +255,84 @@ describe("classifyBlock: 止めた石の三の生死", () => {
     expect(classifyBlock(board, { row: 3, col: 12 }, "white")).toBe(
       "continue_search",
     );
+  });
+});
+
+/**
+ * 受けの石で相手に活三ができた後、攻め手の三がその活三を止める手順（Zig `checkSequenceBreaksByCF` と同じ意味論）
+ *
+ * 黒 (6,8) の四 → 白 (7,8) で止めると白の活三 (7,6)(7,7)(7,8) ができる。
+ * 黒 (7,5) は白の三の端を止めつつ縦の三 (5,5)(6,5)(7,5) を作る＝白の脅威は消える。
+ */
+const BOARD_BLOCKING_THREE = [
+  "---------------",
+  "---------------",
+  "--------o------",
+  "--------x------",
+  "--------x------",
+  "-----x--x------",
+  "-----x---------",
+  "------oo-------",
+  "---------------",
+  "---------------",
+  "---------------",
+  "---------------",
+  "---------------",
+  "---------------",
+  "---------------",
+];
+
+describe("validateVCTSequence: 相手の活三を止める三", () => {
+  it("受けでできた相手の活三を止める三は手順を崩さない", () => {
+    const board = parseInitialBoard(BOARD_BLOCKING_THREE);
+    const sequence = [
+      { row: 6, col: 8 },
+      { row: 7, col: 8 },
+      { row: 7, col: 5 },
+    ];
+    expect(validateVCTSequence(board, "black", sequence)).toBe(true);
+  });
+
+  it("相手の活三を止めない三は手順を崩す", () => {
+    const board = parseInitialBoard(BOARD_BLOCKING_THREE);
+    const sequence = [
+      { row: 6, col: 8 },
+      { row: 7, col: 8 },
+      { row: 4, col: 5 },
+    ];
+    expect(validateVCTSequence(board, "black", sequence)).toBe(false);
+  });
+});
+
+// 黒 F6（三）に白 G9 が四四（D9 E9 F9 G9 と G7 G8 G9 G10）。Zig 側 vct.zig の
+// 「反撃の四: 四四は 1 手では止められない」と同じ局面。
+const DOUBLE_FOUR_RECORD =
+  "I9 G8 F8 G7 H8 I7 F7 F9 G6 D9 H7 E9 C9 G10 H6 H5 F6 G9";
+
+describe("counterFourBlock: 四四は 1 手では止められない", () => {
+  it("四を止める点は 1 つ返るが、五点が 2 つあるので止められない", () => {
+    const { board } = createBoardFromRecord(DOUBLE_FOUR_RECORD);
+    const g9 = parseMove("G9");
+    expect(g9).not.toBeNull();
+    if (!g9) {
+      return;
+    }
+    expect(
+      fourDefenseBlock(getFourDefensePosition(board, g9, "white")),
+    ).not.toBeNull();
+    expect(counterFourBlock(board, g9, "white")).toBeNull();
+  });
+
+  it("四が 1 つなら止める点を返す", () => {
+    // 白 G9 の代わりに G11（G7 G8 G10 G11 の四だけ）
+    const { board } = createBoardFromRecord(
+      DOUBLE_FOUR_RECORD.replace(/G9$/u, "G11"),
+    );
+    const g11 = parseMove("G11");
+    expect(g11).not.toBeNull();
+    if (!g11) {
+      return;
+    }
+    expect(counterFourBlock(board, g11, "white")).toEqual(parseMove("G9"));
   });
 });
