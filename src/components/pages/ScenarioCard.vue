@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useTemplateRef } from "vue";
+
+import { useFitText } from "@/composables/useFitText";
+
 interface ScenarioCardProps {
   id: string;
   title: string;
@@ -12,6 +16,10 @@ const props = defineProps<ScenarioCardProps>();
 const emit = defineEmits<{
   select: [scenarioId: string];
 }>();
+
+// 説明文がカードからはみ出すときは字を縮めて収める
+const descriptionRef = useTemplateRef<HTMLElement>("description");
+useFitText(descriptionRef, () => props.description);
 
 const handleStart = (): void => {
   emit("select", props.id);
@@ -32,7 +40,12 @@ const handleStart = (): void => {
     </div>
     <div class="card-content">
       <h3 class="card-title">{{ title }}</h3>
-      <p class="card-description">{{ description }}</p>
+      <p
+        ref="description"
+        class="card-description"
+      >
+        {{ description }}
+      </p>
       <button
         class="start-button"
         @click="handleStart"
@@ -48,7 +61,7 @@ const handleStart = (): void => {
   position: relative;
   background: white;
   border-radius: var(--size-12);
-  padding: var(--size-16);
+  padding: var(--size-12) var(--size-16);
   box-shadow: 0 var(--size-5) var(--size-16) rgba(0, 0, 0, 0.1);
   transition: all 0.3s ease;
   border: var(--size-2) solid transparent;
@@ -97,7 +110,7 @@ const handleStart = (): void => {
 .card-content {
   display: flex;
   flex-direction: column;
-  gap: var(--size-12);
+  gap: var(--size-8);
   height: 100%;
 }
 
@@ -106,10 +119,12 @@ const handleStart = (): void => {
   font-weight: bold;
   color: var(--color-text-primary);
   margin: 0;
+  line-height: 1.3;
 }
 
 .card-description {
-  font-size: var(--font-size-12);
+  /* --fit-text-scale は useFitText がはみ出しに応じて下げる */
+  font-size: calc(var(--font-size-12) * var(--fit-text-scale, 1));
   color: var(--color-text-secondary);
   margin: 0;
   line-height: 1.4;
@@ -119,7 +134,7 @@ const handleStart = (): void => {
 
 .start-button {
   align-self: flex-end;
-  padding: var(--size-8) var(--size-16);
+  padding: var(--size-6) var(--size-16);
   background: var(--gradient-main);
   color: var(--color-text-primary);
   border: none;
