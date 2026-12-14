@@ -4209,35 +4209,28 @@ fn setupIssue115BranchPosition(cells: []Cell) void {
 test "getThreatDefensePositions: 長連にしかならない跳び四は受けを1点に絞らない（issue #115）" {
     // 20 石局面（黒番）に黒 J8 を置いた局面。
     // 8 行目: G8 H8 _ J8 K8 L8 で、ギャップ I8 は黒が打つと 6 連＝長連。
-    // よって J8 は四ではなく三であり（classifyThreat と同基準）、
-    // 受けを跳び四のギャップ I8 の 1 点に絞ってはならない。
+    // よって J8 は四ではなく、受けを跳び四のギャップ I8 の 1 点に絞ってはならない。
+    //
+    // さらに J8 K8 L8 は達四にできないウソの三でもある（J2 の修正で判明）:
+    //   M8 に伸ばした四の五点は N8 だけ（I8 は G8..M8 の長連）＝止め四
+    //   I8 に伸ばすと長連
+    // 旧実装は H8（I8 の一路先）が空きでないことだけを見て「N8 側に夏止め」として
+    // M8 / I8 / N8 を受けにしていた。正しくは三ではないので受け不要（脅威なし）。
     ll.init();
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     setupIssue115BranchPosition(&cells);
     cells[7 * BOARD_SIZE + 9] = .black; // 21. J8
     bitboard.initFromCells(&cells);
 
-    // 前提: 分類側は長連補正済みで「四ではない三」と判定している
+    // 前提: 8 行目は達四にできない（patterns のウソの三判定と一致）
+    try testing.expect(!patterns.isValidConsecutiveThree(&cells, 7, 9, jp.DIRECTION_INDICES[0], .black));
+
     const classification = classifyThreat(&cells, 7, 9, .black);
     try testing.expect(!classification.creates_four);
-    try testing.expect(classification.creates_open_three);
+    try testing.expect(!classification.creates_open_three);
 
-    // 受け点も同基準でなければならない: I8 の 1 点強制ではなく M8 / I8 / N8
-    const defense = try expectPositions(getThreatDefensePositions(&cells, 7, 9, .black));
-    try testing.expectEqual(@as(usize, 3), defense.len);
-
-    var has_m8 = false;
-    var has_i8 = false;
-    var has_n8 = false;
-    for (0..defense.len) |i| {
-        const p = defense.items[i];
-        if (p.row == 7 and p.col == 12) has_m8 = true; // M8
-        if (p.row == 7 and p.col == 8) has_i8 = true; // I8
-        if (p.row == 7 and p.col == 13) has_n8 = true; // N8
-    }
-    try testing.expect(has_m8);
-    try testing.expect(has_i8);
-    try testing.expect(has_n8);
+    // 受けを I8 の 1 点に絞らない（そもそも受けが要らない）
+    try testing.expectEqual(ThreatDefense.no_threat, getThreatDefensePositions(&cells, 7, 9, .black));
 }
 
 test "getThreatDefensePositions: 同一ラインに長連ギャップと正当なギャップが併存する場合は後者を受けにする（issue #115）" {
@@ -5681,6 +5674,46 @@ test "反撃の四: はさまれても勝てる三は追い詰めの手のまま
     try testing.expectEqual(pos_i10.col, r.sequence[0].col);
     try testing.expect(findVCTSequenceFromFirstMove(&cells, pos_i10, .white, VCT_MAX_DEPTH, 0, 0, false).found);
     try testing.expect(isVCTFirstMove(&cells, pos_i10, .white, VCT_MAX_DEPTH, 0, 0));
+}
+
+/// 黒 J4 で J 列に三（J4 J5 J6）。J7 に伸ばした四の五点は J3 だけ（J8 は J9 とつながり長連）。
+/// 達四にできるのは J3 に伸ばしたときだけなので、白 J2（J3 の一路先・夏止め）も受けになる。
+/// Rapfi は J2 の後を白の勝ちとする。従来は J2 を受けに列挙せず、偽の詰みを返していた
+/// （docs/plans/vct-counter-four-tt-2026-12-11.md「残った不一致」）。
+const J2_OVERLINE_THREE_KIFU = "G8 I8 H8 G7 F7 G6 H5 I6 H9 I10 I7 H7 J9 H10 J6 G9 E6 D5 I5 G5 L7 K7 L10 K9 K5 L4 J5 L5 K6 I4";
+
+test "活三の受け: 片側が長連でしか伸びない黒の三は、反対側の一路先（夏止め）も受けに列挙する" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, J2_OVERLINE_THREE_KIFU);
+    const j4 = kifuPos("J4");
+
+    cells[@as(u16, j4.row) * BOARD_SIZE + j4.col] = .black;
+    bitboard.initFromCells(&cells);
+    const def = getThreatDefensePositions(&cells, j4.row, j4.col, .black);
+    cells[@as(u16, j4.row) * BOARD_SIZE + j4.col] = .empty;
+    bitboard.initFromCells(&cells);
+
+    try testing.expect(def == .positions);
+    const list = def.positions;
+    for ([_][]const u8{ "J3", "J7", "J2" }) |tok| {
+        const p = kifuPos(tok);
+        try testing.expect(list.contains(p.row, p.col));
+    }
+    // J8 は受けではない（白 J8 の後も黒 J3 で達四）
+    const j8 = kifuPos("J8");
+    try testing.expect(!list.contains(j8.row, j8.col));
+}
+
+test "活三の受け: 夏止め J2 を読み、J4 からの偽の詰みを返さない（J2）" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, J2_OVERLINE_THREE_KIFU);
+    const j4 = kifuPos("J4");
+
+    try testing.expect(!findVCTSequenceFromFirstMove(&cells, j4, .black, VCT_MAX_DEPTH, 0, 0, false).found);
+    try testing.expect(!isVCTFirstMove(&cells, j4, .black, VCT_MAX_DEPTH, 0, 0));
+    try expectFirstMoveIsNot(findVCTSequence(&cells, .black, VCT_MAX_DEPTH, 0, 0, false, .lenient), j4);
 }
 
 // === 追い詰め探索の置換表 ===

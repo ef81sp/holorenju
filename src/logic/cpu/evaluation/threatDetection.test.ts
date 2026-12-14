@@ -342,6 +342,57 @@ describe("getOpenThreeDefensePositions - 夏止め", () => {
     expect(positions).toHaveLength(3);
   });
 
+  it("黒の片側が長連でしか伸びない三は、反対側の一路先（夏止め）も受け", () => {
+    const board = createEmptyBoard();
+    // ・(7,3) ・(7,4) ●(7,5) ●(7,6) ●(7,7) ・(7,8) ・(7,9) ●(7,10)
+    // (7,8) に伸ばした四の五点 (7,9) は (7,10) とつながり長連。
+    // 達四は (7,4) に伸ばしたときだけなので、(7,3) も受けになる。
+    placeStonesOnBoard(board, [
+      { row: 7, col: 5, color: "black" },
+      { row: 7, col: 6, color: "black" },
+      { row: 7, col: 7, color: "black" },
+      { row: 7, col: 10, color: "black" },
+    ]);
+
+    const positions = getOpenThreeDefensePositions(board, 7, 6, 0, 1, "black");
+
+    expect(positions).toContainEqual({ row: 7, col: 4 });
+    expect(positions).toContainEqual({ row: 7, col: 8 });
+    expect(positions).toContainEqual({ row: 7, col: 3 }); // 夏止め
+    expect(positions).toHaveLength(3);
+  });
+
+  it("両側とも長連でしか伸びない黒の三は受け不要（空配列）", () => {
+    const board = createEmptyBoard();
+    placeStonesOnBoard(board, [
+      { row: 7, col: 2, color: "black" },
+      { row: 7, col: 5, color: "black" },
+      { row: 7, col: 6, color: "black" },
+      { row: 7, col: 7, color: "black" },
+      { row: 7, col: 10, color: "black" },
+    ]);
+
+    expect(
+      getOpenThreeDefensePositions(board, 7, 6, 0, 1, "black"),
+    ).toHaveLength(0);
+  });
+
+  it("白は長連も五なので、同じ形でも受けは両端だけ", () => {
+    const board = createEmptyBoard();
+    placeStonesOnBoard(board, [
+      { row: 7, col: 5, color: "white" },
+      { row: 7, col: 6, color: "white" },
+      { row: 7, col: 7, color: "white" },
+      { row: 7, col: 10, color: "white" },
+    ]);
+
+    const positions = getOpenThreeDefensePositions(board, 7, 6, 0, 1, "white");
+
+    expect(positions).toContainEqual({ row: 7, col: 4 });
+    expect(positions).toContainEqual({ row: 7, col: 8 });
+    expect(positions).toHaveLength(2);
+  });
+
   it("夏止め済みの三はdetectOpponentThreatsで活三として検出されない", () => {
     const board = createEmptyBoard();
     // [BeyondA石](7,2) [EndA空](7,3) ●(7,4) ●(7,5) ●(7,6) [EndB空](7,7) [BeyondB石](7,8)
