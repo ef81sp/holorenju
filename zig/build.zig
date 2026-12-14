@@ -91,6 +91,7 @@ pub fn build(b: *std.Build) void {
         "forced_win_tree.zig",
         "mise_vcf.zig",
         "prospect.zig",
+        "dfpn.zig",
     };
 
     // 時間モードのゴールデン値 + 決定的モードの時計非依存テスト（bench-fixed-nodes §3）。
@@ -128,6 +129,14 @@ pub fn build(b: *std.Build) void {
     });
     const test_slow_step = b.step("test-slow", "Run heavy integration tests (#22 forced-win tree)");
     test_slow_step.dependOn(&b.addRunArtifact(test_vct_tree).step);
+    const test_dfpn_slow = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/dfpn_slow_test.zig"),
+            .target = native_target,
+            .optimize = .ReleaseFast,
+        }),
+    });
+    test_slow_step.dependOn(&b.addRunArtifact(test_dfpn_slow).step);
 
     // root 上位 K 手の真値化（review-multipv §3-2〜5）。実探索を回すので同じく ReleaseFast / test-golden。
     const test_search_exact_topk = b.addTest(.{
