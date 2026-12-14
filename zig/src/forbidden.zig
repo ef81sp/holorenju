@@ -48,8 +48,12 @@ const ForbiddenContext = struct {
     /// キャッシュを持つ仮置きの深さの上限（これより深い盤ではキャッシュしない）
     const MAX_CACHED_DEPTH = 8;
 
-    /// 現在判定中のマス（循環参照検出）
-    in_progress: [225]bool = [_]bool{false} ** 225,
+    /// 現在判定中のマス（循環参照検出）。`in_progress_ready` が false の間は未初期化
+    /// （根の判定は仮置きに入るまで参照しないので、`enter` で初めて空にする）
+    in_progress: [225]bool = undefined,
+    in_progress_ready: bool = false,
+    /// 根（判定を頼まれた点）。遅延初期化時に判定中として立てる
+    root: u16 = 0,
     /// 仮置きの深さ（0 = 判定を頼まれた盤）
     depth: u8 = 0,
     /// 深さごとのキャッシュ: 0=未計算, 1=禁手でない, 2=禁手。深さ 1 以降は `enter` で
@@ -57,13 +61,19 @@ const ForbiddenContext = struct {
     cache: [MAX_CACHED_DEPTH][225]u8 = undefined,
 
     fn init() ForbiddenContext {
-        var ctx = ForbiddenContext{};
+        var ctx = ForbiddenContext{ .in_progress_ready = true };
+        ctx.in_progress = [_]bool{false} ** 225;
         ctx.cache[0] = [_]u8{0} ** 225;
         return ctx;
     }
 
     /// 石を仮置きした盤に入る（その深さのキャッシュを空にする）
     fn enter(self: *ForbiddenContext) void {
+        if (!self.in_progress_ready) {
+            self.in_progress = [_]bool{false} ** 225;
+            self.in_progress[self.root] = true;
+            self.in_progress_ready = true;
+        }
         self.depth += 1;
         if (self.depth < MAX_CACHED_DEPTH) self.cache[self.depth] = [_]u8{0} ** 225;
     }
@@ -399,8 +409,23 @@ pub fn checkForbiddenMove(cells: []Cell, row: u8, col: u8) ForbiddenType {
         }
         return .none;
     }
-    var ctx = ForbiddenContext.init();
-    return checkForbiddenMoveRecursive(cells, row, col, &ctx);
+    if (std.debug.runtime_safety) {
+        var check = ForbiddenContext.init();
+        const want = checkForbiddenMoveRecursive(cells, row, col, &check);
+        std.debug.assert(checkForbiddenMoveRoot(cells, row, col) == want);
+    }
+    return checkForbiddenMoveRoot(cells, row, col);
+}
+
+/// 根（判定を頼まれた点）の判定。`checkForbiddenMoveRecursive` を深さ 0 で呼ぶのと同じ結果になる:
+/// 深さ 0 の判定は根だけなので、キャッシュは常に未計算で、書いても読む者がいない。循環参照検出の
+/// `in_progress` は仮置き（三の検証）に入るまで読まれないので、初期化を `enter` まで遅らせる
+/// （ほとんどの呼び出しは五・長連・四四・三が 2 方向未満のどれかで終わり、450 バイトの初期化が無駄になる）。
+fn checkForbiddenMoveRoot(cells: []Cell, row: u8, col: u8) ForbiddenType {
+    const key = @as(u16, row) * BOARD_SIZE + col;
+    if (cells[key] != .empty) return .none;
+    var ctx = ForbiddenContext{ .root = key };
+    return checkForbiddenMoveInternal(cells, row, col, &ctx);
 }
 
 /// その空点に `color` が実際に着手できるか（「打てる点か」の SSoT）
