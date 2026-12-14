@@ -142,7 +142,9 @@ pub fn checkOverline(cells: []const Cell, row: u8, col: u8) bool {
 /// 同方向に4石セットが異なる複数の四（飛び四×2 や 連続四＋飛び四）を区別できないため
 /// ここでは独自に 5-cell ウィンドウ列挙する（Issue #19）。
 ///
-/// 仕様 SSoT: src/logic/renjuRules/forbiddenMoves.ts の countDistinctFoursInDirection と同期させること。
+/// 盤は offset -5..5 の 11 マスを 1 回だけ読んでビット列にし、窓はビット演算で判定する
+/// （窓ごとにセルを読み直す旧実装 `countDistinctFoursInDirectionReference` と結果は同一。
+/// 一致は乱数局面のテストで固定）。配置点以外の黒が窓内に 3 個未満なら四は作れないので 0。
 ///
 /// stack 上の固定配列で dedupe するため alloc-free。
 fn countDistinctFoursInDirection(
@@ -152,71 +154,49 @@ fn countDistinctFoursInDirection(
     dr: i8,
     dc: i8,
 ) u8 {
-    // 同一 stone set の bitmask が複数 window から出現する可能性があるため、
-    // dedupe しつつ「いずれかの window が真の四（長連にならない）」かを記録する。
+    // bit k = offset k-5。配置点（offset 0 = bit 5）は黒として扱う。盤外は black/empty とも 0。
+    var black: u16 = 1 << 5;
+    var empty: u16 = 0;
+    inline for (0..11) |k| {
+        if (k != 5) {
+            const offset: i32 = @as(i32, k) - 5;
+            const r: i32 = @as(i32, row) + offset * @as(i32, dr);
+            const c: i32 = @as(i32, col) + offset * @as(i32, dc);
+            if (r >= 0 and r < BOARD_SIZE and c >= 0 and c < BOARD_SIZE) {
+                const cell = cells[@intCast(r * BOARD_SIZE + c)];
+                black |= @as(u16, @intFromBool(cell == .black)) << k;
+                empty |= @as(u16, @intFromBool(cell == .empty)) << k;
+            }
+        }
+    }
+    // 四の窓（offset -4..4 = bit 1..9）に配置点以外の黒が 3 個以上必要
+    if (@popCount(black & 0b01111011110) < 3) return 0;
+
     var masks: [5]u16 = undefined;
     var is_real: [5]bool = undefined;
     var mask_count: u8 = 0;
 
-    var start: i32 = -4;
-    while (start <= 0) : (start += 1) {
-        var stone_mask: u16 = 0;
-        var stone_count: u8 = 0;
-        var empty_count: u8 = 0;
-        var window_valid = true;
-
-        var i: u8 = 0;
-        while (i < 5) : (i += 1) {
-            const offset: i32 = start + @as(i32, i);
-            const r: i32 = @as(i32, row) + offset * @as(i32, dr);
-            const c: i32 = @as(i32, col) + offset * @as(i32, dc);
-            if (r < 0 or r >= BOARD_SIZE or c < 0 or c >= BOARD_SIZE) {
-                window_valid = false;
-                break;
+    // start offset s（-4..0）の窓 = bit s+5 .. s+9
+    inline for (1..6) |lo| {
+        const window: u16 = 0x1F << lo;
+        const stones = black & window;
+        if (@popCount(stones) == 4 and @popCount(empty & window) == 1) {
+            // 完成形の長連チェック: 窓の外側の隣（bit lo-1, lo+5）が黒なら長連（ウソの四）
+            const window_is_real = black & ((1 << (lo - 1)) | (1 << (lo + 5))) == 0;
+            var found = false;
+            var k: u8 = 0;
+            while (k < mask_count) : (k += 1) {
+                if (masks[k] == stones) {
+                    if (window_is_real) is_real[k] = true;
+                    found = true;
+                    break;
+                }
             }
-            const idx: usize = @intCast(r * BOARD_SIZE + c);
-            const cell: Cell = if (offset == 0) .black else cells[idx];
-            if (cell == .black) {
-                stone_mask |= (@as(u16, 1) << @intCast(offset + 4));
-                stone_count += 1;
-            } else if (cell == .empty) {
-                empty_count += 1;
-            } else {
-                window_valid = false;
-                break;
+            if (!found) {
+                masks[mask_count] = stones;
+                is_real[mask_count] = window_is_real;
+                mask_count += 1;
             }
-        }
-
-        if (!window_valid or stone_count != 4 or empty_count != 1) continue;
-
-        // 完成形の長連チェック: 完成後の 5石は [start, start+4]、
-        // 隣接マス (start-1, start+5) が黒なら長連 (ウソの四)
-        const before_r: i32 = @as(i32, row) + (start - 1) * @as(i32, dr);
-        const before_c: i32 = @as(i32, col) + (start - 1) * @as(i32, dc);
-        const after_r: i32 = @as(i32, row) + (start + 5) * @as(i32, dr);
-        const after_c: i32 = @as(i32, col) + (start + 5) * @as(i32, dc);
-        const before_is_black = before_r >= 0 and before_r < BOARD_SIZE and
-            before_c >= 0 and before_c < BOARD_SIZE and
-            cells[@as(usize, @intCast(before_r * BOARD_SIZE + before_c))] == .black;
-        const after_is_black = after_r >= 0 and after_r < BOARD_SIZE and
-            after_c >= 0 and after_c < BOARD_SIZE and
-            cells[@as(usize, @intCast(after_r * BOARD_SIZE + after_c))] == .black;
-        const window_is_real = !before_is_black and !after_is_black;
-
-        // dedupe: 同じ stone_mask が既にあれば、real 判定を OR 更新
-        var found = false;
-        var k: u8 = 0;
-        while (k < mask_count) : (k += 1) {
-            if (masks[k] == stone_mask) {
-                if (window_is_real) is_real[k] = true;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            masks[mask_count] = stone_mask;
-            is_real[mask_count] = window_is_real;
-            mask_count += 1;
         }
     }
 
@@ -637,4 +617,131 @@ test "checkForbiddenMove: 空でないマスは禁手でない" {
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     cells[7 * BOARD_SIZE + 7] = .black;
     try std.testing.expectEqual(checkForbiddenMove(&cells, 7, 7), .none);
+}
+
+/// テスト用: セルを窓ごとに読み直す旧実装（`countDistinctFoursInDirection` との一致を乱数局面で確かめる）
+/// 以下は旧実装の説明。
+///
+/// 指定方向の「異なる4石セットの真の四」を数える
+///
+/// 配置点 (row, col) を含む 5-cell ウィンドウを 5個 (start offset = -4..0) 列挙し、
+/// 各ウィンドウが「自色4石 + 空き1マス、相手石・盤外なし」を満たすかチェックする。
+/// 該当ウィンドウについて:
+/// - 4石位置の bitmask で重複排除（同じ4石セットは1つの四として扱う）
+/// - 完成形が長連 (overline) にならないか検証（隣接マス start-1 / start+5 が黒でない）
+///
+/// 既存の `checkOpenPattern.four` / `checkJumpFour` は方向ごとに bool しか返さず、
+/// 同方向に4石セットが異なる複数の四（飛び四×2 や 連続四＋飛び四）を区別できないため
+/// ここでは独自に 5-cell ウィンドウ列挙する（Issue #19）。
+///
+/// 仕様 SSoT: src/logic/renjuRules/forbiddenMoves.ts の countDistinctFoursInDirection と同期させること。
+///
+/// stack 上の固定配列で dedupe するため alloc-free。
+fn countDistinctFoursInDirectionReference(
+    cells: []const Cell,
+    row: u8,
+    col: u8,
+    dr: i8,
+    dc: i8,
+) u8 {
+    // 同一 stone set の bitmask が複数 window から出現する可能性があるため、
+    // dedupe しつつ「いずれかの window が真の四（長連にならない）」かを記録する。
+    var masks: [5]u16 = undefined;
+    var is_real: [5]bool = undefined;
+    var mask_count: u8 = 0;
+
+    var start: i32 = -4;
+    while (start <= 0) : (start += 1) {
+        var stone_mask: u16 = 0;
+        var stone_count: u8 = 0;
+        var empty_count: u8 = 0;
+        var window_valid = true;
+
+        var i: u8 = 0;
+        while (i < 5) : (i += 1) {
+            const offset: i32 = start + @as(i32, i);
+            const r: i32 = @as(i32, row) + offset * @as(i32, dr);
+            const c: i32 = @as(i32, col) + offset * @as(i32, dc);
+            if (r < 0 or r >= BOARD_SIZE or c < 0 or c >= BOARD_SIZE) {
+                window_valid = false;
+                break;
+            }
+            const idx: usize = @intCast(r * BOARD_SIZE + c);
+            const cell: Cell = if (offset == 0) .black else cells[idx];
+            if (cell == .black) {
+                stone_mask |= (@as(u16, 1) << @intCast(offset + 4));
+                stone_count += 1;
+            } else if (cell == .empty) {
+                empty_count += 1;
+            } else {
+                window_valid = false;
+                break;
+            }
+        }
+
+        if (!window_valid or stone_count != 4 or empty_count != 1) continue;
+
+        // 完成形の長連チェック: 完成後の 5石は [start, start+4]、
+        // 隣接マス (start-1, start+5) が黒なら長連 (ウソの四)
+        const before_r: i32 = @as(i32, row) + (start - 1) * @as(i32, dr);
+        const before_c: i32 = @as(i32, col) + (start - 1) * @as(i32, dc);
+        const after_r: i32 = @as(i32, row) + (start + 5) * @as(i32, dr);
+        const after_c: i32 = @as(i32, col) + (start + 5) * @as(i32, dc);
+        const before_is_black = before_r >= 0 and before_r < BOARD_SIZE and
+            before_c >= 0 and before_c < BOARD_SIZE and
+            cells[@as(usize, @intCast(before_r * BOARD_SIZE + before_c))] == .black;
+        const after_is_black = after_r >= 0 and after_r < BOARD_SIZE and
+            after_c >= 0 and after_c < BOARD_SIZE and
+            cells[@as(usize, @intCast(after_r * BOARD_SIZE + after_c))] == .black;
+        const window_is_real = !before_is_black and !after_is_black;
+
+        // dedupe: 同じ stone_mask が既にあれば、real 判定を OR 更新
+        var found = false;
+        var k: u8 = 0;
+        while (k < mask_count) : (k += 1) {
+            if (masks[k] == stone_mask) {
+                if (window_is_real) is_real[k] = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            masks[mask_count] = stone_mask;
+            is_real[mask_count] = window_is_real;
+            mask_count += 1;
+        }
+    }
+
+    var real_count: u8 = 0;
+    var k: u8 = 0;
+    while (k < mask_count) : (k += 1) {
+        if (is_real[k]) real_count += 1;
+    }
+    return real_count;
+}
+
+test "countDistinctFoursInDirection: ビット化は旧実装（窓ごとのセル走査）と完全一致（乱数局面の全点・全方向）" {
+    var prng = std.Random.DefaultPrng.init(0xd0b1_e4f4);
+    const rand = prng.random();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    var nonzero: u32 = 0;
+    for (0..2000) |_| {
+        // 黒多めの密な局面（四・長連・盤端が頻出する）
+        const density = rand.intRangeAtMost(u8, 20, 70);
+        for (&cells) |*c| {
+            const x = rand.uintLessThan(u8, 100);
+            c.* = if (x < density) .black else if (x < density + density / 2) .white else .empty;
+        }
+        for (0..BOARD_SIZE) |r| {
+            for (0..BOARD_SIZE) |c| {
+                for (FOUR_DIRECTION_VECTORS) |dir| {
+                    const want = countDistinctFoursInDirectionReference(&cells, @intCast(r), @intCast(c), dir.dr, dir.dc);
+                    const got = countDistinctFoursInDirection(&cells, @intCast(r), @intCast(c), dir.dr, dir.dc);
+                    try std.testing.expectEqual(want, got);
+                    if (got > 0) nonzero += 1;
+                }
+            }
+        }
+    }
+    try std.testing.expect(nonzero > 10000);
 }
