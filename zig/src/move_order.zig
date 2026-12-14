@@ -197,12 +197,12 @@ pub fn sortMoves(
             for (0..@min(eval_count, n)) |i| {
                 const idx = indices[i];
                 const move = moves.items[idx];
-                static_val[idx] = position_eval.evaluatePosition(
+                static_val[idx] = position_eval.evaluatePositionRef(
                     cells,
                     move.row,
                     move.col,
                     color,
-                    effective_eval_options,
+                    &effective_eval_options,
                 );
                 score_buf[idx] += @floatFromInt(static_val[idx]);
                 static_eval_done[idx] = true;
@@ -210,12 +210,12 @@ pub fn sortMoves(
         } else {
             for (0..n) |idx| {
                 const move = moves.items[idx];
-                static_val[idx] = position_eval.evaluatePosition(
+                static_val[idx] = position_eval.evaluatePositionRef(
                     cells,
                     move.row,
                     move.col,
                     color,
-                    effective_eval_options,
+                    &effective_eval_options,
                 );
                 score_buf[idx] += @floatFromInt(static_val[idx]);
                 static_eval_done[idx] = true;

@@ -544,17 +544,17 @@ fn futilityStaticEval(
     cells: []Cell,
     move: Position,
     color: Cell,
-    options: position_eval.EvalOptions,
+    options: *const position_eval.EvalOptions,
     cached: i32,
 ) i32 {
     if (cached != move_order.NO_STATIC_EVAL) {
         // 再利用値が計算し直した値と一致することを Debug（テスト）で確かめる
         if (std.debug.runtime_safety) {
-            std.debug.assert(cached == position_eval.evaluatePosition(cells, move.row, move.col, color, options));
+            std.debug.assert(cached == position_eval.evaluatePositionRef(cells, move.row, move.col, color, options));
         }
         return cached;
     }
-    return position_eval.evaluatePosition(cells, move.row, move.col, color, options);
+    return position_eval.evaluatePositionRef(cells, move.row, move.col, color, options);
 }
 
 /// Minimax探索（TT/Move Ordering統合版）
@@ -814,7 +814,7 @@ pub fn minimaxWithTT(
         {
             const futility_margins = if (is_maximizing) FUTILITY_MARGINS_SELF else FUTILITY_MARGINS_OPPONENT;
             const futility_margin = futility_margins[depth];
-            const static_eval = futilityStaticEval(cells, move, current_color, futility_eval_options, sort_result.static_evals[move_index]);
+            const static_eval = futilityStaticEval(cells, move, current_color, &futility_eval_options, sort_result.static_evals[move_index]);
             // static_eval は手番側（current_color）から見た手の価値。相手番（最小化）では
             // 相手にとって弱い手（-static_eval が大きい＝自分に有利なまま）を刈る。
             // 以前は static_eval - margin >= beta で、相手に強い手（五連まで）を刈っていた。
