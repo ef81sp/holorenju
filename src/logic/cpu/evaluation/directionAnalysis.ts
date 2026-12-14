@@ -120,9 +120,8 @@ export function analyzeDirection(
  * Zig 側の対は `zig/src/patterns.zig` の `getPatternScore`。
  * パリティテスト: `patternScoreParity.wasm.test.ts`
  *
- * ⚠️ **本番探索からの消費者はゼロ**（探索は WASM 専用）。live な呼び出し元は
- * `lineTable/lineScan.ts` のテーブル構築とテストのみで、実質 Zig 実装のパリティ用
- * 参照実装として残っている（#43 の死蔵棚卸し候補）。
+ * ⚠️ **本番探索からの消費者はゼロ**（探索は WASM 専用）。呼び出し元はテストのみで、
+ * 実質 Zig 実装のパリティ用参照実装として残っている。
  *
  * @param pattern パターン分析結果
  * @param color 石の色（黒の長連を五から除外するために必要）
