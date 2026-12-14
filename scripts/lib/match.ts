@@ -214,6 +214,8 @@ export interface CreateBridgeWorkerParams {
    * スキップされる（fallback で ON 相当）。
    */
   threatProbeEnabled?: boolean;
+  /** 置換表を手をまたいで残す（cpu-bridge-worker の keepTT）。 */
+  keepTT?: boolean;
   /**
    * 探索の maxNodes オーバーライド。未指定なら difficulty 既定を使う。
    * 「同じ持ち時間でノード上限が実質非拘束なら深読みが Elo に転換するか」を
@@ -317,6 +319,7 @@ export function createBridgeWorker(
     evaluationOptions,
     bookEnabled,
     threatProbeEnabled,
+    keepTT,
     maxNodes,
     maxDepth,
     timeLimit,
@@ -342,6 +345,7 @@ export function createBridgeWorker(
         evalWeights,
         bookEnabled,
         threatProbeEnabled,
+        keepTT,
         livenessChannel,
       },
       execArgv: [

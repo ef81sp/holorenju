@@ -186,20 +186,29 @@ export class WasmSearchEngine {
     }
   }
 
+  /**
+   * 難易度の設定で探索する。
+   *
+   * @param keepTT true なら TT をクリアしない（前回の探索の続きの局面のときだけ。`TTContinuity`）
+   */
   findBestMove(
     board: BoardState,
     color: "black" | "white",
     difficulty: CpuDifficulty,
+    keepTT = false,
   ): WasmSearchResult {
     const params = DIFFICULTY_PARAMS[difficulty];
-    return this.findBestMoveWithParams(
+    const args = [
       board,
       color,
       params.depth,
       params.timeLimit,
       params.maxNodes,
       encodeEvalOptions(params.evaluationOptions),
-    );
+    ] as const;
+    return keepTT
+      ? this.findBestMoveWithParamsNoTTClear(...args)
+      : this.findBestMoveWithParams(...args);
   }
 
   findBestMoveWithParams(
@@ -210,8 +219,50 @@ export class WasmSearchEngine {
     maxNodes: number,
     evalOptionsFlags = 0,
   ): WasmSearchResult {
+    return this.search(
+      board,
+      color,
+      maxDepth,
+      timeLimitMs,
+      maxNodes,
+      evalOptionsFlags,
+      true,
+    );
+  }
+
+  /** TTをクリアせずに探索（PV補完用・前回の探索の続きの局面） */
+  findBestMoveWithParamsNoTTClear(
+    board: BoardState,
+    color: "black" | "white",
+    maxDepth: number,
+    timeLimitMs: number,
+    maxNodes: number,
+    evalOptionsFlags = 0,
+  ): WasmSearchResult {
+    return this.search(
+      board,
+      color,
+      maxDepth,
+      timeLimitMs,
+      maxNodes,
+      evalOptionsFlags,
+      false,
+    );
+  }
+
+  private search(
+    board: BoardState,
+    color: "black" | "white",
+    maxDepth: number,
+    timeLimitMs: number,
+    maxNodes: number,
+    evalOptionsFlags: number,
+    clearTT: boolean,
+  ): WasmSearchResult {
     boardStateToWasm(this.wasm, board);
-    this.wasm.ttClear();
+    if (clearTT) {
+      this.wasm.ttClear();
+    }
     this.wasm.findBestMove(
       colorToWasm(color),
       maxDepth,
@@ -220,27 +271,6 @@ export class WasmSearchEngine {
       0,
       0,
       evalOptionsFlags,
-    );
-    return this.readResult();
-  }
-
-  /** TTをクリアせずに探索（PV補完用） */
-  findBestMoveWithParamsNoTTClear(
-    board: BoardState,
-    color: "black" | "white",
-    maxDepth: number,
-    timeLimitMs: number,
-    maxNodes: number,
-  ): WasmSearchResult {
-    boardStateToWasm(this.wasm, board);
-    this.wasm.findBestMove(
-      colorToWasm(color),
-      maxDepth,
-      timeLimitMs,
-      maxNodes,
-      0,
-      0,
-      0,
     );
     return this.readResult();
   }
