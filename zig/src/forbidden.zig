@@ -173,6 +173,23 @@ fn readLineWindow(cells: []const Cell, row: u8, col: u8, comptime d: usize) Line
     return .{ .black = black, .empty = empty };
 }
 
+/// `FOUR_DIRECTION_VECTORS[d]` に当たる `bitboard.CELL_LINES` の方向（0=横, 1=縦, 2=右下, 3=右上）。
+/// どちらもライン上のビット位置が `FOUR_DIRECTION_VECTORS[d]` の正方向に増える
+const BITBOARD_DIR = [4]usize{ 1, 0, 2, 3 };
+
+/// `readLineWindow` のビットボード版（盤とビットボードが一致しているときだけ使う。配置点は空点）
+fn readLineWindowFromBitboard(row: u8, col: u8, comptime d: usize) LineWindow {
+    const info = bitboard.CELL_LINES[@as(usize, row) * BOARD_SIZE + col][BITBOARD_DIR[d]];
+    const len: u5 = bitboard.LINE_LENGTHS[info.line_index];
+    const black_line: u32 = bitboard.global_bb.black[info.line_index];
+    const white_line: u32 = bitboard.global_bb.white[info.line_index];
+    const empty_line: u32 = ((@as(u32, 1) << len) - 1) & ~(black_line | white_line);
+    // ライン上の位置 p は窓の bit p - bit_pos + 5（左に 5 マスの余白を付けて切り出す）
+    const black: u16 = @intCast(((black_line << 5) >> info.bit_pos) & 0x7FF);
+    const empty: u16 = @intCast(((empty_line << 5) >> info.bit_pos) & 0x7FF);
+    return .{ .black = black | (1 << 5), .empty = empty & ~@as(u16, 1 << 5) };
+}
+
 /// 指定方向の「異なる4石セットの真の四」を数える
 ///
 /// 配置点 (row, col) を含む 5-cell ウィンドウを 5個 (start offset = -4..0) 列挙し、
@@ -440,13 +457,24 @@ fn directionShape(w: LineWindow) DirectionShape {
     };
 }
 
+/// `mayBeThree` の表: 窓の offset -4..4（bit 1..9）を 9 ビットにした値ごとの結果
+const MAY_BE_THREE: [512]bool = blk: {
+    @setEvalBranchQuota(20_000);
+    var table: [512]bool = undefined;
+    for (0..512) |bits| {
+        const others = bits & ~@as(usize, 1 << 4);
+        var hit = false;
+        for (0..5) |lo| {
+            if (@popCount(others & (@as(usize, 0x1F) << lo)) >= 2) hit = true;
+        }
+        table[bits] = hit;
+    }
+    break :blk table;
+};
+
 /// 三（連続三・跳び三）の必要条件: 配置点を含む 5 マス窓のどれかに、配置点以外の黒が 2 個以上
 fn mayBeThree(w: LineWindow) bool {
-    const others = w.black & ~@as(u16, 1 << 5);
-    inline for (1..6) |lo| {
-        if (@popCount(others & (@as(u16, 0x1F) << lo)) >= 2) return true;
-    }
-    return false;
+    return MAY_BE_THREE[(w.black >> 1) & 0x1FF];
 }
 
 /// `DIRECTION_PAIR_INDICES` の dir_index（jp の方向）→ `FOUR_DIRECTION_VECTORS` の窓の番号
@@ -566,28 +594,32 @@ fn checkForbiddenMoveInternal(comptime mode: Mode, cells: []Cell, row: u8, col: 
             // 4 方向の窓を 1 回ずつ読み、五・長連・四四・三三の判定で使い回す
             var windows: [4]LineWindow = undefined;
             inline for (0..4) |d| windows[d] = readLineWindow(cells, row, col, d);
-
-            // 五連ができる手は禁手ではない（どの方向かに五があれば、ほかの方向の長連より優先）
-            var overline = false;
-            inline for (windows) |w| {
-                const len = runThroughCenter(w);
-                if (len == 5) return .none;
-                if (len >= 6) overline = true;
-            }
-            if (overline) return .overline;
-
-            // 四四チェック
-            var fours: u8 = 0;
-            inline for (windows) |w| {
-                fours += countDistinctFoursInWindow(w);
-                if (fours >= 2) return .double_four;
-            }
-
-            // 三三チェック
-            if (checkDoubleThree(.window, cells, row, col, ctx, &windows)) return .double_three;
-            return .none;
+            return checkForbiddenMoveByWindows(cells, row, col, ctx, &windows);
         },
     }
+}
+
+/// 窓を読んだ後の禁手判定（`checkForbiddenMoveInternal(.window, ...)` の本体）
+fn checkForbiddenMoveByWindows(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext, windows: *const [4]LineWindow) ForbiddenType {
+    // 五連ができる手は禁手ではない（どの方向かに五があれば、ほかの方向の長連より優先）
+    var overline = false;
+    inline for (windows) |w| {
+        const len = runThroughCenter(w);
+        if (len == 5) return .none;
+        if (len >= 6) overline = true;
+    }
+    if (overline) return .overline;
+
+    // 四四チェック
+    var fours: u8 = 0;
+    inline for (windows) |w| {
+        fours += countDistinctFoursInWindow(w);
+        if (fours >= 2) return .double_four;
+    }
+
+    // 三三チェック
+    if (checkDoubleThree(.window, cells, row, col, ctx, windows)) return .double_three;
+    return .none;
 }
 
 /// 探索の間だけ true。ビットボード（`line_lookup`）が盤と同期しているときに限り、
@@ -595,6 +627,7 @@ fn checkForbiddenMoveInternal(comptime mode: Mode, cells: []Cell, row: u8, col: 
 /// メインスレッド用の thin wasm などビットボードを持たない呼び出しでは false のまま。
 pub var search_prefilter: bool = false;
 const ll_prefilter = @import("line_lookup.zig");
+const bitboard = @import("bitboard.zig");
 
 /// 禁手判定（公開API）
 pub fn checkForbiddenMove(cells: []Cell, row: u8, col: u8) ForbiddenType {
@@ -613,20 +646,32 @@ pub fn checkForbiddenMove(cells: []Cell, row: u8, col: u8) ForbiddenType {
         // 窓版は旧実装（セル走査）と一致すること
         var check = ForbiddenContext.init();
         const want = checkForbiddenMoveRecursive(.reference, cells, row, col, &check);
-        std.debug.assert(checkForbiddenMoveRoot(cells, row, col) == want);
+        std.debug.assert(checkForbiddenMoveRoot(cells, row, col, search_prefilter) == want);
     }
-    return checkForbiddenMoveRoot(cells, row, col);
+    return checkForbiddenMoveRoot(cells, row, col, search_prefilter);
 }
 
 /// 根（判定を頼まれた点）の判定。`checkForbiddenMoveRecursive` を深さ 0 で呼ぶのと同じ結果になる:
 /// 深さ 0 の判定は根だけなので、キャッシュは常に未計算で、書いても読む者がいない。循環参照検出の
 /// `in_progress` は仮置き（三の検証）に入るまで読まれないので、初期化を `enter` まで遅らせる
 /// （ほとんどの呼び出しは五・長連・四四・三が 2 方向未満のどれかで終わり、450 バイトの初期化が無駄になる）。
-fn checkForbiddenMoveRoot(cells: []Cell, row: u8, col: u8) ForbiddenType {
+///
+/// `bitboard_synced` のときは根の窓を盤でなくビットボードから切り出す（仮置きの先の盤は
+/// ビットボードと一致しないので、再帰の中は盤から読む）。
+fn checkForbiddenMoveRoot(cells: []Cell, row: u8, col: u8, bitboard_synced: bool) ForbiddenType {
     const key = @as(u16, row) * BOARD_SIZE + col;
     if (cells[key] != .empty) return .none;
     var ctx = ForbiddenContext{ .root = key };
-    return checkForbiddenMoveInternal(.window, cells, row, col, &ctx);
+    var windows: [4]LineWindow = undefined;
+    if (bitboard_synced) {
+        inline for (0..4) |d| {
+            windows[d] = readLineWindowFromBitboard(row, col, d);
+            if (std.debug.runtime_safety) std.debug.assert(std.meta.eql(windows[d], readLineWindow(cells, row, col, d)));
+        }
+    } else {
+        inline for (0..4) |d| windows[d] = readLineWindow(cells, row, col, d);
+    }
+    return checkForbiddenMoveByWindows(cells, row, col, &ctx, &windows);
 }
 
 /// その空点に `color` が実際に着手できるか（「打てる点か」の SSoT）
@@ -1062,7 +1107,7 @@ test "checkForbiddenMove: 窓版は旧実装（セル走査）と完全一致（
                 if (cells[r * BOARD_SIZE + c] != .empty) continue;
                 var ref_ctx = ForbiddenContext.init();
                 const want = checkForbiddenMoveRecursive(.reference, &cells, @intCast(r), @intCast(c), &ref_ctx);
-                const got = checkForbiddenMoveRoot(&cells, @intCast(r), @intCast(c));
+                const got = checkForbiddenMoveRoot(&cells, @intCast(r), @intCast(c), false);
                 try std.testing.expectEqual(want, got);
                 counts[@intFromEnum(got)] += 1;
             }
@@ -1070,4 +1115,29 @@ test "checkForbiddenMove: 窓版は旧実装（セル走査）と完全一致（
     }
     // 禁手の種類がどれも十分出ている（空振りのテストになっていない）
     for (counts[1..]) |n| try std.testing.expect(n > 1000);
+}
+
+test "readLineWindowFromBitboard: ビットボード版は盤から読む窓と完全一致（乱数局面の全空点・全方向）" {
+    var prng = std.Random.DefaultPrng.init(0xb17_b0a4d);
+    const rand = prng.random();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    for (0..1000) |_| {
+        randomForbiddenBoard(rand, &cells);
+        bitboard.initFromCells(&cells);
+        for (0..BOARD_SIZE) |r| {
+            for (0..BOARD_SIZE) |c| {
+                if (cells[r * BOARD_SIZE + c] != .empty) continue;
+                inline for (0..4) |d| {
+                    try std.testing.expectEqual(
+                        readLineWindow(&cells, @intCast(r), @intCast(c), d),
+                        readLineWindowFromBitboard(@intCast(r), @intCast(c), d),
+                    );
+                }
+                try std.testing.expectEqual(
+                    checkForbiddenMoveRoot(&cells, @intCast(r), @intCast(c), false),
+                    checkForbiddenMoveRoot(&cells, @intCast(r), @intCast(c), true),
+                );
+            }
+        }
+    }
 }
