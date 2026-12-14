@@ -19,6 +19,7 @@ import {
   type WireDefense,
   type WireNode,
 } from "./forcedWinTreeWire";
+import { type NodeClock, nodeClockLimits } from "./nodeClock";
 
 /* eslint-disable no-bitwise -- WASM オプションビットフィールドエンコード */
 
@@ -158,8 +159,12 @@ export interface QuiescenceTrace {
   cut: QTraceCut;
 }
 
+/** u32 の値の数（一周するカウンタの差を取る）。 */
+const U32_RANGE = 2 ** 32;
+
 export class WasmSearchEngine {
   private readonly wasm: WasmModuleContext;
+  private nodeClock: { clock: NodeClock; origin: number } | null = null;
 
   constructor(wasm: WasmModuleContext) {
     this.wasm = wasm;
@@ -184,6 +189,55 @@ export class WasmSearchEngine {
     } finally {
       this.wasm.setAbsoluteDeadlineWasm(0);
     }
+  }
+
+  /**
+   * `run` の間だけ、詰み探索（VCF / VCT / ミセ VCF）の時間上限をノード数で数える
+   * （`NodeClock`）。予算の配分に使う経過時間（`now`）もノード数から作るので、
+   * 結果は盤面と予算だけで決まる。入れ子では外側の設定を使う。
+   */
+  withNodeClock<T>(clock: NodeClock, run: () => T): T {
+    if (this.nodeClock) {
+      return run();
+    }
+    this.nodeClock = { clock, origin: this.searchedNodes() };
+    try {
+      return run();
+    } finally {
+      this.nodeClock = null;
+    }
+  }
+
+  /**
+   * 予算の配分に使う現在時刻（ms）。ノード時計の中では、時計を立ててから詰み探索が
+   * 数えたノード数を ms に換算した値。外では壁時計（`performance.now()`）。
+   */
+  now(): number {
+    if (!this.nodeClock) {
+      return performance.now();
+    }
+    const { clock, origin } = this.nodeClock;
+    return this.nodesSince(origin) / clock.nodesPerMs;
+  }
+
+  /** 詰み探索が数えたノードの累計（u32 で一周する。差は `nodesSince` で取る）。 */
+  searchedNodes(): number {
+    return this.wasm.getSearchedNodes();
+  }
+
+  /** `searchedNodes()` が `origin` を返したときから、詰み探索が数えたノード数。 */
+  nodesSince(origin: number): number {
+    return (this.searchedNodes() - origin + U32_RANGE) % U32_RANGE;
+  }
+
+  /** 詰み探索 1 回に渡す上限（ノード時計の中ではノード数に換算する）。 */
+  private searchLimits(
+    timeLimitMs: number,
+    maxNodes: number,
+  ): { timeLimitMs: number; maxNodes: number } {
+    return this.nodeClock
+      ? nodeClockLimits(this.nodeClock.clock, timeLimitMs, maxNodes)
+      : { timeLimitMs, maxNodes };
   }
 
   findBestMove(
@@ -447,12 +501,13 @@ export class WasmSearchEngine {
     timeLimitMs: number,
     maxNodes: number,
   ): VCFSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCFSequenceWasm(
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
     );
     return this.readVCFSequenceResult();
   }
@@ -468,14 +523,15 @@ export class WasmSearchEngine {
     timeLimitMs: number,
     maxNodes: number,
   ): VCFSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCFSequenceFromFirstMoveWasm(
       firstMove.row,
       firstMove.col,
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
     );
     return this.readVCFSequenceResult();
   }
@@ -490,11 +546,12 @@ export class WasmSearchEngine {
     maxNodes: number,
     collectBranches: boolean,
   ): VCTSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findMiseVCFSequenceWasm(
       colorToWasm(color),
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
       collectBranches ? 1 : 0,
     );
     // Mise-VCF バッファは VCT と同一フォーマット（分岐情報を含む）
@@ -537,12 +594,13 @@ export class WasmSearchEngine {
     maxNodes: number,
     collectBranches: boolean,
   ): VCTSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCTSequenceWasm(
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
       collectBranches ? 1 : 0,
     );
     return this.readVCTSequenceResult();
@@ -562,12 +620,13 @@ export class WasmSearchEngine {
     maxNodes: number,
     collectBranches: boolean,
   ): VCTSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCTSequenceStrictWasm(
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
       collectBranches ? 1 : 0,
     );
     return this.readVCTSequenceResult();
@@ -585,14 +644,15 @@ export class WasmSearchEngine {
     maxNodes: number,
     collectBranches: boolean,
   ): VCTSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCTSequenceFromFirstMoveWasm(
       firstMove.row,
       firstMove.col,
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
       collectBranches ? 1 : 0,
     );
     return this.readVCTSequenceResult();
@@ -609,6 +669,7 @@ export class WasmSearchEngine {
     timeLimitMs: number,
     maxNodes: number,
   ): boolean {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     return (
       this.wasm.isVCTFirstMoveWasm(
@@ -616,8 +677,8 @@ export class WasmSearchEngine {
         move.col,
         colorToWasm(color),
         maxDepth,
-        timeLimitMs,
-        maxNodes,
+        limits.timeLimitMs,
+        limits.maxNodes,
       ) === 1
     );
   }

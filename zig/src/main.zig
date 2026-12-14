@@ -331,6 +331,12 @@ export fn setThreatProbeEnabled(enabled: u8) void {
     minimax.threat_probe_enabled = enabled != 0;
 }
 
+/// 詰み探索（VCF / VCT / ミセ VCF）が数えたノードの累計（u32 で一周する。`vcf.searchedNodes`）。
+/// TS は探索の前後の差を、壁時計の代わりの「使った量」として読む（指導対局の評価）。
+export fn getSearchedNodes() u32 {
+    return @import("vcf.zig").searchedNodes();
+}
+
 /// 決定的探索モードのトグル（ベンチ `--fixed-nodes` 用。既定 false=時間モード、既存挙動不変）。
 ///
 /// true にすると findBestMove は壁時計を一切見ず、時間で縛っていた子探索（事前探索の

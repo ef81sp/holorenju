@@ -92,6 +92,9 @@ export interface WasmModuleContext {
   // 現行は 68 バイト（+60 probe_calls / +64 probe_cap_hits）。レイアウトは main.zig writeStats 参照）
   getStatsBuffer: () => number;
 
+  /** 詰み探索（VCF / VCT / ミセ VCF）が数えたノードの累計（u32 で一周する） */
+  getSearchedNodes: () => number;
+
   // 決定的探索モード（bench-fixed-nodes-2026-09-06.md）。旧 wasm には無い＝optional。
   setDeterministicMode?: (enabled: number) => void;
   /** bit0=deterministic 対応、bit1=stats_buffer 拡張。旧 wasm には無い＝optional。 */

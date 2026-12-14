@@ -41,6 +41,18 @@ pub const VCF_PRE_OPPONENT_NODES: u32 = 3000;
 // TimeLimiter
 // =============================================================================
 
+/// 詰み探索（VCF / VCT / ミセ VCF）が数えたノードの累計（u32 で一周する）。
+///
+/// `TimeLimiter.bump` だけが進めるので、limiter の入れ子（子の消費を親へ `charge` する）
+/// に関わらず、1 ノードを 1 回だけ数える。指導対局の評価は、探索の前後の差を
+/// 「使った時間」の代わりに使う（壁時計に依らない決定的な予算配分。
+/// docs/plans/cpu-cleanup-and-strength-2026-12-14.md）。
+var g_searched_nodes: u32 = 0;
+
+pub fn searchedNodes() u32 {
+    return g_searched_nodes;
+}
+
 /// 探索の予算（時間 / ノード数）
 ///
 /// 予算操作は VCF / VCT の両方から使うので、ここのメソッドを SSoT にする
@@ -66,6 +78,7 @@ pub const TimeLimiter = struct {
     /// 探索ノードを 1 つ計上する
     pub fn bump(self: *TimeLimiter) void {
         self.nodes +|= 1;
+        g_searched_nodes +%= 1;
     }
 
     /// 別 limiter で回した探索の消費ノードを取り込む（issue #119）
@@ -1711,4 +1724,16 @@ test "findVCFSequence: 区間の中（有無の先読みあり）でも同じ手
     cells[7 * BOARD_SIZE + 6] = .black;
     bitboard.initFromCells(&cells);
     try testing.expect(!findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0).found);
+}
+
+test "searchedNodes: 詰み探索が数えたノードの累計（limiter の入れ子に関わらず 1 ノード 1 回）" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupTwoStepVCF(&cells);
+    const before = searchedNodes();
+    const result = findVCFSequence(&cells, .white, VCF_MAX_DEPTH, 0, 0);
+    try testing.expect(result.found);
+    const spent = searchedNodes() -% before;
+    try testing.expect(spent > 0);
+    try testing.expectEqual(result.nodes, spent);
 }
