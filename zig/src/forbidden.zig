@@ -396,25 +396,6 @@ fn pat(comptime black: []const i8, comptime empty: []const i8) WindowPattern {
     return .{ .black = offsetBits(black), .empty = offsetBits(empty) };
 }
 
-/// `jp.checkJumpFour` のパターン（同関数の 12 個の if を offset のまま写したもの）
-const JUMP_FOUR_PATTERNS = [_]WindowPattern{
-    // ●●●・●
-    pat(&.{ -4, -3, -2 }, &.{-1}),
-    pat(&.{ -2, -1, 2 }, &.{1}),
-    pat(&.{ -1, 1, 3 }, &.{2}),
-    pat(&.{ 1, 2, 4 }, &.{3}),
-    // ●●・●●
-    pat(&.{ -4, -3, -1 }, &.{-2}),
-    pat(&.{ -3, -2, 1 }, &.{-1}),
-    pat(&.{ -1, 2, 3 }, &.{1}),
-    pat(&.{ 1, 3, 4 }, &.{2}),
-    // ●・●●●
-    pat(&.{ -4, -2, -1 }, &.{-3}),
-    pat(&.{ -3, -1, 1 }, &.{-2}),
-    pat(&.{ -2, 1, 2 }, &.{-1}),
-    pat(&.{ 2, 3, 4 }, &.{1}),
-};
-
 /// `jp.checkJumpThree` のパターン（同関数の 6 個の if を offset のまま写したもの）
 const JUMP_THREE_PATTERNS = [_]WindowPattern{
     // ・●●・●・
@@ -444,17 +425,73 @@ fn runThroughCenter(w: LineWindow) u8 {
 /// 方向ごとの三・四の分類（窓版）。`jp` の 3 関数は配置点から ±5 マスまでしか見ず、どの形も
 /// 左右対称なので窓の向きによらない（一致は乱数局面のテストで固定）
 fn directionShape(w: LineWindow) DirectionShape {
-    const up: u8 = @ctz(~(w.black >> 6));
-    const down: u8 = @clz(~(w.black << 11));
-    const total = 1 + up + down;
-    // 連の外側の隣が空点か（連が窓の端まで届くときは total >= 6 なので使わない）
-    const end_up = up < 5 and (w.empty >> @intCast(6 + up)) & 1 != 0;
-    const end_down = down < 5 and (w.empty >> @intCast(4 - down)) & 1 != 0;
+    const run = RunEnds.of(w);
     return .{
-        .four = (total == 4 and (end_up or end_down)) or matchesAny(w, &JUMP_FOUR_PATTERNS),
-        .open3 = total == 3 and end_up and end_down,
+        .four = run.isFour() or hasJumpFour(w),
+        .open3 = run.isOpenThree(),
         .jump3 = matchesAny(w, &JUMP_THREE_PATTERNS),
     };
+}
+
+/// 配置点を通る黒の連の長さと、その両外側の隣が空点か（`jp.checkOpenPattern` の窓版）
+const RunEnds = struct {
+    total: u8,
+    end_up: bool,
+    end_down: bool,
+
+    fn of(w: LineWindow) RunEnds {
+        const up: u8 = @ctz(~(w.black >> 6));
+        const down: u8 = @clz(~(w.black << 11));
+        // 連が窓の端まで届くときは total >= 6 なので、隣は見なくてよい
+        return .{
+            .total = 1 + up + down,
+            .end_up = up < 5 and (w.empty >> @intCast(6 + up)) & 1 != 0,
+            .end_down = down < 5 and (w.empty >> @intCast(4 - down)) & 1 != 0,
+        };
+    }
+
+    /// 連続四（`checkOpenPattern.four`）
+    fn isFour(self: RunEnds) bool {
+        return self.total == 4 and (self.end_up or self.end_down);
+    }
+
+    /// 連続の活三（`checkOpenPattern.open3`）
+    fn isOpenThree(self: RunEnds) bool {
+        return self.total == 3 and self.end_up and self.end_down;
+    }
+};
+
+/// 跳び四（`jp.checkJumpFour`）: 配置点を含む 5 マス窓のどれかが、黒 4 個と、両端でない位置の
+/// 空点 1 個からなる（同関数の 12 個の形 ●●●・● / ●●・●● / ●・●●● × 配置点の位置と同じ）
+fn hasJumpFour(w: LineWindow) bool {
+    // 窓（offset -4..4）に配置点以外の黒が 3 個以上必要
+    if (@popCount(w.black & 0b01111011110) < 3) return false;
+    inline for (1..6) |lo| {
+        const missing = (@as(u16, 0x1F) << lo) & ~w.black;
+        const interior: u16 = @as(u16, 0x0E) << lo;
+        if (@popCount(missing) == 1 and missing & interior != 0 and w.empty & missing != 0) return true;
+    }
+    return false;
+}
+
+/// 方向ごとの三の種類（三三の判定で数える分類）
+const ThreeKind = enum { none, consecutive, jump };
+
+/// 分類から三の種類を決める（四の方向は三ではない。連続三があれば跳び三は見ない）
+fn threeKindOfShape(shape: DirectionShape) ThreeKind {
+    if (shape.four) return .none;
+    if (shape.open3) return .consecutive;
+    if (shape.jump3) return .jump;
+    return .none;
+}
+
+/// `threeKindOfShape(directionShape(w))` と同じ結果を、要る分類だけ計算して返す
+fn threeKindOfWindow(w: LineWindow) ThreeKind {
+    const run = RunEnds.of(w);
+    if (run.isFour() or hasJumpFour(w)) return .none;
+    if (run.isOpenThree()) return .consecutive;
+    if (matchesAny(w, &JUMP_THREE_PATTERNS)) return .jump;
+    return .none;
 }
 
 /// `mayBeThree` の表: 窓の offset -4..4（bit 1..9）を 9 ビットにした値ごとの結果
@@ -505,27 +542,21 @@ fn checkDoubleThree(
     }
 
     for (DIRECTION_PAIR_INDICES) |dir_index| {
-        const shape = switch (mode) {
+        // この方向が四なら三ではない。連続三がなければ跳び三を見る
+        const kind = switch (mode) {
             .window => blk: {
                 const w = windows[WINDOW_OF_DIR_INDEX[dir_index]];
                 if (!mayBeThree(w)) continue;
-                break :blk directionShape(w);
+                break :blk threeKindOfWindow(w);
             },
-            .reference => directionShapeReference(cells, row, col, dir_index),
+            .reference => threeKindOfShape(directionShapeReference(cells, row, col, dir_index)),
         };
-
-        // この方向が四なら三ではない
-        if (shape.four) continue;
-
-        // 連続三をチェック
-        if (shape.open3) {
-            threes[three_count] = .{ .dir_index = dir_index, .is_jump = false };
-            three_count += 1;
-        }
-        // 跳び三をチェック（連続三がない場合のみ）
-        else if (shape.jump3) {
-            threes[three_count] = .{ .dir_index = dir_index, .is_jump = true };
-            three_count += 1;
+        switch (kind) {
+            .none => {},
+            .consecutive, .jump => {
+                threes[three_count] = .{ .dir_index = dir_index, .is_jump = kind == .jump };
+                three_count += 1;
+            },
         }
     }
 
@@ -1045,6 +1076,7 @@ test "directionShape: 窓版は jp のセル走査（checkOpenPattern / checkJum
                     const w = windows[WINDOW_OF_DIR_INDEX[dir_index]];
                     const got = directionShape(w);
                     try std.testing.expectEqual(want, got);
+                    try std.testing.expectEqual(threeKindOfShape(want), threeKindOfWindow(w));
                     // 三の必要条件は三を取りこぼさない
                     if (want.open3 or want.jump3) try std.testing.expect(mayBeThree(w));
                     if (want.open3 or want.jump3) threes += 1;
