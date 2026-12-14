@@ -642,7 +642,10 @@ describe("executeCoachEval: ノリ手（実手の四を止めた石が相手の�
     ]);
     expect(result.safeDefense).not.toBeNull();
     expect(formatMove(result.safeDefense!)).not.toBe("L9");
-    expect(category(NORI, "L9")).toBe("allowedLoss");
+    // 同じ評価結果から判定する（評価をやり直すと、負荷で探索が時間切れになり結果が揺れる）
+    expect(decideIntervention(result, parseMove("L9"))?.category).toBe(
+      "allowedLoss",
+    );
   });
 
   test("止めた石が相手の達四になる四は、止められない四として返す", () => {
