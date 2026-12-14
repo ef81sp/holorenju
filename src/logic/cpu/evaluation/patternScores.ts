@@ -130,56 +130,6 @@ export type PatternScoreValues = {
 };
 
 /**
- * 解決済みスコアオブジェクトを生成
- *
- * ゲーム開始時に1回だけ呼び出し、以降はこのオブジェクトを参照する。
- * オーバーライドがなければ元の PATTERN_SCORES をそのまま返す（ゼロコスト）。
- *
- * @param overrides 部分的なオーバーライド値
- * @returns 解決済みスコアオブジェクト
- */
-export function resolveScores(
-  overrides?: Partial<PatternScoreValues>,
-): PatternScoreValues {
-  if (!overrides) {
-    return PATTERN_SCORES;
-  }
-  return { ...PATTERN_SCORES, ...overrides } as PatternScoreValues;
-}
-
-/**
- * PATTERN_SCORES をランタイムでオーバーライドする（ベンチマーク/チューニング用）
- *
- * Worker スレッドは独立モジュールスコープなので、Worker 内でのみ影響する。
- * メインスレッドでの呼び出しは全体に影響するため注意。
- *
- * @param overrides 部分的なオーバーライド値
- */
-export function applyPatternScoreOverrides(
-  overrides: Partial<PatternScoreValues>,
-): void {
-  const mutable = PATTERN_SCORES as Record<string, unknown>;
-  for (const [key, value] of Object.entries(overrides)) {
-    if (key in PATTERN_SCORES) {
-      mutable[key] = value;
-    }
-  }
-  // PACKED_TO_SCORE/TYPE をスコア値に同期
-  rebuildPackedTablesCallback?.();
-}
-
-/**
- * lineScan.ts が登録するコールバック。
- * 直接 import すると循環参照になるため、コールバック方式で解決。
- */
-let rebuildPackedTablesCallback: (() => void) | null = null;
-
-/** lineScan.ts から呼び出してコールバックを登録する */
-export function registerRebuildPackedTables(fn: () => void): void {
-  rebuildPackedTablesCallback = fn;
-}
-
-/**
  * 葉評価の基底（デフォルト: undefined=legacy、後方互換）。
  * "prospect" = 空点プロスペクト基底（docs/plans/eval-basis-prospect-2026-07-13.md）。
  * EvaluationOptions.evalBasis / LeafEvaluationOptions.evalBasis /

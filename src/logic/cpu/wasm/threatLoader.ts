@@ -100,7 +100,7 @@ export interface ThreatWasmContext {
   memory: WebAssembly.Memory;
 }
 
-export async function loadThreatWasm(): Promise<ThreatWasmContext> {
+async function loadThreatWasm(): Promise<ThreatWasmContext> {
   const wasmUrl = new URL(
     "../../../../zig/zig-out/bin/threat.wasm",
     import.meta.url,
@@ -130,9 +130,6 @@ export async function preloadThreatWasm(): Promise<void> {
 }
 
 /** テスト用: wasm インスタンスを直接注入/解除する。 */
-export function setThreatWasmForTest(w: ThreatWasmContext | undefined): void {
-  threatWasm = w;
-}
 
 /** ロード済み threat wasm インスタンスを返す（未ロード時 undefined）。 */
 export function getThreatWasm(): ThreatWasmContext | undefined {

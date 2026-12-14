@@ -107,7 +107,7 @@ export async function loadDirectoryHandle(): Promise<FileSystemDirectoryHandle |
 /**
  * IndexedDB からディレクトリハンドルを削除
  */
-export async function removeDirectoryHandle(): Promise<void> {
+async function removeDirectoryHandle(): Promise<void> {
   try {
     const db = await getDB();
     const tx = db.transaction(STORE_NAME, "readwrite");

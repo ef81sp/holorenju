@@ -78,27 +78,6 @@ let counters: ProfilingCounters = {
 };
 
 /**
- * プロファイリング有効フラグ
- *
- * false の場合、タイミング計測をスキップしてオーバーヘッドを回避
- */
-let profilingEnabled = false;
-
-/**
- * プロファイリングの有効/無効を設定
- */
-export function setProfilingEnabled(enabled: boolean): void {
-  profilingEnabled = enabled;
-}
-
-/**
- * プロファイリングが有効かどうか
- */
-export function isProfilingEnabled(): boolean {
-  return profilingEnabled;
-}
-
-/**
  * カウンターをリセット
  */
 export function resetCounters(): void {
@@ -116,33 +95,6 @@ export function resetCounters(): void {
  */
 export function getCounters(): Readonly<ProfilingCounters> {
   return { ...counters, timings: { ...counters.timings } };
-}
-
-/**
- * タイミング計測開始
- *
- * @returns 開始タイムスタンプ（profilingEnabled=false の場合は 0）
- */
-export function startTiming(): number {
-  if (!profilingEnabled) {
-    return 0;
-  }
-  return performance.now();
-}
-
-/**
- * タイミング計測終了・記録
- */
-export function recordTiming(
-  key: keyof ProfilingCounters["timings"],
-  startTime: number,
-): void {
-  if (!profilingEnabled) {
-    return;
-  }
-  const entry = counters.timings[key];
-  entry.calls++;
-  entry.totalMs += performance.now() - startTime;
 }
 
 /**

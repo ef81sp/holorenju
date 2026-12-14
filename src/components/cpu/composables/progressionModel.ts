@@ -135,10 +135,7 @@ export function findPlayedCandidate(
   );
 }
 
-export function buildBestPV(
-  eval_: EvaluatedMove,
-  moveIndex: number,
-): PVDisplayItem[] {
+function buildBestPV(eval_: EvaluatedMove, moveIndex: number): PVDisplayItem[] {
   const best = findBestCandidate(eval_);
   if (!best) {
     return [];
@@ -146,7 +143,7 @@ export function buildBestPV(
   return buildPV(best, moveIndex, true);
 }
 
-export function buildPlayedPV(
+function buildPlayedPV(
   eval_: EvaluatedMove,
   moveIndex: number,
 ): PVDisplayItem[] {

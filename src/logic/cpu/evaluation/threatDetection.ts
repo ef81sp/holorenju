@@ -10,6 +10,7 @@ import { incrementThreatDetectionCalls } from "@/logic/cpu/profiling/counters";
 import { isValidPosition } from "@/logic/renjuRules";
 
 import type { LineTable } from "../lineTable/lineTable";
+import type { ThreatInfo } from "./patternScores";
 
 import { includesPosition } from "../core/boardUtils";
 import { DIRECTION_INDICES, DIRECTIONS } from "../core/constants";
@@ -25,7 +26,6 @@ import {
 import { checkJumpThree } from "../wasm/patternsAdapter";
 import { analyzeDirection } from "./directionAnalysis";
 import { isValidConsecutiveThree, isValidJumpThree } from "./jumpPatterns";
-import { type ThreatInfo, PATTERN_SCORES } from "./patternScores";
 // #43 PR-6: tactics 再exportハブ廃止に伴い実体(winningPatterns)から直 import。
 import { createsDoubleThree, createsFourThree } from "./winningPatterns";
 
@@ -126,18 +126,6 @@ export function countThreatDirections(
   }
 
   return threatCount;
-}
-
-/**
- * 複数方向脅威ボーナスを計算
- *
- * @param threatCount 脅威がある方向数
- * @returns ボーナススコア
- */
-export function evaluateMultiThreat(threatCount: number): number {
-  return threatCount >= 2
-    ? PATTERN_SCORES.MULTI_THREAT_BONUS * (threatCount - 1)
-    : 0;
 }
 
 function isColorAt(
@@ -282,7 +270,7 @@ export function getOpenThreeDefensePositions(
  * @param color 石の色
  * @returns 防御位置の配列（跳びの空きマスと両端）
  */
-export function detectJumpThreePattern(
+function detectJumpThreePattern(
   board: BoardState,
   row: number,
   col: number,

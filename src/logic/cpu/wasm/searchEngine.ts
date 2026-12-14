@@ -123,7 +123,7 @@ export interface WasmSearchResultWithCandidates extends WasmSearchResult {
 }
 
 /** quiescence.zig の QCut と同順（@intFromEnum） */
-export const Q_TRACE_CUTS = [
+const Q_TRACE_CUTS = [
   "standpat_cutoff",
   "depth_limit",
   "no_moves",

@@ -146,10 +146,6 @@ export function parseText(raw: string): TextNode[] {
   return nodes;
 }
 
-// 後方互換のエイリアス
-export const parseDialogueText = parseText;
-export const parseDescriptionText = parseText;
-
 /**
  * ASTを記法テキストにシリアライズ
  */

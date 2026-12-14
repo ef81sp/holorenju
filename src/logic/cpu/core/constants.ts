@@ -31,8 +31,3 @@ export const DIRECTIONS: readonly [number, number][] = [
  * - DIRECTION_INDICES[3] = 1 → 右上斜めは renjuRules の index 1
  */
 export const DIRECTION_INDICES = [2, 0, 3, 1] as const;
-
-/**
- * 無限大の代わりに使用する大きな値
- */
-export const INFINITY = 1000000;

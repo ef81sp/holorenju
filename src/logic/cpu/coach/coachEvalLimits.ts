@@ -349,7 +349,7 @@ export const COACH_PLAYED_WIN_LIMITS: PlayedForcedWinLimits = {
  * （見つかる手順）まで変わるので、検出はそのままにして、追い詰めが見つかった
  * ときだけ木を取りにいく。時間内に取れなければ、手順 1 本だけを見せる。
  */
-export const COACH_OPPONENT_TREE_MS = 500;
+const COACH_OPPONENT_TREE_MS = 500;
 export const COACH_OPPONENT_TREE_OPTIONS: VCTSearchOptions = {
   // 深さとノード数は検出の探索と同じにする（時間だけ短い）。
   ...forcedLossOptionsFor(COACH_OPPONENT_TREE_MS, COACH_OPPONENT_TREE_MS)

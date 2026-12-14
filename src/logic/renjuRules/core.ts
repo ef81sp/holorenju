@@ -44,7 +44,7 @@ export const DIRECTIONS = [
 ];
 
 // 4方向のペア（縦、横、斜め右、斜め左）
-export const DIRECTION_PAIRS = [
+const DIRECTION_PAIRS = [
   [0, 4], // 縦
   [2, 6], // 横
   [1, 5], // 斜め右
@@ -85,7 +85,7 @@ export function copyBoard(board: BoardState): BoardState {
  * 指定方向に連続する石の数をカウント
  * @returns 連続する石の数
  */
-export function countStones(
+function countStones(
   board: BoardState,
   row: number,
   col: number,
@@ -110,7 +110,7 @@ export function countStones(
  * 指定位置に石を置いた場合の連続数を取得（両方向）
  * @returns 両方向の連続数合計
  */
-export function getLineLength(
+function getLineLength(
   board: BoardState,
   row: number,
   col: number,

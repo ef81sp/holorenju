@@ -74,7 +74,7 @@ export function validateString(
   return value;
 }
 
-export function validateNumber(
+function validateNumber(
   data: Record<string, unknown>,
   key: string,
   path: string,

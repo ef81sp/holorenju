@@ -28,16 +28,6 @@ export const DIALOGUE_MAX_LINES = 2;
 // ===== ファイル読み込み =====
 
 /**
- * JSONファイルを読み込んでScenario型にパース
- * @throws {Error} パース失敗時
- */
-export async function loadScenarioFromFile(file: File): Promise<Scenario> {
-  const text = await file.text();
-  const data = JSON.parse(text);
-  return parseScenario(data);
-}
-
-/**
  * JSONテキストをScenario型にパース
  * @throws {Error} パース失敗時
  */

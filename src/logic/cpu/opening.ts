@@ -26,7 +26,7 @@ export type SecondMoveType = "diagonal" | "orthogonal";
  * 2手目の候補位置（天元からのオフセット）
  * 8方向すべてをカバー
  */
-export const SECOND_MOVE_OFFSETS: {
+const SECOND_MOVE_OFFSETS: {
   dr: number;
   dc: number;
   type: SecondMoveType;
@@ -222,9 +222,7 @@ export interface ThirdMoveCandidate {
  * trap-mining.ts の黒番採掘（「CPU 実開局ロジックの全出力列挙」＋珠型選択ごとの
  * 生存性統計）で使う。
  */
-export function getThirdMoveCandidates(
-  board: BoardState,
-): ThirdMoveCandidate[] {
+function getThirdMoveCandidates(board: BoardState): ThirdMoveCandidate[] {
   if (!hasStoneatTengen(board)) {
     return [];
   }

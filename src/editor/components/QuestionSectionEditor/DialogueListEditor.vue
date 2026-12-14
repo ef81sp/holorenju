@@ -14,7 +14,7 @@ import {
   DIALOGUE_MAX_LENGTH_PER_LINE,
   DIALOGUE_MAX_LINES,
 } from "@/logic/scenarioFileHandler";
-import { parseDialogueText } from "@/logic/textParser";
+import { parseText } from "@/logic/textParser";
 
 import EmotionPickerDialog from "../EmotionPickerDialog.vue";
 
@@ -230,9 +230,7 @@ const handleEmotionSelect = (emotionId: EmotionId): void => {
           @input="
             (e) =>
               emit('update', index, {
-                text: parseDialogueText(
-                  (e.target as HTMLTextAreaElement).value,
-                ),
+                text: parseText((e.target as HTMLTextAreaElement).value),
               })
           "
         />

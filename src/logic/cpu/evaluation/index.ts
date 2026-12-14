@@ -10,9 +10,7 @@
 
 // Re-export: patternScores（型・定数）
 export {
-  DEFAULT_EVAL_OPTIONS,
   type EvaluationOptions,
-  FULL_EVAL_OPTIONS,
   type LeafEvaluationOptions,
   PATTERN_SCORES,
   type PatternScoreDetail,

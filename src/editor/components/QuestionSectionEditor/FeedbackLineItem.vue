@@ -6,7 +6,7 @@ import type { DialogueLine } from "@/types/scenario";
 
 import CharacterSprite from "@/components/character/CharacterSprite.vue";
 import { astToText } from "@/editor/logic/textUtils";
-import { parseDialogueText } from "@/logic/textParser";
+import { parseText } from "@/logic/textParser";
 
 import EmotionPickerDialog from "../EmotionPickerDialog.vue";
 
@@ -95,7 +95,7 @@ const handleEmotionSelect = (emotionId: EmotionId): void => {
       @input="
         (e) =>
           emit('update', index, {
-            text: parseDialogueText((e.target as HTMLTextAreaElement).value),
+            text: parseText((e.target as HTMLTextAreaElement).value),
           })
       "
     />

@@ -124,25 +124,11 @@ export interface Clock {
 }
 
 /**
- * システムクロック（performance.now使用）
- */
-export const systemClock: Clock = {
-  now: () => performance.now(),
-};
-
-/**
  * ランダム生成インターフェース
  */
 export interface RandomSource {
   random(): number;
 }
-
-/**
- * デフォルトのランダム生成器
- */
-export const defaultRandom: RandomSource = {
-  random: () => Math.random(),
-};
 
 /** 2 つの座標が同じ交点か。 */
 export function isSamePosition(a: Position, b: Position): boolean {
