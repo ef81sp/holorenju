@@ -240,7 +240,8 @@ function runPair(
     if (!jushuName) {
       break;
     }
-    const positions = getJushuPositions(jushuName);
+    // 方向は 4 方向からランダム（引数必須化以前の既定挙動を維持）
+    const positions = getJushuPositions(jushuName, false);
     if (!positions) {
       continue;
     }

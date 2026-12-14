@@ -3,7 +3,7 @@
  * setEvalParam 後に getEvalParam で読み戻し、不一致なら throw する
  * （prospect ルーティング前の古い wasm では id>=100 が無音で捨てられるため）。
  */
-import { describe, expect, it, vi } from "vitest";
+import { type MockInstance, describe, expect, it, vi } from "vitest";
 
 import { EVAL_PARAM_IDS } from "./evalParams.ts";
 import { applyEvalWeights } from "./evalWeightInjection.ts";
@@ -31,7 +31,7 @@ function fakeWasm(acceptIds?: Set<number>): FakeWasm {
 }
 
 /** console.warn を黙らせて呼び出し回数だけ数える */
-function spyWarn(): ReturnType<typeof vi.spyOn<Console, "warn">> {
+function spyWarn(): MockInstance<typeof console.warn> {
   return vi.spyOn(console, "warn").mockImplementation(() => undefined);
 }
 

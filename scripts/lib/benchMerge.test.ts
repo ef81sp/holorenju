@@ -43,6 +43,8 @@ function run(
     config: {
       difficulty: "hard",
       sets: 1,
+      gamesPerSet: 2,
+      sprt: null,
       fixedNodes: 1_200_000,
       openings: {
         file: "scripts/data/opening-suite-v2.json",
@@ -120,13 +122,11 @@ describe("mergeBenchRuns", () => {
     const wb = (
       pairIds: string[],
       weights: Record<string, number>,
-    ): MergeableBenchJson =>
-      run(pairIds, {
-        type: "weight-bench",
-        commitA: undefined,
-        commitB: undefined,
-        weights,
-      });
+    ): MergeableBenchJson => {
+      // weight-bench の JSON は commitA/commitB を持たない
+      const { config, games } = run(pairIds);
+      return { type: "weight-bench", config, games, weights };
+    };
     expect(
       mergeBenchRuns([
         wb(["s1"], { OPEN_THREE: 600 }),
@@ -182,13 +182,11 @@ describe("mergeBenchRuns（レビュー反映）", () => {
     const wb = (
       pairIds: string[],
       weights: Record<string, number>,
-    ): MergeableBenchJson =>
-      run(pairIds, {
-        type: "weight-bench",
-        commitA: undefined,
-        commitB: undefined,
-        weights,
-      });
+    ): MergeableBenchJson => {
+      // weight-bench の JSON は commitA/commitB を持たない
+      const { config, games } = run(pairIds);
+      return { type: "weight-bench", config, games, weights };
+    };
     expect(
       mergeBenchRuns([
         wb(["s1"], { OPEN_THREE: 600, TWO: 5 }),

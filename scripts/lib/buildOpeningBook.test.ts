@@ -83,6 +83,7 @@ describe("parseDumpJsonl", () => {
       b5: 12,
       b7: 20,
       hardTimeMs: null,
+      side: "white",
     };
     const node = plainNode();
     const text = `${JSON.stringify(metadata)}\n${JSON.stringify(node)}\n`;
@@ -103,6 +104,7 @@ describe("parseDumpJsonl", () => {
       b5: 1,
       b7: 1,
       hardTimeMs: null,
+      side: "white",
     };
     const text = `${JSON.stringify(metadata)}\n\n${JSON.stringify(plainNode())}\n\n`;
     const result = parseDumpJsonl(text);
@@ -467,6 +469,7 @@ describe("buildOpeningBookAsset", () => {
       b5: 12,
       b7: 20,
       hardTimeMs: null,
+      side: "white",
     };
     const node = withRealCanonicalKey(plainNode());
     const asset = buildOpeningBookAsset({
@@ -670,6 +673,7 @@ describe("黒番トラップ個別対応（opening-book-2026-07-16.md 黒対応�
       b5: 12,
       b7: 20,
       hardTimeMs: null,
+      side: "white",
     };
     const trap = blackRawNode();
     const text = `${JSON.stringify(metadata)}\n${JSON.stringify(trap)}\n`;
@@ -691,6 +695,7 @@ describe("黒番トラップ個別対応（opening-book-2026-07-16.md 黒対応�
       b5: 12,
       b7: 20,
       hardTimeMs: null,
+      side: "white",
     };
     const whiteNode = withRealCanonicalKey(plainNode());
     const asset = buildOpeningBookAsset({
