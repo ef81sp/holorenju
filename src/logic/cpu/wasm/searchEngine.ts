@@ -186,29 +186,20 @@ export class WasmSearchEngine {
     }
   }
 
-  /**
-   * 難易度の設定で探索する。
-   *
-   * @param keepTT true なら TT をクリアしない（前回の探索の続きの局面のときだけ。`TTContinuity`）
-   */
   findBestMove(
     board: BoardState,
     color: "black" | "white",
     difficulty: CpuDifficulty,
-    keepTT = false,
   ): WasmSearchResult {
     const params = DIFFICULTY_PARAMS[difficulty];
-    const args = [
+    return this.findBestMoveWithParams(
       board,
       color,
       params.depth,
       params.timeLimit,
       params.maxNodes,
       encodeEvalOptions(params.evaluationOptions),
-    ] as const;
-    return keepTT
-      ? this.findBestMoveWithParamsNoTTClear(...args)
-      : this.findBestMoveWithParams(...args);
+    );
   }
 
   findBestMoveWithParams(
@@ -230,7 +221,7 @@ export class WasmSearchEngine {
     );
   }
 
-  /** TTをクリアせずに探索（PV補完用・前回の探索の続きの局面） */
+  /** TTをクリアせずに探索（PV補完用） */
   findBestMoveWithParamsNoTTClear(
     board: BoardState,
     color: "black" | "white",

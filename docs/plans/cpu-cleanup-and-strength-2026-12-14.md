@@ -57,6 +57,10 @@ pnpm commit:bench --commitA=HEAD --commitB=HEAD --max-nodes-b=2500000 --max-dept
 - 平均深度 4.87 → 5.28、平均思考時間 382ms → 725ms（jobs=3、本機）。
 - 遅い端末でも 10s の上限で打ち切られるので、待ち時間の増加は約 2 倍で頭打ちになる。
 
+## 置換表を手をまたいで残す（不採用）
+
+`TTContinuity`（前回の探索の続きの局面なら TT をクリアしない）を作り、commit-bench に `--keep-tt-a/b` を足して測った。固定ノード 300 局で −3.5 Elo [−38.6, +31.6]（keep 側視点）、平均深度 +0.05、思考時間 −2.5%。効果が見えないので対局 CPU には適用しない。判定とフラグはベンチ用に残す。
+
 ## 開発環境
 
 - `zig build test` を ReleaseSafe 既定にした（`-Dtest-optimize=Debug` で従来どおり）。Debug 限定だった整合 assert は `std.debug.runtime_safety` で有効のまま。
@@ -64,7 +68,6 @@ pnpm commit:bench --commitA=HEAD --commitB=HEAD --max-nodes-b=2500000 --max-dept
 
 ## 今後の候補（未着手）
 
-- 置換表を手をまたいで残す（毎手 32MB をクリアしている）。
 - 禁手判定の局面単位キャッシュ（禁手判定は全体の約 16%）。
 - ミセ手を挟む追い詰め（H6）を読めない。df-pn で VCT を作り直す案。
 - コーチ評価の探索が壁時計の持ち時間で切れるため、テストが負荷に弱い。ノード予算の併用で決定的にできる。
