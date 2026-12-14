@@ -2,7 +2,7 @@
 name: analyze-bench
 description: ベンチマーク結果を分析して戦術的洞察を提供
 allowed-tools:
-  - Bash(pnpm analyze:bench:*)
+  - Bash(pnpm bench:reanalyze:*)
   - Bash(pnpm analyze:deep:*)
   - Bash(node --eval:*)
   - Bash(ls:*)
@@ -13,7 +13,7 @@ allowed-tools:
 
 ## 概要
 
-`bench-results/` のベンチマーク結果JSONを分析し、AIの強さや傾向を戦術的・アルゴリズム的観点から洞察を提供する。
+`bench-results/` のベンチマーク結果 JSON（`commit-bench-*.json` / weight-bench の出力）を分析し、AI の強さや傾向を戦術的・アルゴリズム的観点から洞察を提供する。
 
 ## 前提知識
 
@@ -29,85 +29,20 @@ allowed-tools:
 
 ## MoveRecordに記録される情報
 
-各着手（MoveRecord）には以下の情報が記録される:
+各着手（`moveHistory` の要素、`scripts/commit-game-runner.ts` の `MoveRecord`）には以下の情報が記録される:
 
-| フィールド      | 型                   | 説明                                       |
-| --------------- | -------------------- | ------------------------------------------ |
-| row, col        | number               | 着手位置                                   |
-| time            | number               | 思考時間（ms）                             |
-| isOpening       | boolean              | 開局定石かどうか                           |
-| depth           | number?              | 到達探索深度（開局時は undefined）         |
-| score           | number?              | 選択された手の探索スコア                   |
-| stats           | SearchStatsRecord?   | 探索統計（nodes, ttHits, etc.）            |
-| candidates      | CandidateMove[]?     | 上位5候補手（詳細情報付き）                |
-| selectedRank    | number?              | 選択された手の順位（1始まり）              |
-| randomSelection | RandomSelectionInfo? | ランダム選択情報                           |
-| depthHistory    | DepthResult[]?       | 深度別最善手履歴                           |
-| forcedForbidden | boolean?             | 禁手追い込みで勝った場合true（最終手のみ） |
+| フィールド | 型                      | 説明                               |
+| ---------- | ----------------------- | ---------------------------------- |
+| row, col   | number                  | 着手位置                           |
+| time       | number                  | 思考時間（ms）                     |
+| isOpening  | boolean                 | 開局定石かどうか                   |
+| depth      | number?                 | 到達探索深度（開局時は undefined） |
+| score      | number?                 | 選択された手の探索スコア           |
+| stats      | Record<string, number>? | wasm 探索統計（nodes, ttHits 等）  |
 
-### SearchStatsRecord（探索統計）
+`stats` のキーは wasm の探索統計そのまま（`nodes`, `ttHits`, `ttCutoffs`, `betaCutoffs`, `nullMoveCutoffs`, `futilityPrunes`, `qSearchNodes`, `probeNodes` など）。
 
-| フィールド           | 型      | 説明                               |
-| -------------------- | ------- | ---------------------------------- |
-| nodes                | number  | 探索ノード数                       |
-| ttHits               | number  | TTヒット数                         |
-| ttCutoffs            | number  | TTカットオフ数                     |
-| betaCutoffs          | number  | Beta剪定数                         |
-| maxDepth             | number  | 設定された最大探索深度             |
-| completedDepth       | number  | 実際に到達した探索深度             |
-| interrupted          | boolean | 中断されたか                       |
-| forbiddenCheckCalls  | number  | 禁手判定回数                       |
-| boardCopies          | number  | 盤面コピー回数                     |
-| threatDetectionCalls | number  | 脅威検出回数                       |
-| evaluationCalls      | number  | 評価関数呼び出し回数               |
-| nullMoveCutoffs      | number? | Null Move Pruning によるカットオフ |
-| futilityPrunes       | number? | Futility Pruning によるスキップ    |
-
-### CandidateMove（候補手）
-
-| フィールド         | 説明                                      |
-| ------------------ | ----------------------------------------- |
-| position           | 着手位置                                  |
-| score              | 即時評価スコア（内訳の合計）              |
-| searchScore        | 探索スコア（順位の根拠）                  |
-| rank               | 順位（1始まり）                           |
-| breakdown          | スコア内訳（攻撃/防御パターン、ボーナス） |
-| principalVariation | 予想手順（PV）                            |
-| leafEvaluation     | 探索末端での評価内訳                      |
-
-### ScoreBreakdown（スコア内訳）の構造
-
-```
-breakdown: {
-  pattern: {         // 攻撃パターン
-    five, openFour, four, openThree, three, openTwo, two
-    // 各要素: { base, diagonalBonus, final }
-  },
-  defense: {         // 防御パターン
-    five, openFour, four, openThree, three, openTwo, two
-    // 各要素: { base, diagonalBonus, final, preMultiplier, multiplier }
-  },
-  fourThree,         // 四三ボーナス
-  fukumi,            // フクミ手ボーナス
-  mise,              // ミセ手ボーナス
-  center,            // 中央ボーナス
-  multiThreat,       // 複数脅威ボーナス
-  singleFourPenalty, // 単発四ペナルティ
-  forbiddenTrap      // 禁手追い込みボーナス（白番のみ）
-}
-```
-
-### LeafEvaluation（末端評価）の構造
-
-```
-leafEvaluation: {
-  myScore,           // 自分のスコア合計
-  opponentScore,     // 相手のスコア合計
-  total,             // 最終スコア (myScore - opponentScore)
-  myBreakdown,       // 自分のパターン内訳
-  opponentBreakdown  // 相手のパターン内訳
-}
-```
+候補手（candidates）・深度別履歴（depthHistory）・禁手追い込みフラグ（forcedForbidden）は旧ベンチ（bench-ai、削除済み）にしか無く、現行の JSON には記録されない。
 
 ## ゲームデータ構造
 
@@ -115,16 +50,20 @@ leafEvaluation: {
 
 ```
 games[]: {
-  playerA: string,        // 難易度名 (beginner, easy, medium, hard)
-  playerB: string,        // 難易度名
+  playerA: string,        // "commitA" など
+  playerB: string,
   isABlack: boolean,      // playerAが黒番(先手)かどうか
   winner: "A" | "B" | "draw",
   reason: "five" | "forbidden" | "draw" | "move_limit",
   moves: number,          // 総手数
   duration: number,       // 対局時間(ms)
-  moveHistory: MoveRecord[]
+  moveHistory: MoveRecord[],
+  jushuName: string,      // 開局ラベル（珠型名または開局 id）
+  pairId?: string         // 同一開局の A黒/A白 2 局が共有する id
 }
 ```
+
+トップレベルには `wdl`・`eloDiff`・`sprt`・`paired`（ペア統計）・`performanceStats`（A/B ごとの searchedMoves, avgDepth, maxDepth, avgThinkingTime）・`config` がある。
 
 ## レポート出力
 
@@ -147,27 +86,16 @@ ls docs/bench-reports/bench-report-2026-02-04-*.md 2>/dev/null | wc -l
 
 ### レポート構成
 
-すべての項目を難易度ごとに出力する。
-
 1. タイトル（日付-通し番号とベンチマークファイル名）
-2. 変更概要（パラメータ調整があれば）
-3. 難易度別レーティング結果（前回との比較があれば差分も）
-4. レーティング差（隣接難易度間）
-5. 先手(黒)/後手(白)勝率・同難易度バランス
-6. 勝利理由（five/forbidden/move_limit）
-7. 難易度別探索統計（着手数、平均ノード、最大ノード、到達深度、設定深度、中断率）
-8. 深度分布
-9. 難易度別探索効率（TTヒット率、Beta cutoff率）
-10. 難易度別詳細プロファイリング（禁手判定、盤面コピー、脅威検出、評価関数、NMP、Futility）
-11. 難易度別選択順位分布（R1:xxx, R2:xxx...、候補外）
-12. 難易度別ランダム悪手（スコア差500以上）
-13. 難易度別禁手負け・禁手負け詳細（禁手追い込み/自滅の区別）
-14. ゲーム長統計（平均/最短/最長）
-15. 単発四ペナルティ
-16. 深度変化（最善手の安定性）
-17. 難易度別思考時間（平均、p50、p90、p95、p99、max、timeLimit超過）
-18. 問題点・改善提案
-19. 結論
+2. 変更概要（commitA/commitB、config の差分）
+3. WDL・Elo 差（三項とペア）・SPRT 判定
+4. 先手(黒)/後手(白)勝率
+5. 勝利理由（five/forbidden/move_limit）
+6. A/B 別の探索統計（performanceStats: 探索手数、平均・最大到達深度、平均思考時間）
+7. 開局別の勝敗（偏りのある開局）
+8. blunder 分布・advantage-squandered（`pnpm analyze:deep`）
+9. 問題点・改善提案
+10. 結論
 
 ### 注意事項
 
@@ -179,30 +107,16 @@ ls docs/bench-reports/bench-report-2026-02-04-*.md 2>/dev/null | wc -l
 
 ### 重要: ツール呼び出しの最小化
 
-`pnpm analyze:bench` が全統計を1パスで出力するため、追加コマンドは基本的に不要。
+`pnpm bench:reanalyze` と `pnpm analyze:deep` で必要な集計はほぼ揃う。
 特定ゲームの深掘り分析が必要な場合のみ、Nodeワンショットスクリプトで個別データを取得する。
 
-### 1. ファイル取得と全統計取得（1コマンドで完了）
+### 1. 全体統計（`pnpm bench:reanalyze`）
 
 ```bash
-pnpm analyze:bench <file>  # 引数なしで最新ファイルを自動選択
+pnpm bench:reanalyze <file> --openings  # 引数なしで最新の commit-bench-*.json を自動選択
 ```
 
-このコマンドで以下の全セクションが出力される:
-
-- 基本情報（日時、ゲーム数、プレイヤー、マッチアップ数）
-- レーティング結果・レーティング差
-- マッチアップ結果・先手/後手勝敗表（黒/白それぞれ）
-- 先手(黒)/後手(白)勝率・同難易度バランス（難易度別内訳付き）
-- 勝利理由
-- 難易度別探索統計・深度分布・探索効率
-- 難易度別詳細プロファイリング（禁手判定、盤面コピー、脅威検出、評価関数、NMPカットオフ、Futilityスキップ）
-- 選択順位分布・ランダム悪手・禁手負け詳細（禁手追い込み/自滅の区別付き）
-- ゲーム長統計（平均/最短/最長）
-- 異難易度対戦の先手/後手勝率
-- 単発四ペナルティ数
-- 深度変化（最善手の安定性）
-- 難易度別思考時間（平均、p50、p90、p95、p99、max、timeLimit超過の詳細上位5件）
+三項・ペアの Elo 差と CI、pentanomial の内訳、ペア SPRT、distinct 棋譜数、色別勝率、`--openings` で開局ラベル別の勝敗を出す。`performanceStats` は JSON を `node --eval` で直接読む。
 
 ### 2. 深掘り分析（`pnpm analyze:deep`）
 
@@ -219,83 +133,65 @@ pnpm analyze:deep --file=<file.json>      # 特定ファイル指定
 
 出力内容:
 
-- **blunder分布**: 深度別内訳（d0強制手/d3中断/d4評価失敗）、スコア差範囲、真の評価失敗数、Top 10
-- **advantage-squandered**: ピークスコア、VCFフラグ、ピーク後のスコア推移、中断回数
-- **time-pressure-error**: depthHistory全体、スコア悪化幅でソート
-- **game手順**: 全手のscore/depth/top candidate/フラグ（INT/FALLBACK/FORCED）
+- **blunder分布**: 深度別内訳、スコア差範囲、Top 10
+- **advantage-squandered**: ピークスコア、VCFフラグ、ピーク後のスコア推移
+- **game手順**: 全手のscore/depth
+
+中断フラグ・time-pressure-error・top candidate は旧ベンチの JSON にしか無いフィールドを使うため、現行の JSON では常に 0 件（空欄）になる。
 
 ### 3. 特定ゲームの更に詳細な調査（必要な場合のみ）
 
-`pnpm analyze:deep` で気になるゲームが見つかった場合、`node --eval` でJSONを直接読み込んで候補手のbreakdownやPVを調査する。
+`pnpm analyze:deep` で気になるゲームが見つかった場合、`node --eval` でJSONを直接読み込んで各手の score・depth・stats を調査する。局面の再探索が要るなら `pnpm profile:review` を使う。
 
-### 3. 戦術的観点からの洞察
+### 4. 戦術的観点からの洞察
 
-| 分析項目          | 観点                            | 正常範囲           | 参照ドキュメント                       |
-| ----------------- | ------------------------------- | ------------------ | -------------------------------------- |
-| 探索効率          | 中断率、TT利用率、深度到達率    | 中断率30%以下      | `docs/cpu-ai-algorithm.md`             |
-| 難易度バランス    | レーティング差の適切さ          | 隣接難易度差50-150 | `docs/cpu-ai-algorithm.md`             |
-| 先手/後手バランス | 黒勝率                          | 55-65%             | `docs/renju-tactics-and-evaluation.md` |
-| 勝利パターン      | five/forbidden/move_limitの比率 | forbidden < 5%     | `docs/renju-tactics-and-evaluation.md` |
-| 評価関数の安定性  | 深度による最善手変化率          | 変化率20%以下      | `docs/renju-tactics-and-evaluation.md` |
-| 思考時間          | timeLimit超過率、パーセンタイル | 超過率5%以下       | `docs/cpu-ai-algorithm.md`             |
+| 分析項目          | 観点                                | 参照ドキュメント                       |
+| ----------------- | ----------------------------------- | -------------------------------------- |
+| 強さの差          | ペア Elo 差と CI、SPRT 判定         | `docs/cpu-ai-algorithm.md`             |
+| 探索              | 平均・最大到達深度、思考時間、nodes | `docs/cpu-ai-algorithm.md`             |
+| 先手/後手バランス | 黒勝率                              | `docs/renju-tactics-and-evaluation.md` |
+| 勝利パターン      | five/forbidden/move_limit の比率    | `docs/renju-tactics-and-evaluation.md` |
+| 評価関数の安定性  | blunder 分布、advantage-squandered  | `docs/renju-tactics-and-evaluation.md` |
+| 開局の偏り        | 開局ラベル別の勝敗                  | `docs/renju-tactics-and-evaluation.md` |
 
-### 4. 改善提案生成
+### 5. 改善提案生成
 
 分析結果に基づいて具体的な改善ポイントを提示:
 
-- **中断率が高い場合**: timeLimit増加を検討
-- **TT利用率が低い場合**: TTサイズ増加を検討
-- **禁手負けが多い場合**: 禁手検出の改善が必要
-- **ランダム悪手が多い場合**: randomFactorの調整を検討
+- **到達深度が浅い・思考時間が長い場合**: 探索予算（maxNodes/depth）や枝刈りを検討
+- **禁手負けが多い場合**: 禁手回避・禁手追い込みの評価を確認
 - **先手勝率が偏っている場合**: 評価関数のバランス調整を検討
-- **深度による最善手変化が多い場合**: 評価関数の horizon effect を検討
-- **単発四ペナルティが頻発する場合**: singleFourPenaltyMultiplierの調整を検討
-- **timeLimit超過が多い場合**: timeLimitの増加、または枝刈りの強化を検討
-- **禁手追い込み率が低い場合**: forbiddenTrapボーナスの調整を検討
+- **advantage-squandered が多い場合**: 評価関数の horizon effect を検討
+- **特定の開局で負けが偏る場合**: 開局ごとの局面を `pnpm profile:review` で調べる
 
 ## 出力フォーマット例
 
 ```
-## ベンチマーク分析: bench-2026-02-02T15-13-14-895Z.json
+## ベンチマーク分析: commit-bench-2026-12-14T18-15-31-493Z.json
 
 ### 基本統計
-（pnpm analyze:bench の出力を整形）
+- A=e4a307b B=e4a307b difficulty=hard 200局
+- WDL(A視点): +87 =10 -103、ペア Elo差 -27.9 [-70.7, +14.1]、ペア SPRT continue
+- 黒勝率 44.0%
 
-### 探索効率分析
-- 中断率: beginner 0%, easy 0%, medium 0%, hard 4%
-- TTヒット率: beginner 30%, easy 30%, medium 25%, hard 17%
-- Beta cutoff率: beginner 0%, easy 22%, medium 32%, hard 31%
-- 評価: hard の中断率は低く正常
+### 探索
+- A: 平均深度 5.5 / 最大 8、平均思考 826ms
+- B: 平均深度 5.9 / 最大 9、平均思考 1874ms
 
-### 難易度バランス分析
-- レーティング差: hard-medium +346, medium-easy +234, easy-beginner +186
-- 評価: 差が大きめ、mediumとeasyの間が広い
-
-### 戦術的傾向
-- 先手勝率: 47%（やや低め）
-- 勝利理由: five 859, forbidden 126, move_limit 15
-- ランダム選択による悪手: 0回
-- 深度変化による最善手変更: 0回 (0%)
-- 単発四ペナルティ発生: 4204回
-- 禁手追い込み成功: 126/126件 (100%)
-- 評価: 禁手追い込みが完全に機能
-
-### 思考時間分析
-- hard: p95 5856ms, timeLimit超過 201回
-- medium: p95 1275ms, timeLimit超過 10回
-- 評価: hard の超過が多いため timeLimit 増加を検討
+### 深掘り
+- blunder 136件（うち 50000+ が 62件）
+- advantage-squandered 22件
 
 ### 改善提案
-1. hardのtimeLimit超過201回 → timeLimit: 8000 → 10000 を検討
-2. 先手勝率47%がやや低い → 黒番の評価バランス確認
+1. ...
 ```
 
 ## 関連ファイル
 
-| ファイル                         | 役割                                    |
-| -------------------------------- | --------------------------------------- |
-| `scripts/analyze-bench.ts`       | 基本統計CLI                             |
-| `scripts/analyze-bench-deep.ts`  | 深掘り分析CLI（blunder/squandered/TPE） |
-| `scripts/lib/benchStatistics.ts` | 統計計算・フォーマットライブラリ        |
-| `scripts/lib/benchDeepDive.ts`   | 深掘り分析ライブラリ                    |
-| `src/types/cpu.ts`               | CandidateMove, ScoreBreakdown等         |
+| ファイル                        | 役割                                |
+| ------------------------------- | ----------------------------------- |
+| `scripts/bench-reanalyze.ts`    | 全体統計の再集計 CLI                |
+| `scripts/analyze-bench-deep.ts` | 深掘り分析CLI（blunder/squandered） |
+| `scripts/lib/benchDeepDive.ts`  | 深掘り分析ライブラリ                |
+| `scripts/types/commit-bench.ts` | commit-bench 結果 JSON の型         |
+| `scripts/commit-game-runner.ts` | MoveRecord / GameResult の定義      |
