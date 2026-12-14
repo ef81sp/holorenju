@@ -538,6 +538,25 @@ fn qLimitsFrom(ctx: *SearchContext) quiescence.QLimits {
     };
 }
 
+/// Futility Pruning 用の静的評価。ソート時に同じ盤面・手番・eval_options で計算済みの値
+/// （`cached`、未計算なら NO_STATIC_EVAL）があればそれを再利用する。
+fn futilityStaticEval(
+    cells: []Cell,
+    move: Position,
+    color: Cell,
+    options: position_eval.EvalOptions,
+    cached: i32,
+) i32 {
+    if (cached != move_order.NO_STATIC_EVAL) {
+        // 再利用値が計算し直した値と一致することを Debug（テスト）で確かめる
+        if (std.debug.runtime_safety) {
+            std.debug.assert(cached == position_eval.evaluatePosition(cells, move.row, move.col, color, options));
+        }
+        return cached;
+    }
+    return position_eval.evaluatePosition(cells, move.row, move.col, color, options);
+}
+
 /// Minimax探索（TT/Move Ordering統合版）
 pub fn minimaxWithTT(
     cells: []Cell,
@@ -758,6 +777,14 @@ pub fn minimaxWithTT(
         return 0;
     }
 
+    // Futility 用の静的評価オプション。相手の脅威は着手前の盤だけで決まり、ノード内の
+    // 全候補で同じ。候補生成で計算済みのものを渡す（渡さないと候補ごとに盤全体を走査し直す）。
+    var futility_eval_options = ctx.eval_options;
+    if (sort_result.precomputed_threats) |t| {
+        futility_eval_options.has_precomputed_threats = true;
+        futility_eval_options.precomputed_threats = t;
+    }
+
     var best_move: ?Position = null;
     var best_score: i32 = if (is_maximizing) -scores.INFINITY else scores.INFINITY;
     var score_type: tt_mod.ScoreType = if (is_maximizing) .upper_bound else .lower_bound;
@@ -787,20 +814,7 @@ pub fn minimaxWithTT(
         {
             const futility_margins = if (is_maximizing) FUTILITY_MARGINS_SELF else FUTILITY_MARGINS_OPPONENT;
             const futility_margin = futility_margins[depth];
-            // 相手の脅威は着手前の盤だけで決まり、ノード内の全候補で同じ。候補生成で
-            // 計算済みのものを渡す（渡さないと候補ごとに盤全体を走査し直す）。
-            var futility_opts = ctx.eval_options;
-            if (sort_result.precomputed_threats) |threats_before| {
-                futility_opts.has_precomputed_threats = true;
-                futility_opts.precomputed_threats = threats_before;
-            }
-            const static_eval = position_eval.evaluatePosition(
-                cells,
-                move.row,
-                move.col,
-                current_color,
-                futility_opts,
-            );
+            const static_eval = futilityStaticEval(cells, move, current_color, futility_eval_options, sort_result.static_evals[move_index]);
             // static_eval は手番側（current_color）から見た手の価値。相手番（最小化）では
             // 相手にとって弱い手（-static_eval が大きい＝自分に有利なまま）を刈る。
             // 以前は static_eval - margin >= beta で、相手に強い手（五連まで）を刈っていた。
