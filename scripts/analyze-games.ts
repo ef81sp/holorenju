@@ -85,6 +85,9 @@ Examples:
 `);
 }
 
+/** commit-bench / weight-bench の出力と、旧ベンチ（bench-ai）の出力 */
+const BENCH_FILE_PATTERN = /^(commit-|weight-)?bench-.*\.json$/;
+
 /**
  * ベンチマーク結果ファイルを取得
  */
@@ -96,7 +99,7 @@ function getBenchmarkFiles(inputDir: string, latestOnly: boolean): string[] {
 
   const files = fs
     .readdirSync(inputDir)
-    .filter((f) => f.startsWith("bench-") && f.endsWith(".json"))
+    .filter((f) => BENCH_FILE_PATTERN.test(f))
     .map((f) => path.join(inputDir, f))
     .sort();
 
@@ -106,8 +109,11 @@ function getBenchmarkFiles(inputDir: string, latestOnly: boolean): string[] {
   }
 
   if (latestOnly) {
-    const latest = files[files.length - 1];
-    return latest ? [latest] : [];
+    // 接頭辞が混在すると名前順は時系列にならないので更新時刻で選ぶ
+    const latest = files.reduce((a, b) =>
+      fs.statSync(b).mtimeMs > fs.statSync(a).mtimeMs ? b : a,
+    );
+    return [latest];
   }
 
   return files;

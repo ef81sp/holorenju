@@ -9,7 +9,7 @@
 ### ワークフロー
 
 ```
-bench-results/*.json
+bench-results/{commit,weight}-bench-*.json
         ↓
 pnpm analyze:games (分析・タグ付け)
         ↓

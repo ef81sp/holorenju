@@ -5,11 +5,36 @@
  * time-pressure-error詳細の分析機能を提供する。
  */
 
-import type { GameResult } from "../../src/logic/cpu/benchmark/headless.ts";
+import type { Position } from "../../src/types/game.ts";
+import type { BenchGameResult, BenchMoveHistory } from "../types/analysis.ts";
 
 // ============================================================================
 // 型定義
 // ============================================================================
+
+/**
+ * 深掘り分析で読む 1 手。
+ *
+ * commit-bench / weight-bench の `moveHistory` 要素に、削除済みの旧ベンチ
+ * （bench-ai）出力にだけあった任意フィールドを足したもの。現行の JSON では
+ * 後者は常に無く、中断・time-pressure・候補手まわりの集計は空になる。
+ */
+export interface DeepDiveMove extends Omit<BenchMoveHistory, "stats"> {
+  stats?: {
+    interrupted?: boolean;
+    completedDepth?: number;
+    maxDepth?: number;
+  };
+  depthHistory?: { depth: number; position: Position; score: number }[];
+  candidates?: { position: Position; searchScore: number }[];
+  timePressureFallback?: boolean;
+  forcedMove?: boolean;
+}
+
+/** 深掘り分析で読む 1 対局 */
+export interface DeepDiveGame extends Omit<BenchGameResult, "moveHistory"> {
+  moveHistory: DeepDiveMove[];
+}
 
 export interface BlunderEntry {
   gameIndex: number;
@@ -60,8 +85,8 @@ export interface TimePressureDetail {
   moveNumber: number;
   color: "black" | "white";
   coord: string;
-  completedDepth: number;
-  maxDepth: number;
+  completedDepth: number | undefined;
+  maxDepth: number | undefined;
   time: number;
   depthHistory: { depth: number; coord: string; score: number }[];
   finalScore: number;
@@ -94,7 +119,7 @@ export function toCoord(row: number, col: number): string {
 // ============================================================================
 
 export function analyzeBlunderDistribution(
-  games: GameResult[],
+  games: DeepDiveGame[],
   threshold = 2000,
 ): BlunderDistribution {
   const blunders: BlunderEntry[] = [];
@@ -157,7 +182,7 @@ export function analyzeBlunderDistribution(
 // ============================================================================
 
 export function analyzeAdvantageSquandered(
-  games: GameResult[],
+  games: DeepDiveGame[],
   peakThreshold = 3000,
 ): AdvantageSquanderedEntry[] {
   const results: AdvantageSquanderedEntry[] = [];
@@ -232,7 +257,7 @@ export function analyzeAdvantageSquandered(
 // ============================================================================
 
 export function analyzeTimePressureErrors(
-  games: GameResult[],
+  games: DeepDiveGame[],
 ): TimePressureDetail[] {
   const results: TimePressureDetail[] = [];
 
@@ -287,7 +312,7 @@ export function analyzeTimePressureErrors(
 // ゲーム手順表示
 // ============================================================================
 
-export function getGameMoves(game: GameResult): GameMoveInfo[] {
+export function getGameMoves(game: DeepDiveGame): GameMoveInfo[] {
   return game.moveHistory.map((m, i) => {
     const topCand = m.candidates?.[0];
     return {
@@ -386,7 +411,7 @@ export function formatTimePressureErrors(
 }
 
 export function formatGameMoves(
-  game: GameResult,
+  game: DeepDiveGame,
   gameIndex: number,
   moves: GameMoveInfo[],
 ): string {

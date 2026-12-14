@@ -15,9 +15,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { GameResult } from "../src/logic/cpu/benchmark/headless.ts";
-
 import {
+  type DeepDiveGame,
   analyzeAdvantageSquandered,
   analyzeBlunderDistribution,
   analyzeTimePressureErrors,
@@ -119,7 +118,7 @@ function main(): void {
   }
 
   const content = fs.readFileSync(filePath, "utf-8");
-  const data = JSON.parse(content) as { games: GameResult[] };
+  const data = JSON.parse(content) as { games: DeepDiveGame[] };
   const { games } = data;
 
   console.log(
