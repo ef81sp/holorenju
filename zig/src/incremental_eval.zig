@@ -13,7 +13,7 @@ const BOARD_SIZE = board_mod.BOARD_SIZE;
 const CELL_COUNT = board_mod.CELL_COUNT;
 const DIRECTIONS = board_mod.DIRECTIONS;
 
-const VERIFY_INCREMENTAL = @import("builtin").mode == .Debug;
+const VERIFY_INCREMENTAL = std.debug.runtime_safety;
 
 /// 石ごとのキャッシュエントリ
 const StoneEntry = struct {

@@ -57,186 +57,41 @@ pub fn build(b: *std.Build) void {
     // Native test step (runs on host, not WASM)
     const native_target = b.resolveTargetQuery(.{});
 
-    const test_board = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/board.zig"),
-            .target = native_target,
-        }),
-    });
-    const test_patterns = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/patterns.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_evaluate = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/evaluate.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_jump_patterns = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/jump_patterns.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_forbidden = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/forbidden.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_threats = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/threats.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_move_gen = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/move_gen.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_move_order = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/move_order.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_position_eval = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/position_eval.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_zobrist = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/zobrist.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_tt = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/tt.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_quiescence = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/quiescence.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_minimax = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/minimax.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_search = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/search.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_vcf = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/vcf.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_vct = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/vct.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_incremental_eval = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/incremental_eval.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_scores = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/scores.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_bitboard = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/bitboard.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_line_lookup = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/line_lookup.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_line_potential = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/line_potential.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_forced_win_tree = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/forced_win_tree.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_mise_vcf = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/mise_vcf.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_prospect = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/prospect.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_deadline = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/deadline.zig"),
-            .target = native_target,
-        }),
-    });
-
-    const test_budget = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/budget.zig"),
-            .target = native_target,
-        }),
-    });
+    // 単体テストは既定で ReleaseSafe（最適化しつつ安全検査と Debug 用の整合 assert を残す）。
+    // Debug だと実探索を含むテストが桁違いに遅い。`-Dtest-optimize=Debug` で従来どおりにも回せる。
+    const test_optimize = b.option(
+        std.builtin.OptimizeMode,
+        "test-optimize",
+        "Optimize mode for `zig build test` (default: ReleaseSafe)",
+    ) orelse .ReleaseSafe;
+    const unit_test_files = [_][]const u8{
+        "budget.zig",
+        "deadline.zig",
+        "board.zig",
+        "patterns.zig",
+        "evaluate.zig",
+        "jump_patterns.zig",
+        "forbidden.zig",
+        "threats.zig",
+        "move_gen.zig",
+        "move_order.zig",
+        "position_eval.zig",
+        "zobrist.zig",
+        "tt.zig",
+        "quiescence.zig",
+        "minimax.zig",
+        "search.zig",
+        "vcf.zig",
+        "vct.zig",
+        "incremental_eval.zig",
+        "scores.zig",
+        "bitboard.zig",
+        "line_lookup.zig",
+        "line_potential.zig",
+        "forced_win_tree.zig",
+        "mise_vcf.zig",
+        "prospect.zig",
+    };
 
     // 時間モードのゴールデン値 + 決定的モードの時計非依存テスト（bench-fixed-nodes §3）。
     // 実探索（hard 相当・最大 20 万ノード）を回すので ReleaseFast でビルドし、
@@ -251,32 +106,16 @@ pub fn build(b: *std.Build) void {
     });
 
     const test_step = b.step("test", "Run unit tests");
-    test_step.dependOn(&b.addRunArtifact(test_budget).step);
-    test_step.dependOn(&b.addRunArtifact(test_deadline).step);
-    test_step.dependOn(&b.addRunArtifact(test_board).step);
-    test_step.dependOn(&b.addRunArtifact(test_patterns).step);
-    test_step.dependOn(&b.addRunArtifact(test_evaluate).step);
-    test_step.dependOn(&b.addRunArtifact(test_jump_patterns).step);
-    test_step.dependOn(&b.addRunArtifact(test_forbidden).step);
-    test_step.dependOn(&b.addRunArtifact(test_threats).step);
-    test_step.dependOn(&b.addRunArtifact(test_move_gen).step);
-    test_step.dependOn(&b.addRunArtifact(test_move_order).step);
-    test_step.dependOn(&b.addRunArtifact(test_position_eval).step);
-    test_step.dependOn(&b.addRunArtifact(test_zobrist).step);
-    test_step.dependOn(&b.addRunArtifact(test_tt).step);
-    test_step.dependOn(&b.addRunArtifact(test_quiescence).step);
-    test_step.dependOn(&b.addRunArtifact(test_minimax).step);
-    test_step.dependOn(&b.addRunArtifact(test_search).step);
-    test_step.dependOn(&b.addRunArtifact(test_vcf).step);
-    test_step.dependOn(&b.addRunArtifact(test_vct).step);
-    test_step.dependOn(&b.addRunArtifact(test_incremental_eval).step);
-    test_step.dependOn(&b.addRunArtifact(test_scores).step);
-    test_step.dependOn(&b.addRunArtifact(test_bitboard).step);
-    test_step.dependOn(&b.addRunArtifact(test_line_lookup).step);
-    test_step.dependOn(&b.addRunArtifact(test_line_potential).step);
-    test_step.dependOn(&b.addRunArtifact(test_forced_win_tree).step);
-    test_step.dependOn(&b.addRunArtifact(test_mise_vcf).step);
-    test_step.dependOn(&b.addRunArtifact(test_prospect).step);
+    for (unit_test_files) |file| {
+        const t = b.addTest(.{
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(b.fmt("src/{s}", .{file})),
+                .target = native_target,
+                .optimize = test_optimize,
+            }),
+        });
+        test_step.dependOn(&b.addRunArtifact(t).step);
+    }
 
     // 重い統合テスト（実探索を伴う #22 詰み木検証）。pre-commit の高速性を保つため
     // 通常の `test` には含めず、`zig build test-slow` で実行する（ReleaseFast）。

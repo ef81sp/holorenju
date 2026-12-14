@@ -412,8 +412,8 @@ pub fn checkForbiddenMove(cells: []Cell, row: u8, col: u8) ForbiddenType {
         !ll_prefilter.mayCreateFour(row, col, .black) and
         !ll_prefilter.mayCreateDoubleThree(row, col, .black))
     {
-        // 足切りは必要条件。Debug（テスト）では本判定と一致することを確かめる
-        if (builtin.mode == .Debug) {
+        // 足切りは必要条件。安全検査つきビルド（テスト）では本判定と一致することを確かめる
+        if (std.debug.runtime_safety) {
             var check = ForbiddenContext.init();
             std.debug.assert(checkForbiddenMoveRecursive(cells, row, col, &check) == .none);
         }
