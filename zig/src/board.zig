@@ -121,10 +121,6 @@ pub fn boardInit() void {
     board_cells = [_]Cell{.empty} ** CELL_COUNT;
 }
 
-pub fn boardGet(row: u8, col: u8) u8 {
-    return @intFromEnum(board_cells[@as(u16, row) * BOARD_SIZE + col]);
-}
-
 pub fn boardSet(row: u8, col: u8, value: u8) void {
     board_cells[@as(u16, row) * BOARD_SIZE + col] = @enumFromInt(value);
 }

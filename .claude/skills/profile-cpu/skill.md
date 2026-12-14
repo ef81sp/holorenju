@@ -103,4 +103,3 @@ for (const item of sorted.slice(0, 15)) {
 ## 関連ファイル
 
 - `scripts/profile-bench.ts` — ベンチマーク対局スクリプト
-- `zig/src/profiler.zig` — WASM内タイミング計測（参考、現在未統合）

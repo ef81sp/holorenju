@@ -4,7 +4,6 @@ export interface WasmModuleContext {
 
   // Board operations
   boardInit: () => void;
-  boardGet: (row: number, col: number) => number;
   boardSet: (row: number, col: number, value: number) => void;
 
   // Direction analysis (packed return values)
@@ -23,8 +22,6 @@ export interface WasmModuleContext {
     color: number,
   ) => number;
 
-  // Parity oracle (#21): TS⇄Zig 連珠判定の一致検証用。本番探索からは未使用。
-  classifyPointWasm: (row: number, col: number, color: number) => number;
   getJumpThreeStraightFourPointsWasm: (
     row: number,
     col: number,
@@ -33,7 +30,6 @@ export interface WasmModuleContext {
   ) => number;
 
   // Pattern scoring
-  evaluateDirectionScores: (row: number, col: number, color: number) => number;
   // #132: 黒の長連（6 連以上＝禁手）を五から外すため color を受け取る
   wasmGetPatternScore: (
     count: number,

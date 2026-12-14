@@ -59,7 +59,6 @@ pnpm build:wasm   # = cd zig && zig build
 ```zig
 // 盤面操作
 export fn boardInit() void
-export fn boardGet(row: u8, col: u8) u8
 export fn boardSet(row: u8, col: u8, value: u8) void
 
 // 探索

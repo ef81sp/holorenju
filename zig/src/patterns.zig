@@ -66,26 +66,6 @@ pub fn getPatternType(count: u8, end1: EndState, end2: EndState, color: Cell) Pa
     };
 }
 
-/// 全4方向のパターンスコアを合算（跳びパターンは含まない）
-pub fn evaluateDirectionScoresOnCells(cells: []const Cell, row: u8, col: u8, color: Cell) i32 {
-    var total: i32 = 0;
-
-    for (DIRECTIONS, 0..) |dir, i| {
-        const result = board_mod.analyzeDirectionOnCells(cells, row, col, dir.dr, dir.dc, color);
-
-        var dir_score = getPatternScore(result.count, result.end1, result.end2, color);
-
-        // 斜め方向（index 2, 3）に 1.05 倍ボーナス
-        if ((i == 2 or i == 3) and dir_score > 0) {
-            dir_score = @divTrunc(dir_score * 105 + 50, 100);
-        }
-
-        total += dir_score;
-    }
-
-    return total;
-}
-
 /// evaluateStonePatternsLight の結果
 pub const StonePatternsResult = struct {
     score: i32,
@@ -317,10 +297,6 @@ pub fn isValidJumpThree(cells: []Cell, row: u8, col: u8, dir_index: u8, color: C
 
 // === WASM exports ===
 
-pub fn evaluateDirectionScores(row: u8, col: u8, color: u8) i32 {
-    return evaluateDirectionScoresOnCells(&board_mod.board_cells, row, col, @enumFromInt(color));
-}
-
 pub fn wasmGetPatternScore(count: u8, end1: u8, end2: u8, color: u8) i32 {
     return getPatternScore(count, @enumFromInt(end1), @enumFromInt(end2), @enumFromInt(color));
 }
@@ -370,20 +346,4 @@ test "getPatternType: 黒の長連は none・白の長連は five" {
         try std.testing.expectEqual(getPatternType(count, .empty, .empty, .black), .none);
         try std.testing.expectEqual(getPatternType(count, .empty, .empty, .white), .five);
     }
-}
-
-test "evaluateDirectionScores basic" {
-    const BOARD_SIZE = board_mod.BOARD_SIZE;
-    const CELL_COUNT = board_mod.CELL_COUNT;
-    var cells = [_]Cell{.empty} ** CELL_COUNT;
-
-    // Place 3 horizontal black stones: (7,6), (7,7), (7,8)
-    cells[7 * BOARD_SIZE + 6] = .black;
-    cells[7 * BOARD_SIZE + 7] = .black;
-    cells[7 * BOARD_SIZE + 8] = .black;
-
-    // Center stone (7,7) should have open three horizontally
-    const score = evaluateDirectionScoresOnCells(&cells, 7, 7, .black);
-    // Should include OPEN_THREE (1000) for horizontal direction
-    try std.testing.expect(score >= scores.OPEN_THREE);
 }
