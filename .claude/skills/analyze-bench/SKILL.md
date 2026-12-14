@@ -292,13 +292,10 @@ pnpm analyze:deep --file=<file.json>      # 特定ファイル指定
 
 ## 関連ファイル
 
-| ファイル                               | 役割                                    |
-| -------------------------------------- | --------------------------------------- |
-| `scripts/analyze-bench.ts`             | 基本統計CLI                             |
-| `scripts/analyze-bench-deep.ts`        | 深掘り分析CLI（blunder/squandered/TPE） |
-| `scripts/lib/benchStatistics.ts`       | 統計計算・フォーマットライブラリ        |
-| `scripts/lib/benchDeepDive.ts`         | 深掘り分析ライブラリ                    |
-| `src/logic/cpu/benchmark/headless.ts`  | MoveRecord型定義                        |
-| `src/types/cpu.ts`                     | CandidateMove, ScoreBreakdown等         |
-| `docs/renju-tactics-and-evaluation.md` | 戦術知識                                |
-| `docs/cpu-ai-algorithm.md`             | アルゴリズム知識                        |
+| ファイル                         | 役割                                    |
+| -------------------------------- | --------------------------------------- |
+| `scripts/analyze-bench.ts`       | 基本統計CLI                             |
+| `scripts/analyze-bench-deep.ts`  | 深掘り分析CLI（blunder/squandered/TPE） |
+| `scripts/lib/benchStatistics.ts` | 統計計算・フォーマットライブラリ        |
+| `scripts/lib/benchDeepDive.ts`   | 深掘り分析ライブラリ                    |
+| `src/types/cpu.ts`               | CandidateMove, ScoreBreakdown等         |

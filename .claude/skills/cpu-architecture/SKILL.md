@@ -9,63 +9,36 @@ CPUアルゴリズムに関する調査・修正・機能追加の際に参照�
 
 ## ファイル構成
 
+探索・評価・禁手/図形判定の本体は Zig/WASM（`zig/src/`）。TS 側は Worker・アダプタ・振り返り
+（review）のオーケストレーションと、一部の参照実装・パリティ用実装のみ。
+
 ```
 src/logic/cpu/
-├── cpu.worker.ts           # ブラウザ用Web Worker（エントリポイント）
-├── review.worker.ts        # 振り返り評価用Worker
-├── opening.ts              # 開局（珠型）ロジック（3手まで）
-├── moveGenerator.ts        # 候補手生成（既存石の周囲2マス）
-├── moveOrdering.ts         # Move Ordering（TT手→Killer→History→静的評価）
-├── zobrist.ts              # Zobristハッシュ（BigInt 64bit XOR）
-├── transpositionTable.ts   # TT（Map<bigint, TTEntry>、200万件上限）
-│
-├── search/
-│   ├── iterativeDeepening.ts # 反復深化 + 事前チェックパイプライン
-│   ├── minimaxCore.ts        # Minimax + Alpha-Beta（TT/NMP/LMR/Futility統合）
-│   ├── minimaxSimple.ts      # TT無し簡易版（テスト用）
-│   ├── context.ts            # 探索コンテキスト（時間・ノード管理）
-│   ├── results.ts            # 結果集約・Time-Pressure Fallback
-│   ├── techniques.ts         # LMR・NMP・Futility・Aspiration定数
-│   ├── vcf.ts                # VCF探索（四追い勝ち、最大8手、150ms）
-│   ├── vct.ts                # VCT探索（三四連続勝ち、最大4手、150ms）
-│   ├── miseVcf.ts            # Mise-VCF探索（ミセ→VCF複合）
-│   ├── threatMoves.ts        # 脅威手検出（四・活三を作る手）
-│   └── pvValidation.ts       # PV（最善手列）検証
-│
-├── evaluation/
-│   ├── patternScores.ts      # スコア定数・評価オプション（SSoT）
-│   ├── positionEvaluation.ts # 位置評価（候補手のスコア計算）
-│   ├── boardEvaluation.ts    # 盤面全体評価（探索末端用）
-│   ├── stonePatterns.ts      # 石のパターン解析（連・端の判定）
-│   ├── directionAnalysis.ts  # 方向別脅威分析・防御倍率
-│   ├── threatDetection.ts    # 脅威検出（活四・活三・ミセ手）
-│   ├── forbiddenTactics.ts   # 禁手追い込み戦術（白番専用）
-│   ├── jumpPatterns.ts       # 跳びパターン検出（跳び三・跳び四）
-│   ├── miseTactics.ts        # ミセ手戦術
-│   ├── tactics.ts            # 複合戦術（四三判定等）
-│   └── followUpThreats.ts    # 後続脅威分析（単発四ペナルティ用）
-│
-├── core/
-│   ├── constants.ts          # 定数（方向ベクトルなど）
-│   ├── boardUtils.ts         # 盤面操作ユーティリティ
-│   └── lineAnalysis.ts       # ライン解析（連の端を調べる）
-│
-├── cache/
-│   └── forbiddenCache.ts     # 禁手判定キャッシュ
-│
-├── profiling/
-│   └── counters.ts           # 探索統計カウンター
-│
-└── benchmark/
-    ├── gameRunner.ts          # ヘッドレス対局エンジン
-    ├── rating.ts              # ELOレーティング計算
-    ├── statistics.ts          # 統計ユーティリティ
-    └── README.md              # ベンチマーク使用ガイド
+├── cpu.worker.ts           # ブラウザ用 CPU 思考 Worker（WASM 探索を呼ぶ）
+├── review.worker.ts        # 振り返り評価用 Worker
+├── opening.ts / openingBook.ts / bookGate.ts  # 開局（珠型）・定石ブックと適用条件
+├── randomization.ts        # 難易度別のランダム手選択
+├── moveGenerator.ts        # 候補手の近傍判定
+├── wasm/                   # WASM ローダ・アダプタ（searchEngine, bridge, forbidden/threat/patterns 等）
+├── review/                 # 振り返り評価（fullEval, 強制勝ち/負け検出, PV 検証, ワーカープール）
+├── search/                 # TS 側の脅威判定（threatPatterns, threatMoves, vctValidation 等）
+├── evaluation/             # スコア定数（patternScores.ts が SSoT）と TS 側の脅威検出
+├── lineTable/              # ビットマスクのライン表（TS 側の判定で使用）
+├── core/                   # 定数・盤面ユーティリティ・ライン解析
+└── profiling/counters.ts   # 探索統計カウンター
+
+zig/src/
+├── main.zig                # WASM export の集約
+├── search.zig              # 反復深化 + 事前チェック（findPreSearchMove / findBestMoveIterative）
+├── minimax.zig / quiescence.zig / move_gen.zig / move_order.zig / tt.zig / zobrist.zig
+├── vcf.zig / vct.zig / mise_vcf.zig / forced_win_tree.zig  # 追い詰め探索・詰み木
+├── evaluate.zig / incremental_eval.zig / position_eval.zig / prospect.zig / scores.zig
+├── threats.zig / patterns.zig / jump_patterns.zig / line_lookup.zig / bitboard.zig
+├── forbidden.zig           # 禁手判定（三三・四四・長連）の SSoT
+└── budget.zig / deadline.zig  # 時間・ノード予算
 ```
 
 ## Worker構成
-
-### ブラウザ
 
 | Worker             | 管理 composable         | 用途                                      |
 | ------------------ | ----------------------- | ----------------------------------------- |
@@ -75,99 +48,34 @@ src/logic/cpu/
 - `useCpuPlayer.ts`: Worker生成→1リクエスト/1レスポンス→unmount時terminate
 - `useReviewEvaluator.ts`: Workerプール + タスクキュー方式
 
-### ベンチマーク
+ベンチマークは `pnpm commit:bench`（`scripts/commit-bench.ts`。2 コミットの CPU 実装を
+`scripts/cpu-bridge-worker.ts` 経由で対戦させる）。使い方は `scripts/README.md` を参照。
 
-| ファイル                  | 実行方式                                     |
-| ------------------------- | -------------------------------------------- |
-| `scripts/bench-ai.ts`     | CLI。直列 or `--parallel` で並列             |
-| `scripts/game-worker.ts`  | Node.js `worker_threads`（Web Worker不使用） |
-| `benchmark/gameRunner.ts` | `findBestMoveIterativeWithTT()` 直接呼び出し |
-
-ベンチは `cpu.worker.ts` を経由せず、探索関数を直接呼び出す。
-
-## 探索フロー
+## 探索フロー（Zig）
 
 ```
-findBestMoveIterativeWithTT()  [iterativeDeepening.ts]
-  │
-  ├─ 事前チェック (findPreSearchMove)
-  │   ├─ 緊急タイムアウト
-  │   ├─ 即勝ち: findWinningMove()
-  │   ├─ 必須防御: checkMustDefend() ← detectOpponentThreats()
-  │   ├─ VCF: findVCFSequence()
-  │   ├─ Mise-VCF: findMiseVCFMove()
-  │   ├─ VCT: findVCTMove()（ヒントとしてminimax検証に委ねる）
-  │   └─ 候補手制限（VCF防御、活三防御）
-  │
-  ├─ 動的時間配分: calculateDynamicTimeLimit()
-  │
-  └─ Iterative Deepening ループ (depth 1..maxDepth)
-      ├─ Aspiration Windows（前回スコア ± 75）
-      └─ minimaxWithTT()  [minimaxCore.ts]
-          ├─ TTプローブ
-          ├─ Null Move Pruning (depth≥3)
-          ├─ 候補手ソート: generateSortedMoves()
-          ├─ Alpha-Beta ループ
-          │   ├─ LMR (depth≥3, 4手目以降)
-          │   └─ Futility Pruning (末端)
-          └─ TT保存
+findBestMoveIterative()  [zig/src/search.zig]
+  ├─ 事前チェック findPreSearchMove()（即勝ち・必須防御・VCF・Mise-VCF・VCT）
+  ├─ 動的時間配分 calculateDynamicTimeLimit()
+  ├─ Iterative Deepening ループ（Aspiration Windows）
+  │   └─ minimax.zig（TT / NMP / LMR / Futility / 静止探索 quiescence.zig）
+  └─ 根の後処理（非生産的四の引き下げ / 自ら追い詰めに入る手の検証）
 ```
 
-## 評価関数
+時間・ノード予算の扱いは `budget.zig`、決定的モード（`--fixed-nodes`）は
+`docs/plans/bench-fixed-nodes-2026-09-06.md` を参照。
 
-### 候補手評価 (`positionEvaluation.ts: evaluatePosition`)
+## 評価関数・難易度
 
-仮想的に石を置いて攻撃/防御/ボーナスを計算。Move Ordering と事前チェックで使用。
-
-### 盤面全体評価 (`boardEvaluation.ts: evaluateBoard`)
-
-全石のパターンをスキャンして集計。探索末端（depth=0）で使用。
-
-### 主要スコア定数 (`patternScores.ts`)
-
-| パターン           | スコア  |
-| ------------------ | ------- |
-| FIVE               | 100,000 |
-| OPEN_FOUR          | 10,000  |
-| FOUR_THREE_BONUS   | 5,000   |
-| FOUR               | 1,500   |
-| OPEN_THREE         | 1,000   |
-| MISE_BONUS         | 1,000   |
-| MULTI_THREAT_BONUS | 500     |
-| OPEN_TWO           | 50      |
-| THREE              | 30      |
-
-## 難易度パラメータ
-
-定義: `src/types/cpu.ts` の `DIFFICULTY_PARAMS`
-
-| 難易度   | 深度 | 時間 | ノード | ランダム | VCT | NMP | Futility |
-| -------- | ---- | ---- | ------ | -------- | --- | --- | -------- |
-| beginner | 1    | 1s   | 10K    | 80%      | -   | -   | -        |
-| easy     | 2    | 2s   | 50K    | 25%      | -   | -   | -        |
-| medium   | 3    | 4s   | 200K   | 10%      | yes | -   | yes      |
-| hard     | 4    | 8s   | 600K   | 0%       | yes | yes | yes      |
-
-## 既知の改善計画
-
-`docs/cpu-flow-review-plan.md` に6フェーズの改善計画あり:
-
-- F-1: VCT攻撃がメインフローに未統合
-- R-1: detectOpponentThreats の二重呼び出し
-- R-3: findPreSearchMove の7責務混在
-
-`docs/cpu-performance-strategy.md` に性能向上戦略あり:
-
-- ポンダリング（Worker永続化→投機探索）
-- 開局ブック拡張
-- 並列探索（Lazy SMP、長期オプション）
+- スコア定数: `src/logic/cpu/evaluation/patternScores.ts`（Zig 側は `zig/src/scores.zig` が同値）
+- 盤面評価: `zig/src/evaluate.zig` / `incremental_eval.zig`、候補手評価: `position_eval.zig`
+- 難易度パラメータ: `src/types/cpu.ts` の `DIFFICULTY_PARAMS`
 
 ## 関連ドキュメント
 
-| ファイル                           | 内容                              |
-| ---------------------------------- | --------------------------------- |
-| `docs/cpu-algorithm.md`            | CPUアルゴリズム初心者向け解説     |
-| `docs/cpu-ai-algorithm.md`         | 詳細なアルゴリズム解説            |
-| `docs/cpu-flow-review-plan.md`     | 処理フロー見直し計画（6フェーズ） |
-| `docs/cpu-performance-strategy.md` | 性能向上戦略（ポンダリング等）    |
-| `docs/leaf-eval-gap-analysis.md`   | 末端評価ギャップ分析              |
+| ファイル                           | 内容                           |
+| ---------------------------------- | ------------------------------ |
+| `docs/cpu-algorithm.md`            | CPUアルゴリズム初心者向け解説  |
+| `docs/cpu-performance-strategy.md` | 性能向上戦略（ポンダリング等） |
+| `docs/leaf-eval-gap-analysis.md`   | 末端評価ギャップ分析           |
+| `docs/wasm-execution-flow.md`      | WASM 実行フロー                |
