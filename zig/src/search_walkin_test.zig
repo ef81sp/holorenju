@@ -203,9 +203,11 @@ test "局面 3: 主探索自身が G6 を避け、置いた後に白の追い詰
 
 // =============================================================================
 // 全候補が追い詰めに入る局面（§5.6-2）: 局面 1 に白 G6（+ 黒 A1 で黒番を保つ）。
-// 深さ 5 で探索が負けを読み切らず（2026-12-07 の統合以降は score −934）、V1c が発火するが、切り替え先の
+// 深さ 5（現在は 4）で探索が負けを読み切らず（2026-12-07 の統合以降は score −934）、V1c が発火するが、切り替え先の
 // score 下限ガードで最善手 G7 のまま（切り替えない）。Rapfi でも元の局面は白の詰み 8 手で、どの手も負け。
 // （#244 単独では主探索自身が負けと読み、V1c は入口で戻っていた）
+// 2026-12-15 に根へ反撃の四（K8 など）を残して以降、深さ 5 では主探索が大差の負け（−7572）と読んで
+// V1c の入口で戻るので、深さ 4 で確かめる（深さ 7 では主探索が詰みまで読み切る）。
 // =============================================================================
 
 test "全候補が追い詰めに入る局面: V1c は発火するが切り替えない（最善手は G7 のまま）" {
@@ -213,7 +215,7 @@ test "全候補が追い詰めに入る局面: V1c は発火するが切り替�
     defer budget_mod.deterministic_mode = false;
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     setup(&cells, "H8 I8 J8 J6 A1", "G9 I9 G8 H7 G6");
-    const r = runDeterministic(&cells, .black, 5, HARD_MAX_NODES);
+    const r = runDeterministic(&cells, .black, 4, HARD_MAX_NODES);
     errdefer printResult("all-walk-in", r);
     try testing.expect(walksIntoVCTAt(&cells, r.position, .black, .white));
     try testing.expectEqual(@as(u32, 1), r.stats.walkin_fired);
