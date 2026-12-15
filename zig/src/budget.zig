@@ -88,6 +88,9 @@ pub const BudgetPolicy = struct {
     /// 事前探索 λ2（ミセ手を挟む追い詰め、`dfpn.zig`）。両モード共通で `search.LAMBDA2_PRE_NODES`。
     /// `findBestMoveIterative` が難易度と総ノード予算で絞る（`search.lambda2PreNodes`）。0 = 使わない
     pre_lambda2_nodes: u32,
+    /// 自ら追い詰めに入る手の検証で、相手の λ2 に使うノード（1 回あたり。`walkin_nodes` の内数）。
+    /// 0 = 使わない
+    walkin_lambda2_nodes: u32,
 
     /// 時間モード（従来挙動）
     pub const TIME_MODE = BudgetPolicy{
@@ -100,6 +103,7 @@ pub const BudgetPolicy = struct {
         .probe_vct_nodes = minimax.PROBE_VCT_NODES,
         .walkin_nodes = 0,
         .pre_lambda2_nodes = search.LAMBDA2_PRE_NODES,
+        .walkin_lambda2_nodes = search.WALKIN_LAMBDA2_NODES,
     };
 
     /// 決定的モード
@@ -113,6 +117,7 @@ pub const BudgetPolicy = struct {
         .probe_vct_nodes = minimax.PROBE_VCT_NODES,
         .walkin_nodes = search.WALKIN_NODES_RESERVE,
         .pre_lambda2_nodes = search.LAMBDA2_PRE_NODES,
+        .walkin_lambda2_nodes = search.WALKIN_LAMBDA2_NODES,
     };
 
     /// グローバルトグルから導出する

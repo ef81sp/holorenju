@@ -384,6 +384,9 @@ const WALKIN_TIME_RESERVE_MAX_PERCENT: u32 = 20;
 /// 決定的モードの検証予算（ノード）。主探索の `max_nodes` から予約する（1.2M の 8%）。
 /// 消費は `stats.nodes` に計上する（事前探索・プローブと同じ規約）。
 pub const WALKIN_NODES_RESERVE: u32 = 100_000;
+/// 検証 1 回で相手の λ2（ミセ手を挟む詰み、`dfpn.zig`）に使うノードの上限。VCT で見つからなかった
+/// ときだけ、VCT の残りの予算（時間・ノード）の中で回す
+pub const WALKIN_LAMBDA2_NODES: u32 = 50_000;
 /// 検証する候補数の上限（最善手 + 代替候補。§5.5「上位 3 手に限る」）
 const WALKIN_MAX_CHECKS: u32 = 3;
 
@@ -421,6 +424,7 @@ fn verifyWalkIn(
     parent: *vcf_mod.TimeLimiter,
     no_time_limit: bool,
     absolute_deadline: u32,
+    lambda2_nodes: u32,
 ) WalkInCheck {
     const outer = vcf_mod.TimeLimiter.untilDeadline(if (no_time_limit) 0 else absolute_deadline);
     var child = outer.child(if (no_time_limit) 0 else WALKIN_TIME_RESERVE, 0);
@@ -433,11 +437,23 @@ fn verifyWalkIn(
     const idx = @as(u16, move.row) * BOARD_SIZE + move.col;
     cells[idx] = color;
     const found = vct.findVCTMoveWithLimiter(cells, opponent, vct.VCT_MAX_DEPTH, &child, .lenient);
+    var verdict: WalkInVerdict = if (found != null) .walks_in else if (child.tripped) .undecided else .safe;
+    // VCT で見つからなければ、ミセ手を挟む詰み（λ2）も見る。証明できたときだけ walks_in にし、
+    // 読み切れなければ VCT の判定（safe）のまま
+    if (verdict == .safe and lambda2_nodes > 0 and !child.exceeded()) {
+        const rem = child.remainingNodes();
+        const l2 = dfpn.solve(cells, opponent, .{
+            .max_nodes = if (rem == 0) lambda2_nodes else @min(lambda2_nodes, rem),
+            .time_limit = if (no_time_limit) 0 else (child.remainingMs() orelse 0),
+            .max_attacks = 12,
+        });
+        child.nodes +|= l2.nodes;
+        if (l2.status == .proven) verdict = .walks_in;
+    }
     cells[idx] = .empty;
     bitboard.initFromCells(cells);
 
     parent.chargeChild(&child, false);
-    const verdict: WalkInVerdict = if (found != null) .walks_in else if (child.tripped) .undecided else .safe;
     return .{ .verdict = verdict, .nodes = child.nodes };
 }
 
@@ -582,7 +598,7 @@ fn avoidWalkInIfNeeded(
         ctx.root_excluded = @TypeOf(ctx.root_excluded).initEmpty();
     }
 
-    const first = verifyWalkIn(cells, result.position, color, opponent, &parent, no_time_limit, absolute_deadline);
+    const first = verifyWalkIn(cells, result.position, color, opponent, &parent, no_time_limit, absolute_deadline, policy.walkin_lambda2_nodes);
     checks += 1;
     switch (first.verdict) {
         .undecided => {
@@ -614,7 +630,7 @@ fn avoidWalkInIfNeeded(
         ctx.root_excluded.set(@as(u16, alt.move.row) * BOARD_SIZE + alt.move.col);
         // 負け確定への切り替えは無意味（検証予算も使わない）
         if (alt.score <= -WINNING_SCORE_THRESHOLD) return;
-        const check = verifyWalkIn(cells, alt.move, color, opponent, &parent, no_time_limit, absolute_deadline);
+        const check = verifyWalkIn(cells, alt.move, color, opponent, &parent, no_time_limit, absolute_deadline, policy.walkin_lambda2_nodes);
         checks += 1;
         switch (check.verdict) {
             .undecided => return,
@@ -1363,6 +1379,21 @@ test "findPreSearchMove: VCT で見つからない詰みを λ2 で拾う（決�
     policy.pre_lambda2_nodes = 0;
     const r0 = findPreSearchMove(&cells, .white, policy);
     try testing.expect(r0.immediate_move == null);
+}
+
+test "verifyWalkIn: 相手のミセ手を挟む詰み（λ2）に入る手を walks_in にする" {
+    // 黒 I11 の後、白に F8 からの λ2 の詰みがある（VCT では見つからない）
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    dfpn.setupKifu(&cells, "H8 G8 L8 G7 H7 I7 I5 H9 I10 G9 G10 H10 K7 J6 F9 J8 K9 J7 J5 E7");
+    const move = dfpn.kifuPos("I11");
+    var parent = vcf_mod.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = WALKIN_NODES_RESERVE };
+    const r = verifyWalkIn(&cells, move, .black, .white, &parent, true, 0, WALKIN_LAMBDA2_NODES);
+    try testing.expectEqual(WalkInVerdict.walks_in, r.verdict);
+    try testing.expectEqual(Cell.empty, cells[@as(u16, move.row) * BOARD_SIZE + move.col]);
+    // λ2 を使わなければ VCT だけでは見つからない
+    var parent0 = vcf_mod.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = WALKIN_NODES_RESERVE };
+    const r0 = verifyWalkIn(&cells, move, .black, .white, &parent0, true, 0, 0);
+    try testing.expectEqual(WalkInVerdict.safe, r0.verdict);
 }
 
 test "findBestMoveIterative basic" {
