@@ -230,6 +230,8 @@ test "全候補が追い詰めに入る局面: V1c は発火するが切り替�
 // 詰み 24 手（K4 の後に白 J10 → 黒の詰み 23 手）で、K4 も勝ちを逃さない妥当な手。
 // 「最善手が四」の分岐を確かめるため、黒 K3 を足して K4 側の止めを不要にした（白 A1 で黒番を保つ）。
 // この局面でも Rapfi は K8（黒の詰み 15 手）。
+// 2026-12-15 に事前探索の λ2 を 20 万ノードに広げて以降、この局面は λ2 が K8 からの詰みを証明して
+// 事前探索で即決する（walk-in の検証は走らない）
 test "最善手が四（活三なし）の局面: K8 の四で白の活三を止める。落ちず、禁手でない" {
     budget_mod.deterministic_mode = true;
     defer budget_mod.deterministic_mode = false;
@@ -241,8 +243,8 @@ test "最善手が四（活三なし）の局面: K8 の四で白の活三を止
     const ft = fourAndThree(&cells, r.position, .black);
     try testing.expect(ft.has_four and !ft.has_open_three);
     try testing.expectEqual(forbidden.ForbiddenType.none, forbidden.checkForbiddenMove(&cells, r.position.row, r.position.col));
-    try testing.expect(r.stats.walkin_checks >= 1);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_switches);
+    try testing.expectEqual(@as(u8, 0), r.completed_depth);
+    try testing.expectEqual(@as(u32, 0), r.stats.walkin_checks);
 }
 
 test "最善手が活三を作る局面（相手の追い詰め探索は VCF-only に落ちる限界）: 落ちず、禁手でない" {

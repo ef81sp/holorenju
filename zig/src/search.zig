@@ -250,15 +250,15 @@ pub fn findPreSearchMove(
 }
 
 /// 事前探索の λ2（ミセ手を挟む追い詰め）のノード上限（0 = 使わない）。
-/// ベンチ対局 600 局面で、VCT で見つからない詰み 26 件のうち 13 件を拾い、1 局面あたり平均 37ms
-/// （docs/plans/dfpn-lambda2-2026-12-14.md）。
-pub const LAMBDA2_PRE_NODES: u32 = 100_000;
+/// ベンチ対局 600 局面で、VCT で見つからない詰み 26 件のうち 10 万ノードで 13 件、20 万で 18 件を拾う
+/// （1 局面あたり平均 37ms / 66ms。docs/plans/dfpn-lambda2-2026-12-14.md）。
+pub const LAMBDA2_PRE_NODES: u32 = 200_000;
 /// 時間モードの λ2 の時間上限（ms）
-pub const LAMBDA2_PRE_TIME_LIMIT: u32 = 150;
+pub const LAMBDA2_PRE_TIME_LIMIT: u32 = 300;
 /// λ2 を使う最小の探索深さ（hard だけ。beginner / easy は 1、medium は 3）
 pub const LAMBDA2_PRE_MIN_DEPTH: u8 = 4;
 /// λ2 のノード上限は総ノード予算（`max_nodes`）のこの分の 1 まで
-pub const LAMBDA2_PRE_SHARE_DIV: u32 = 8;
+pub const LAMBDA2_PRE_SHARE_DIV: u32 = 4;
 
 /// 事前探索の λ2 のノード上限。浅い難易度では 0（使わない）、小さな予算では
 /// 総ノード予算の 1/`LAMBDA2_PRE_SHARE_DIV` に絞る（主探索の予算を食い潰さない）。
