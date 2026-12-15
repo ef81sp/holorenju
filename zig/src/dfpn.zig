@@ -34,12 +34,15 @@ pub const DEFENDER_VCF_DEPTH: u8 = 30;
 pub const DEFAULT_MAX_ATTACKS: u8 = 20;
 
 const INF: u32 = 1 << 30;
-const WEIGHT_FOUR: u8 = 1;
-const WEIGHT_THREE: u8 = 2;
-const WEIGHT_MISE: u8 = 4;
+pub var WEIGHT_FOUR: u8 = 1;
+pub var WEIGHT_THREE: u8 = 2;
+pub var WEIGHT_MISE: u8 = 4;
+/// 未列挙のミセ手の証明数（四・三の子がこれより重くなったら列挙する）。
+/// H6 の証明: 2 で 2175 万ノード、4 で 3512 万、8 では 1.2 億で読み切れない（2026-12-15）
+pub var LAZY_MISE_PN: u32 = 2;
 
 /// 計測用の数（`dfpn_slow_test.zig` が表示する。探索の結果には使わない）
-pub var stats = struct { mid: u64 = 0, gen_or: u64 = 0, gen_and: u64 = 0, or_children: u64 = 0, and_children: u64 = 0, and_replay_fail: u64 = 0, max_ply: u32 = 0, ply: u32 = 0 }{};
+pub var stats = struct { mid: u64 = 0, gen_or: u64 = 0, gen_and: u64 = 0, or_children: u64 = 0, and_children: u64 = 0, and_replay_fail: u64 = 0, max_ply: u32 = 0, ply: u32 = 0, n_or_vcf: u64 = 0, n_d_vcf: u64 = 0, n_seq: u64 = 0, n_refind: u64 = 0, t_replay: u64 = 0, or_checks: u64 = 0, or_trips: u64 = 0, or_found: u64 = 0 }{};
 const MAX_CHILDREN = 96;
 
 pub const Status = enum { proven, disproven, unknown };
@@ -196,6 +199,8 @@ const Children = struct {
     weights: [MAX_CHILDREN]u8 = undefined,
     count: u8 = 0,
     terminal: Terminal = .none,
+    /// A の番: ミセ手（四でも三でもない脅威手）をまだ列挙していない
+    mise_pending: bool = false,
 
     fn push(self: *Children, idx: u8, weight: u8) bool {
         if (self.count >= MAX_CHILDREN) return false;
@@ -258,6 +263,21 @@ fn genOr(ctx: *Ctx, out: *Children) void {
         _ = out.push(p, 1);
         return;
     }
+    // 四と三を先に列挙し、ミセ手（四追いの有無を調べる重い列挙）は要るまで遅らせる
+    genOrThreats(ctx, out, .four_three);
+    if (out.count == 0) {
+        genOrThreats(ctx, out, .mise);
+        if (out.count == 0) out.terminal = .attacker_loses;
+    } else {
+        out.mise_pending = true;
+    }
+}
+
+const ThreatStage = enum { four_three, mise };
+
+fn genOrThreats(ctx: *Ctx, out: *Children, stage: ThreatStage) void {
+    const cells = ctx.board.cells;
+    const a = ctx.attacker;
     var idx: u16 = 0;
     while (idx < CELL_COUNT) : (idx += 1) {
         const i: u8 = @intCast(idx);
@@ -266,19 +286,42 @@ fn genOr(ctx: *Ctx, out: *Children) void {
         if (!playable(cells, i, a)) continue;
         ctx.board.place(i, a);
         // 受けの少ない脅威ほど証明しやすいので、証明数の初期値を軽くする（四 < 三 < ミセ手）
+        const kind: enum { four, three, mise } = if (quiescence.hasFivePoint(cells, a))
+            .four
+        else if (vct.createsOpenThree(cells, i / BOARD_SIZE, i % BOARD_SIZE, a))
+            .three
+        else
+            .mise;
+        const kind_weight = switch (kind) {
+            .four => WEIGHT_FOUR,
+            .three => WEIGHT_THREE,
+            .mise => WEIGHT_MISE,
+        };
         var weight: u8 = 0;
-        if (quiescence.hasFivePoint(cells, a)) {
-            weight = WEIGHT_FOUR;
-        } else if (ctx.hasVcf(a, VCF_DEPTH) orelse false) {
-            weight = if (vct.createsOpenThree(cells, i / BOARD_SIZE, i % BOARD_SIZE, a)) WEIGHT_THREE else WEIGHT_MISE;
+        const want = switch (stage) {
+            .four_three => kind != .mise,
+            .mise => kind == .mise,
+        };
+        if (want) {
+            if (kind == .four) {
+                weight = kind_weight;
+            } else {
+                const n0 = ctx.limiter.nodes;
+                const hh = ctx.hasVcf(a, VCF_DEPTH);
+                stats.or_checks += 1;
+                if (hh == null) stats.or_trips += 1;
+                if (hh orelse false) {
+                    stats.or_found += 1;
+                    weight = kind_weight;
+                }
+                stats.n_or_vcf += ctx.limiter.nodes - n0;
+            }
         }
         ctx.board.remove(i, a);
         if (weight != 0 and !out.push(i, weight)) break;
     }
-    if (out.count == 0) out.terminal = .attacker_loses;
 }
 
-/// D の番の子（A の脅威への受け）
 fn genAnd(ctx: *Ctx, out: *Children) void {
     const cells = ctx.board.cells;
     const a = ctx.attacker;
@@ -302,11 +345,16 @@ fn genAnd(ctx: *Ctx, out: *Children) void {
         return;
     }
     // D に四追いがあれば A の三・ミセ手より速い（予算切れも「ある」とみなす）
-    if (ctx.hasVcf(d, DEFENDER_VCF_DEPTH) orelse true) {
+    const n0 = ctx.limiter.nodes;
+    const dv = ctx.hasVcf(d, DEFENDER_VCF_DEPTH) orelse true;
+    stats.n_d_vcf += ctx.limiter.nodes - n0;
+    if (dv) {
         out.terminal = .attacker_loses;
         return;
     }
+    const n1 = ctx.limiter.nodes;
     const seq = ctx.vcfSequence(a);
+    stats.n_seq += ctx.limiter.nodes - n1;
     if (!seq.found) {
         out.terminal = .attacker_loses;
         return;
@@ -323,7 +371,9 @@ fn genAnd(ctx: *Ctx, out: *Children) void {
         ctx.board.place(i, d);
         const replay_ok = replayVcf(&ctx.board, a, seq.sequence[0..seq.len]);
         if (!replay_ok) stats.and_replay_fail += 1;
+        const n2 = ctx.limiter.nodes;
         const still = replay_ok or (ctx.hasVcf(a, VCF_DEPTH) orelse false);
+        stats.n_refind += ctx.limiter.nodes - n2;
         ctx.board.remove(i, d);
         if (still) continue;
         if (!out.push(i, 1)) {
@@ -385,16 +435,21 @@ fn ttLookupOr(key: u64, remaining: u8, default: PnDn) PnDn {
     const e = &g_tt[@intCast(key & (TT_SIZE - 1))];
     if (e.generation != g_generation or e.key != key) return default;
     // 証明は、より多く攻められるなら必ず成り立つ。反証は、より少ないなら必ず成り立つ
-    if (e.pn == 0) return if (remaining >= e.remaining) .{ .pn = 0, .dn = INF } else .{ .pn = 1, .dn = 1 };
-    if (e.dn == 0) return if (remaining <= e.remaining) .{ .pn = INF, .dn = 0 } else .{ .pn = 1, .dn = 1 };
-    if (e.remaining != remaining) return .{ .pn = 1, .dn = 1 };
+    if (e.pn == 0) return if (remaining >= e.remaining) .{ .pn = 0, .dn = INF } else default;
+    if (e.dn == 0) return if (remaining <= e.remaining) .{ .pn = INF, .dn = 0 } else default;
+    if (e.remaining != remaining) return default;
     return .{ .pn = e.pn, .dn = e.dn };
 }
 
 fn ttStore(key: u64, remaining: u8, v: PnDn) void {
     const e = &g_tt[@intCast(key & (TT_SIZE - 1))];
-    // 同じ局面の確定した結果は、未確定の値で上書きしない
-    if (e.generation == g_generation and e.key == key and (e.pn == 0 or e.dn == 0) and v.pn != 0 and v.dn != 0) return;
+    // 同じ局面の確定した結果は、この残り深さにも当てはまるなら未確定の値で上書きしない。
+    // 当てはまらない（より浅い深さの証明・より深い深さの反証）なら上書きする: 残すと親が
+    // 子の値を読めず、同じ子を呼び続ける。
+    if (e.generation == g_generation and e.key == key and v.pn != 0 and v.dn != 0) {
+        if (e.pn == 0 and remaining >= e.remaining) return;
+        if (e.dn == 0 and remaining <= e.remaining) return;
+    }
     e.* = .{ .key = key, .generation = g_generation, .pn = v.pn, .dn = v.dn, .remaining = remaining };
 }
 
@@ -500,12 +555,21 @@ fn mid(ctx: *Ctx, is_or: bool, remaining: u8, th_pn: u32, th_dn: u32) void {
         return;
     }
     // 子の一覧はキャッシュの書き換えで動くことがあるので写しを持つ
-    const children = ch.*;
+    var children = ch.*;
     const child_remaining = if (is_or) remaining - 1 else remaining;
     const mover = if (is_or) ctx.attacker else ctx.defender();
 
     while (true) {
-        const s = summarize(ctx, &children, is_or, child_remaining);
+        var s = summarize(ctx, &children, is_or, child_remaining);
+        if (children.mise_pending) {
+            // 未列挙のミセ手をまとめて 1 つの子（証明数 LAZY_MISE_PN）として扱う
+            if (s.v.pn > LAZY_MISE_PN or s.v.dn == 0) {
+                expandMise(ctx, &children);
+                continue;
+            }
+            s.v.dn = satAdd(s.v.dn, 1);
+            s.second = @min(s.second, LAZY_MISE_PN);
+        }
         if (s.v.pn >= th_pn or s.v.dn >= th_dn or s.v.pn == 0 or s.v.dn == 0) {
             ttStore(key, remaining, s.v);
             return;
@@ -528,6 +592,16 @@ fn mid(ctx: *Ctx, is_or: bool, remaining: u8, th_pn: u32, th_dn: u32) void {
         mid(ctx, !is_or, child_remaining, c_pn, c_dn);
         ctx.board.remove(m, mover);
     }
+}
+
+/// 遅らせていたミセ手を列挙して子に加え、キャッシュも更新する
+fn expandMise(ctx: *Ctx, children: *Children) void {
+    genOrThreats(ctx, children, .mise);
+    children.mise_pending = false;
+    if (children.count == 0) children.terminal = .attacker_loses;
+    const key = nodeKey(ctx.board.hash, ctx.attacker);
+    const slot = &g_child_cache[@intCast(key & (CHILD_CACHE_SIZE - 1))];
+    slot.* = .{ .key = key, .generation = if (ctx.limiter.tripped) 0 else g_generation, .children = children.* };
 }
 
 // =============================================================================
