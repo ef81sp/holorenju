@@ -29,6 +29,7 @@ import { isBookMove, preloadOpeningBook } from "./openingBook";
 import { checkForcedLossVCTOnly } from "./review/forcedLossCheck";
 import { detectForcedWin } from "./review/forcedWinDetection";
 import { executeFullEval } from "./review/fullEval";
+import { REVIEW_FORCED_WIN_LIMITS } from "./review/reviewConstants";
 import { preloadForbiddenWasm } from "./wasm/forbiddenAdapter";
 import { loadWasmModule } from "./wasm/loader";
 import { WasmSearchEngine } from "./wasm/searchEngine";
@@ -105,7 +106,7 @@ self.onmessage = async (
         opponentColor,
         stoneCountAfter,
         searchEngine,
-        { skipStoneThreshold },
+        { skipStoneThreshold, lambda2: REVIEW_FORCED_WIN_LIMITS.lambda2 },
       );
 
       const response: VCTCheckResult = {
