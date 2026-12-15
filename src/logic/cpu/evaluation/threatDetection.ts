@@ -6,7 +6,6 @@
 
 import type { BoardState, Position } from "@/types/game";
 
-import { incrementThreatDetectionCalls } from "@/logic/cpu/profiling/counters";
 import { isValidPosition } from "@/logic/renjuRules";
 
 import type { LineTable } from "../lineTable/lineTable";
@@ -48,16 +47,6 @@ export function addUniquePositions(
   for (const pos of newPositions) {
     addUniquePosition(positions, pos);
   }
-}
-
-/**
- * 活三とミセ手の両方を止める手が存在するかチェック
- */
-export function hasDefenseThatBlocksBoth(
-  openThrees: Position[],
-  mises: Position[],
-): boolean {
-  return openThrees.some((pos) => includesPosition(mises, pos.row, pos.col));
 }
 
 /**
@@ -342,9 +331,6 @@ export function detectOpponentThreats(
   board: BoardState,
   opponentColor: "black" | "white",
 ): ThreatInfo {
-  // プロファイリング: 脅威検出回数をカウント
-  incrementThreatDetectionCalls();
-
   const result: ThreatInfo = {
     openFours: [],
     fours: [],

@@ -7,8 +7,6 @@
 
 import type { BoardState, Position, StoneColor } from "@/types/game";
 
-import { incrementBoardCopies } from "@/logic/cpu/profiling/counters";
-
 /** 実際に盤上に置かれる石の色（`StoneColor` から空点 `null` を除いたもの） */
 export type PlayerColor = Exclude<StoneColor, null>;
 
@@ -72,8 +70,6 @@ export function createEmptyBoard(): BoardState {
  * @returns コピーされた盤面状態
  */
 export function copyBoard(board: BoardState): BoardState {
-  // プロファイリング: 盤面コピー回数をカウント
-  incrementBoardCopies();
   return board.map((row: StoneColor[]) => [...row]);
 }
 
@@ -140,7 +136,7 @@ function getLineLength(
  * - 黒: ちょうど 5（6 以上は長連＝禁手なので五ではない）
  * - 白: 5 以上（白に長連の制限は無い＝長連も勝ち）
  *
- * 「五」の定義の SSoT（issue #125）。`checkFive` / `checkFiveBit`（LineTable 版）/
+ * 「五」の定義の SSoT（issue #125）。`checkFive` /
  * `collectLineFivePoints`（受け点列挙）はすべてこの述語を経由すること。
  * Zig 側の SSoT は `zig/src/forbidden.zig` の `isFiveLength`。
  *

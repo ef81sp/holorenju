@@ -44,19 +44,6 @@ export const CELL_LINES_FLAT: Uint16Array = buildCellLinesFlat();
 export const LINE_BIT_TO_CELL: Uint16Array = buildLineBitToCell();
 
 /** lineId から方向インデックス (0:横, 1:縦, 2:↘, 3:↗) を返す */
-export function getDirIndexFromLineId(lineId: number): number {
-  if (lineId < 15) {
-    return 0;
-  }
-  if (lineId < 30) {
-    return 1;
-  }
-  if (lineId < 51) {
-    return 2;
-  }
-  return 3;
-}
-
 /** 指定セルが属するラインのエントリ配列を返す（事前計算済み配列への参照）。 */
 export function getCellLines(row: number, col: number): LineMappingEntry[] {
   return CELL_TO_LINES[row * BOARD_SIZE + col] ?? [];

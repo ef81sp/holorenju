@@ -16,7 +16,6 @@ import {
   addUniquePositions,
   countThreatDirections,
   getOpenThreeDefensePositions,
-  hasDefenseThatBlocksBoth,
 } from "./threatDetection";
 
 describe("addUniquePositions", () => {
@@ -54,40 +53,6 @@ describe("addUniquePositions", () => {
     addUniquePositions(positions, []);
 
     expect(positions).toHaveLength(1);
-  });
-});
-
-describe("hasDefenseThatBlocksBoth", () => {
-  it("活三とミセ手に共通の防御位置がある場合はtrueを返す", () => {
-    const openThrees = [
-      { row: 7, col: 7 },
-      { row: 7, col: 3 },
-    ];
-    const mises = [
-      { row: 7, col: 7 }, // 共通
-      { row: 5, col: 5 },
-    ];
-
-    expect(hasDefenseThatBlocksBoth(openThrees, mises)).toBe(true);
-  });
-
-  it("活三とミセ手に共通の防御位置がない場合はfalseを返す", () => {
-    const openThrees = [
-      { row: 7, col: 7 },
-      { row: 7, col: 3 },
-    ];
-    const mises = [
-      { row: 5, col: 5 },
-      { row: 6, col: 6 },
-    ];
-
-    expect(hasDefenseThatBlocksBoth(openThrees, mises)).toBe(false);
-  });
-
-  it("空配列の場合はfalseを返す", () => {
-    expect(hasDefenseThatBlocksBoth([], [])).toBe(false);
-    expect(hasDefenseThatBlocksBoth([{ row: 7, col: 7 }], [])).toBe(false);
-    expect(hasDefenseThatBlocksBoth([], [{ row: 7, col: 7 }])).toBe(false);
   });
 });
 

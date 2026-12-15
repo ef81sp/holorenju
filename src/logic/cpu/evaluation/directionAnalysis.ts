@@ -15,7 +15,6 @@ import {
 import {
   type DirectionPattern,
   type EndState,
-  type PatternScoreDetail,
   type PatternType,
   PATTERN_SCORES,
 } from "./patternScores";
@@ -173,20 +172,6 @@ export function getPatternScore(
 }
 
 /**
- * 中央からの距離に基づくボーナスを計算
- * 中央（7,7）に近いほど高いスコア
- */
-export function getCenterBonus(row: number, col: number): number {
-  const centerRow = 7;
-  const centerCol = 7;
-  const distance = Math.abs(row - centerRow) + Math.abs(col - centerCol);
-  // 最大距離は14（角から中央）、距離が近いほど高スコア
-  return Math.round(
-    Math.max(0, PATTERN_SCORES.CENTER_BONUS * (14 - distance)) / 14,
-  );
-}
-
-/**
  * パターンタイプを取得
  *
  * 五の判定は `getPatternScore` と同じく `renjuRules.isFiveLength`（#125）。
@@ -256,19 +241,3 @@ export const DEFENSE_MULTIPLIERS = {
   /** 止め二: 無視可能 */
   two: 0.1,
 } as const;
-
-/**
- * 防御倍率を適用
- */
-export function applyDefenseMultiplier(
-  detail: PatternScoreDetail,
-  multiplier = 0.5,
-): PatternScoreDetail {
-  return {
-    base: Math.round(detail.base * multiplier),
-    diagonalBonus: Math.round(detail.diagonalBonus * multiplier),
-    final: Math.round(detail.final * multiplier),
-    preMultiplier: detail.final, // 倍率前の値（斜めボーナス込み）
-    multiplier,
-  };
-}

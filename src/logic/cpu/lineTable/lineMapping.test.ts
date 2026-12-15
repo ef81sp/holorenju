@@ -12,7 +12,6 @@ import {
   LINE_BIT_TO_CELL,
   LINE_LENGTHS,
   getCellLines,
-  getDirIndexFromLineId,
 } from "./lineMapping";
 
 describe("LINE_LENGTHS", () => {
@@ -249,32 +248,6 @@ describe("LINE_BIT_TO_CELL", () => {
           `lineId=${lineId} bitPos=${bitPos} should be sentinel`,
         ).toBe(0xffff);
       }
-    }
-  });
-});
-
-describe("getDirIndexFromLineId", () => {
-  it("横ライン (0~14) → 0", () => {
-    for (let i = 0; i < 15; i++) {
-      expect(getDirIndexFromLineId(i)).toBe(0);
-    }
-  });
-
-  it("縦ライン (15~29) → 1", () => {
-    for (let i = 15; i < 30; i++) {
-      expect(getDirIndexFromLineId(i)).toBe(1);
-    }
-  });
-
-  it("斜め↘ (30~50) → 2", () => {
-    for (let i = 30; i < 51; i++) {
-      expect(getDirIndexFromLineId(i)).toBe(2);
-    }
-  });
-
-  it("斜め↗ (51~71) → 3", () => {
-    for (let i = 51; i < 72; i++) {
-      expect(getDirIndexFromLineId(i)).toBe(3);
     }
   });
 });
