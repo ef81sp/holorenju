@@ -127,5 +127,8 @@ export const REVIEW_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
   // ベンチ対局 600 局面の実測（docs/plans/dfpn-lambda2-2026-12-14.md）: VCT で見つからない局面に
   // λ2 を足すと、100 万ノードで λ2 だけの詰み 26 件中 25 件を拾い、1 局面あたり平均 0.25 秒・
   // 最大 2 秒かかる（200 万ノードなら 26 件・平均 0.45 秒・最大 4 秒）。
-  lambda2: { maxNodes: 1_000_000, timeLimitMs: 3_000, maxAttacks: 12 },
+  // 2026-12-15 に 300 万ノードへ: hard 同士 50 局の敗着（その手の後に相手の必勝が生じた最初の手）の
+  // うち、100 万では 5 件を見逃していた（証明に 160〜280 万ノード・1.5〜2.6 秒）。時間の上限
+  // （3 秒）は変えないので、遅い端末の待ち時間の上限は同じ。
+  lambda2: { maxNodes: 3_000_000, timeLimitMs: 3_000, maxAttacks: 12 },
 };
