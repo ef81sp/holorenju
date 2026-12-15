@@ -262,10 +262,12 @@ pub const LAMBDA2_PRE_SHARE_DIV: u32 = 4;
 
 /// 事前探索の λ2 のノード上限。浅い難易度では 0（使わない）、小さな予算では
 /// 総ノード予算の 1/`LAMBDA2_PRE_SHARE_DIV` に絞る（主探索の予算を食い潰さない）。
-pub fn lambda2PreNodes(policy_nodes: u32, max_depth: u8, max_nodes: u32) u32 {
-    if (max_depth < LAMBDA2_PRE_MIN_DEPTH) return 0;
-    if (max_nodes == 0) return policy_nodes;
-    return @min(policy_nodes, max_nodes / LAMBDA2_PRE_SHARE_DIV);
+/// 振り返り経路（`aspiration_mode != 0`）は事前探索の即決を使わないので 0（回しても捨てるだけ）。
+pub fn lambda2PreNodes(policy_nodes: u32, params: IterativeDeepeningParams) u32 {
+    if (params.aspiration_mode != 0) return 0;
+    if (params.max_depth < LAMBDA2_PRE_MIN_DEPTH) return 0;
+    if (params.max_nodes == 0) return policy_nodes;
+    return @min(policy_nodes, params.max_nodes / LAMBDA2_PRE_SHARE_DIV);
 }
 
 // =============================================================================
@@ -714,7 +716,7 @@ pub fn findBestMoveIterative(
     // `time_limit` は 0 として扱う（`no_time_limit`）。安全弁（§2.6）として
     // `absolute_time_limit > 0` なら絶対デッドラインだけは立てる（ベンチは 0 を渡す＝無効）。
     var policy = budget_mod.BudgetPolicy.derive();
-    policy.pre_lambda2_nodes = lambda2PreNodes(policy.pre_lambda2_nodes, params.max_depth, params.max_nodes);
+    policy.pre_lambda2_nodes = lambda2PreNodes(policy.pre_lambda2_nodes, params);
     const no_time_limit = params.time_limit == 0 or policy.deterministic;
     const absolute_deadline = if (policy.deterministic)
         (if (params.absolute_time_limit == 0) @as(u32, 0) else start_time + params.absolute_time_limit)
@@ -1356,15 +1358,17 @@ test "findPreSearchMove: must defend four" {
     try testing.expect(result.immediate_move != null or result.threats != null);
 }
 
-test "lambda2PreNodes: hard（深さ 4 以上）だけ、総ノード予算の 1/8 を上限に λ2 を回す" {
+test "lambda2PreNodes: 対局の hard（深さ 4 以上）だけ、総ノード予算の一部を上限に λ2 を回す" {
     // 浅い難易度（beginner / easy / medium）は使わない
-    try testing.expectEqual(@as(u32, 0), lambda2PreNodes(100_000, 3, 2_500_000));
+    try testing.expectEqual(@as(u32, 0), lambda2PreNodes(100_000, .{ .max_depth = 3, .max_nodes = 2_500_000 }));
     // hard の既定予算なら上限いっぱい
-    try testing.expectEqual(@as(u32, 100_000), lambda2PreNodes(100_000, 8, 2_500_000));
-    // 小さな予算では 1/8 に絞る
-    try testing.expectEqual(@as(u32, 150_000 / LAMBDA2_PRE_SHARE_DIV), lambda2PreNodes(100_000, 8, 150_000));
+    try testing.expectEqual(@as(u32, 100_000), lambda2PreNodes(100_000, .{ .max_depth = 8, .max_nodes = 2_500_000 }));
+    // 小さな予算では総予算の 1/LAMBDA2_PRE_SHARE_DIV に絞る
+    try testing.expectEqual(@as(u32, 150_000 / LAMBDA2_PRE_SHARE_DIV), lambda2PreNodes(100_000, .{ .max_depth = 8, .max_nodes = 150_000 }));
     // max_nodes = 0（ノード制限なし）は上限いっぱい
-    try testing.expectEqual(@as(u32, 100_000), lambda2PreNodes(100_000, 8, 0));
+    try testing.expectEqual(@as(u32, 100_000), lambda2PreNodes(100_000, .{ .max_depth = 8, .max_nodes = 0 }));
+    // 振り返り経路（aspiration_mode != 0）は事前探索の即決を使わないので回さない
+    try testing.expectEqual(@as(u32, 0), lambda2PreNodes(100_000, .{ .max_depth = 8, .max_nodes = 2_500_000, .aspiration_mode = 1 }));
 }
 
 test "findPreSearchMove: VCT で見つからない詰みを λ2 で拾う（決定的モード）" {
