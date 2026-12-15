@@ -20,6 +20,7 @@ const threats_mod = @import("threats.zig");
 const tt_mod = @import("tt.zig");
 const vcf_mod = @import("vcf.zig");
 const vct = @import("vct.zig");
+const dfpn = @import("dfpn.zig");
 const zobrist = @import("zobrist.zig");
 const std = @import("std");
 
@@ -224,7 +225,47 @@ pub fn findPreSearchMove(
         };
     }
 
+    // ミセ手を挟む追い詰め（λ2 df-pn）。VCT で見つからない詰みを拾う
+    // 相手の VCF は λ2 が受けの側で扱う（三の手には相手の VCF で負けにする）ので、VCT と同じく止めない
+    if (policy.pre_lambda2_nodes > 0 and !pre_limiter.exceeded()) {
+        const l2 = dfpn.solve(cells, color, .{
+            .max_nodes = policy.pre_lambda2_nodes,
+            .time_limit = if (policy.deterministic) 0 else LAMBDA2_PRE_TIME_LIMIT,
+            .max_attacks = 12,
+        });
+        pre_limiter.charge(l2.nodes);
+        // dfpn.solve は bitboard を cells から作り直す（盤は元のまま）
+        if (l2.status == .proven) {
+            if (l2.first_move) |fm| {
+                return .{
+                    .immediate_move = fm,
+                    .immediate_score = scores.FIVE - 25,
+                    .nodes = pre_limiter.nodes,
+                };
+            }
+        }
+    }
+
     return .{ .threats = threat_info, .nodes = pre_limiter.nodes };
+}
+
+/// 事前探索の λ2（ミセ手を挟む追い詰め）のノード上限（0 = 使わない）。
+/// ベンチ対局 600 局面で、VCT で見つからない詰み 26 件のうち 13 件を拾い、1 局面あたり平均 37ms
+/// （docs/plans/dfpn-lambda2-2026-12-14.md）。
+pub const LAMBDA2_PRE_NODES: u32 = 100_000;
+/// 時間モードの λ2 の時間上限（ms）
+pub const LAMBDA2_PRE_TIME_LIMIT: u32 = 150;
+/// λ2 を使う最小の探索深さ（hard だけ。beginner / easy は 1、medium は 3）
+pub const LAMBDA2_PRE_MIN_DEPTH: u8 = 4;
+/// λ2 のノード上限は総ノード予算（`max_nodes`）のこの分の 1 まで
+pub const LAMBDA2_PRE_SHARE_DIV: u32 = 8;
+
+/// 事前探索の λ2 のノード上限。浅い難易度では 0（使わない）、小さな予算では
+/// 総ノード予算の 1/`LAMBDA2_PRE_SHARE_DIV` に絞る（主探索の予算を食い潰さない）。
+pub fn lambda2PreNodes(policy_nodes: u32, max_depth: u8, max_nodes: u32) u32 {
+    if (max_depth < LAMBDA2_PRE_MIN_DEPTH) return 0;
+    if (max_nodes == 0) return policy_nodes;
+    return @min(policy_nodes, max_nodes / LAMBDA2_PRE_SHARE_DIV);
 }
 
 // =============================================================================
@@ -656,7 +697,8 @@ pub fn findBestMoveIterative(
     // 決定的モード（設計メモ bench-fixed-nodes §2.1）: 予算ポリシーをここで一度だけ導出し、
     // `time_limit` は 0 として扱う（`no_time_limit`）。安全弁（§2.6）として
     // `absolute_time_limit > 0` なら絶対デッドラインだけは立てる（ベンチは 0 を渡す＝無効）。
-    const policy = budget_mod.BudgetPolicy.derive();
+    var policy = budget_mod.BudgetPolicy.derive();
+    policy.pre_lambda2_nodes = lambda2PreNodes(policy.pre_lambda2_nodes, params.max_depth, params.max_nodes);
     const no_time_limit = params.time_limit == 0 or policy.deterministic;
     const absolute_deadline = if (policy.deterministic)
         (if (params.absolute_time_limit == 0) @as(u32, 0) else start_time + params.absolute_time_limit)
@@ -1296,6 +1338,31 @@ test "findPreSearchMove: must defend four" {
     const result = findPreSearchMove(&cells, .black, budget_mod.BudgetPolicy.TIME_MODE);
     // 相手の四に対する防御が検出される
     try testing.expect(result.immediate_move != null or result.threats != null);
+}
+
+test "lambda2PreNodes: hard（深さ 4 以上）だけ、総ノード予算の 1/8 を上限に λ2 を回す" {
+    // 浅い難易度（beginner / easy / medium）は使わない
+    try testing.expectEqual(@as(u32, 0), lambda2PreNodes(100_000, 3, 2_500_000));
+    // hard の既定予算なら上限いっぱい
+    try testing.expectEqual(@as(u32, 100_000), lambda2PreNodes(100_000, 8, 2_500_000));
+    // 小さな予算では 1/8 に絞る
+    try testing.expectEqual(@as(u32, 150_000 / LAMBDA2_PRE_SHARE_DIV), lambda2PreNodes(100_000, 8, 150_000));
+    // max_nodes = 0（ノード制限なし）は上限いっぱい
+    try testing.expectEqual(@as(u32, 100_000), lambda2PreNodes(100_000, 8, 0));
+}
+
+test "findPreSearchMove: VCT で見つからない詰みを λ2 で拾う（決定的モード）" {
+    // ベンチ対局の 21 手目（白番）。白 F8 からミセ手を挟む詰みがある
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    dfpn.setupKifu(&cells, "H8 G8 L8 G7 H7 I7 I5 H9 I10 G9 G10 H10 K7 J6 F9 J8 K9 J7 J5 E7 I11");
+    var policy = budget_mod.BudgetPolicy.DETERMINISTIC;
+    const r = findPreSearchMove(&cells, .white, policy);
+    try testing.expect(r.immediate_move != null);
+    try testing.expectEqual(dfpn.kifuPos("F8"), r.immediate_move.?);
+    // λ2 を切ると見つからない
+    policy.pre_lambda2_nodes = 0;
+    const r0 = findPreSearchMove(&cells, .white, policy);
+    try testing.expect(r0.immediate_move == null);
 }
 
 test "findBestMoveIterative basic" {

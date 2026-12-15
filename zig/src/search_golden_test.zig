@@ -293,6 +293,7 @@ test "決定的モード: 事前探索の各段が予算内で打ち切られる
         .demote_vcf_nodes = 5,
         .probe_vct_nodes = 5,
         .walkin_nodes = 5,
+        .pre_lambda2_nodes = 5,
     };
     const r_tiny = search.findPreSearchMove(&cells, color, tiny);
     errdefer std.debug.print("pre-search budget: tiny.nodes={d}\n", .{r_tiny.nodes});
@@ -306,7 +307,7 @@ test "決定的モード: 事前探索の各段が予算内で打ち切られる
     const r_det = search.findPreSearchMove(&cells, color, det);
     errdefer std.debug.print("pre-search budget: det.nodes={d}\n", .{r_det.nodes});
     try testing.expect(r_det.nodes > r_tiny.nodes);
-    try testing.expect(r_det.nodes <= det.pre_search_nodes + det.pre_vct_nodes);
+    try testing.expect(r_det.nodes <= det.pre_search_nodes + @max(det.pre_vct_nodes, det.pre_lambda2_nodes));
 
     // 時間モード（時計なし＝無制限）は予算に縛られず、より多く消費する
     const r_time = search.findPreSearchMove(&cells, color, budget_mod.BudgetPolicy.TIME_MODE);

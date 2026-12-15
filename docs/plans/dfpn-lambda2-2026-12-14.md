@@ -106,6 +106,15 @@ AND 節点（直前の A の手が四）: D は五の点を止めるだけ（D �
 - 手順はミセ手を含むので `validateVCTSequence` は通さない。
 - 相手の詰み（被詰）の判定にも使う。振り返りの VCT だけの段（`checkForcedLossVCTOnly`）で strict VCT が見つけなかったときに、同じ上限（`REVIEW_FORCED_WIN_LIMITS.lambda2`）で λ2 を回す。種類は `vct`、詰み木は無し。この段は自分の着手 1 手ごとに 1 回走るので、1 局面あたり平均 0.25 秒・最大 3 秒ほど振り返りが延びる。
 
+## 対局の事前探索への組み込み（2026-12-15）
+
+`findPreSearchMove` の VCT の段の後に λ2 を置いた（`search.zig`）。詰みを証明したら初手をそのまま打つ（score = FIVE − 25）。
+
+- 予算は `BudgetPolicy.pre_lambda2_nodes`（10 万ノード）。時間モードはさらに 150ms で打ち切る。
+- `findBestMoveIterative` が `lambda2PreNodes` で絞る。深さ 4 未満（beginner / easy / medium）は使わない。決定的モードの小さな予算では総ノード予算の 1/8 まで。
+- 相手に VCF があっても止めない。λ2 は三の手に対して相手の VCF を負けとして扱う。ベンチで λ2 が拾った局面には、相手に VCF がある局面が含まれていた。
+- ベンチ（固定ノード、300 局、相手 VCF で止める版）: ペア Elo +27.9 [+2.9, +53.1]、平均思考時間 505ms → 508ms。
+
 ## 未決
 
 - 振り返りでの予算（既存は VCT で 500 万ノード・10 秒）。
