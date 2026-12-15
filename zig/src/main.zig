@@ -763,6 +763,52 @@ export fn isVCTFirstMoveWasm(row: u8, col: u8, color: u8, max_depth: u8, time_li
     return if (vct.isVCTFirstMove(cells, move, cell_color, max_depth, time_limit_ms, max_nodes)) 1 else 0;
 }
 
+// =============================================================================
+// λ2 df-pn（ミセ手を挟む追い詰め。dfpn.zig）
+// =============================================================================
+
+const dfpn = @import("dfpn.zig");
+
+/// λ2 の結果バッファ
+/// [0]: status（0 = 不明, 1 = 証明, 2 = 反証）
+/// [1]: 主手順の長さ
+/// [2..6]: 消費ノード数（u32 LE）
+/// [6..6+len*2]: 主手順の row,col（根の手番から交互）
+var lambda2_buffer: [6 + dfpn.MAX_PV * 2]u8 = .{0} ** (6 + dfpn.MAX_PV * 2);
+
+export fn getLambda2Buffer() [*]u8 {
+    return &lambda2_buffer;
+}
+
+/// `color` の詰みを λ2 で読む。手番は盤の石の数から決まる
+export fn solveLambda2Wasm(color: u8, max_attacks: u8, time_limit_ms: u32, max_nodes: u32) void {
+    const attacker: board.Cell = switch (color) {
+        1 => .black,
+        2 => .white,
+        else => {
+            lambda2_buffer[0] = 0;
+            lambda2_buffer[1] = 0;
+            return;
+        },
+    };
+    const r = dfpn.solve(&board.board_cells, attacker, .{
+        .max_nodes = max_nodes,
+        .time_limit = time_limit_ms,
+        .max_attacks = max_attacks,
+    });
+    lambda2_buffer[0] = switch (r.status) {
+        .unknown => 0,
+        .proven => 1,
+        .disproven => 2,
+    };
+    lambda2_buffer[1] = r.pv_len;
+    std.mem.writeInt(u32, lambda2_buffer[2..6], r.nodes, .little);
+    for (r.pv[0..r.pv_len], 0..) |p, i| {
+        lambda2_buffer[6 + i * 2] = p.row;
+        lambda2_buffer[6 + i * 2 + 1] = p.col;
+    }
+}
+
 fn writeResult(row: u8, col: u8, score: i32, completed_depth: u8, top_candidates: ?*const [search.TOP_CANDIDATES]minimax.MoveScoreEntry, top_candidate_count: u8, exact_mask: u8) void {
     result_buffer[0] = row;
     result_buffer[1] = col;

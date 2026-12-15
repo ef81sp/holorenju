@@ -19,6 +19,12 @@ import {
   type WireDefense,
   type WireNode,
 } from "./forcedWinTreeWire";
+import {
+  LAMBDA2_STATUS,
+  sideToMove,
+  type Lambda2Options,
+  type Lambda2Result,
+} from "./lambda2";
 import { type NodeClock, nodeClockLimits } from "./nodeClock";
 
 /* eslint-disable no-bitwise -- WASM オプションビットフィールドエンコード */
@@ -681,6 +687,42 @@ export class WasmSearchEngine {
         limits.maxNodes,
       ) === 1
     );
+  }
+
+  /**
+   * λ2 df-pn でミセ手を挟む追い詰めを読む（zig/src/dfpn.zig）
+   *
+   * 手番は盤の石の数から決まる。`color` の番なら初手を探し、相手の番なら
+   * 直前の `color` の手が詰みかを調べる。
+   */
+  solveLambda2(
+    board: BoardState,
+    color: "black" | "white",
+    options: Lambda2Options,
+  ): Lambda2Result {
+    boardStateToWasm(this.wasm, board);
+    this.wasm.solveLambda2Wasm(
+      colorToWasm(color),
+      options.maxAttacks,
+      options.timeLimitMs,
+      options.maxNodes,
+    );
+    const ptr = this.wasm.getLambda2Buffer();
+    const view = new DataView(this.wasm.memory.buffer);
+    const status = LAMBDA2_STATUS[view.getUint8(ptr)] ?? "unknown";
+    const len = view.getUint8(ptr + 1);
+    const nodes = view.getUint32(ptr + 2, true);
+    const sequence: Position[] = [];
+    for (let i = 0; i < len; i++) {
+      sequence.push({
+        row: view.getUint8(ptr + 6 + i * 2),
+        col: view.getUint8(ptr + 6 + i * 2 + 1),
+      });
+    }
+    const rootIsAttacker = sideToMove(board) === color;
+    const firstMove =
+      status === "proven" && rootIsAttacker ? (sequence[0] ?? null) : null;
+    return { status, firstMove, sequence, nodes };
   }
 
   private readVCTSequenceResult(): VCTSequenceResult | null {

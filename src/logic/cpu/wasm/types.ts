@@ -175,6 +175,14 @@ export interface WasmModuleContext {
     maxNodes: number,
   ) => number;
   getVCTSequenceBuffer: () => number;
+  /** λ2 df-pn（ミセ手を挟む追い詰め）。結果は getLambda2Buffer */
+  solveLambda2Wasm: (
+    color: number,
+    maxAttacks: number,
+    timeLimitMs: number,
+    maxNodes: number,
+  ) => void;
+  getLambda2Buffer: () => number;
   /** 直近の詰み木でアリーナ上限超過が起きたか（1/0。issue #122） */
   getLastForcedWinTreeOverflow: () => number;
   /** 直近の詰み木で1ノードの受けが切り捨てられたか（1/0。issue #122） */
