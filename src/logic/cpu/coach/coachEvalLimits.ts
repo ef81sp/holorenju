@@ -13,11 +13,32 @@ import type {
   VCFSearchOptions,
   VCTSearchOptions,
 } from "../search/types";
+import type { NodeClock } from "../wasm/nodeClock";
 
 import {
   CANDIDATE_VERIFY_VCT_OPTIONS,
   type ForcedLossCheckOptions,
 } from "../review/forcedLossCheck";
+
+/**
+ * 評価の探索を数えるノード時計（`WasmSearchEngine.withNodeClock`）。
+ *
+ * このファイルの上限はすべて ms で書いてあり、評価はそれをノード数に換算して走る
+ * （T ms → T × `nodesPerMs` ノード）。予算の配分（受けの候補・詰み木・反撃の四）に
+ * 使う経過時間もノード数から作るので、評価の結果は盤面だけで決まり、マシンの速さや
+ * 負荷では変わらない。
+ *
+ * - `nodesPerMs`: 2026-12-14 の実測（Xeon 2.3GHz の node 単発）で、時間で打ち切られて
+ *   いた探索の速さの中央値（1,661 ノード/ms）に近い値。評価の所要時間の合計は換算前と
+ *   ほぼ同じになる。ただし 1 ノードの重さは局面で 2.7 倍ほど違う（下位 5% 802、
+ *   上位 10% 2,181 ノード/ms）ので、重い局面では換算前の 2 倍ほどかかる
+ * - `timeSafetyFactor`: 時間上限は換算前の 3 倍に広げ、遅いマシンでの安全網として残す
+ *   （実測の最も重い探索でも、このマシンでは時間で打ち切られない）
+ */
+export const COACH_NODE_CLOCK: NodeClock = {
+  nodesPerMs: 1_600,
+  timeSafetyFactor: 3,
+};
 
 /** フロー側の締切（ms）。評価の最悪の和はこれより短くする。 */
 export const COACH_DEADLINE_MS = 13_000;

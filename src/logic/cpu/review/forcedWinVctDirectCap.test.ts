@@ -52,8 +52,10 @@ vi.mock("./wasmAdapters", () => ({
 const { detectForcedWin } = await import("./forcedWinDetection");
 const { REVIEW_FORCED_WIN_LIMITS } = await import("./reviewConstants");
 
-// λ2（VCT で見つからないときの最後の段）は詰みなしを返す
+// 探索はモックの adapter が受ける。予算の経過時間（`now`）だけ壁時計を返し、
+// λ2（VCT で見つからないときの最後の段）は詰みなしを返す。
 const engine = {
+  now: () => performance.now(),
   solveLambda2: (): Lambda2Result => ({
     status: "disproven",
     firstMove: null,

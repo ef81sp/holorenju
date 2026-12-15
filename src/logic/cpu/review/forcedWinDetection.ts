@@ -94,9 +94,11 @@ function findVCTByFirstMoveIteration(
   const threats = findThreatMoves(board, color);
   // budgetMs は「初手を試すループ全体の予算」。振り返りは無制限（既定）で、
   // 1 手あたりの上限とノード上限だけで抑えて全初手を試す。coach は有限で、
-  // 使い切ったら途中で打ち切る。
-  const startedAt = performance.now();
-  const remainingMs = (): number => budgetMs - (performance.now() - startedAt);
+  // 使い切ったら途中で打ち切る。経過時間は `now()` で測る（coach はノード時計の
+  // 中で走るので、ノード数から作った時間になる。振り返りでは壁時計）。
+  const startedAt = wasmSearchEngine.now();
+  const remainingMs = (): number =>
+    budgetMs - (wasmSearchEngine.now() - startedAt);
   // 元は Infinity。密局面で maxNodes が消化されず単発タスクが 60-120s に伸びる
   // 問題の対策 (#104)。fallback iteration 全体では複数手ぶん時間が積み上がるので、
   // 1 手あたりは短めに切る。ループ全体の予算が有限（coach）なら、探索を始める
@@ -191,7 +193,7 @@ function findVCTWithinBudget(
   totalBudgetMs = Infinity,
   directTimeLimitMs?: number,
 ): (VCTSequenceResult & Pick<ForcedWinInfo, "vctSource">) | null {
-  const startedAt = performance.now();
+  const startedAt = wasmSearchEngine.now();
   const direct = wasmFindVCTSequence(wasmSearchEngine, board, color, {
     ...options,
     timeLimit: Math.min(
@@ -202,7 +204,7 @@ function findVCTWithinBudget(
   if (direct) {
     return { ...direct, vctSource: "direct" };
   }
-  const remaining = totalBudgetMs - (performance.now() - startedAt);
+  const remaining = totalBudgetMs - (wasmSearchEngine.now() - startedAt);
   const fallback = findVCTByFirstMoveIteration(
     board,
     color,

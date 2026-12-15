@@ -52,7 +52,7 @@ export function isBrokenByCounterFour(
   searchLimits: CounterFourSearchLimits = COACH_COUNTER_FOUR_SEARCH_LIMITS,
 ): boolean {
   const opponent = opponentOf(color);
-  const deadline = performance.now() + budgetMs;
+  const deadline = engine.now() + budgetMs;
 
   return withStone(board, firstMove, color, () => {
     // 五は四に優先する: 初手が五ならそこで勝ち。相手に止まっていない四が残って
@@ -68,7 +68,7 @@ export function isBrokenByCounterFour(
     }
     for (const { point: counter, four } of fourMoves(board, opponent)) {
       const broken = withStone(board, counter, opponent, () => {
-        if (performance.now() >= deadline) {
+        if (engine.now() >= deadline) {
           return true; // 確かめ切れない
         }
         if (four.kind === "unstoppable") {
