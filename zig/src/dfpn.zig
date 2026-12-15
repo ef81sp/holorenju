@@ -412,7 +412,11 @@ const TTEntry = struct {
     dn: u32 = 0,
     /// 残りの攻め手の数
     remaining: u8 = 0,
+    /// A の番で証明できたときの手（セル番号 + 1。0 = なし。既定値を 0 にして、表が
+    /// WASM のデータ領域に載らないようにする）
+    best_plus1: u8 = 0,
 };
+const NO_MOVE: u8 = 255;
 var g_tt: [TT_SIZE]TTEntry = [_]TTEntry{.{}} ** TT_SIZE;
 var g_generation: u32 = 0;
 
@@ -441,7 +445,18 @@ fn ttLookupOr(key: u64, remaining: u8, default: PnDn) PnDn {
     return .{ .pn = e.pn, .dn = e.dn };
 }
 
+/// A の番の証明に使った手（置換表に残っていれば）
+fn ttBest(key: u64) ?u8 {
+    const e = &g_tt[@intCast(key & (TT_SIZE - 1))];
+    if (e.generation != g_generation or e.key != key or e.pn != 0 or e.best_plus1 == 0) return null;
+    return e.best_plus1 - 1;
+}
+
 fn ttStore(key: u64, remaining: u8, v: PnDn) void {
+    ttStoreBest(key, remaining, v, NO_MOVE);
+}
+
+fn ttStoreBest(key: u64, remaining: u8, v: PnDn, best: u8) void {
     const e = &g_tt[@intCast(key & (TT_SIZE - 1))];
     // 同じ局面の確定した結果は、この残り深さにも当てはまるなら未確定の値で上書きしない。
     // 当てはまらない（より浅い深さの証明・より深い深さの反証）なら上書きする: 残すと親が
@@ -450,7 +465,7 @@ fn ttStore(key: u64, remaining: u8, v: PnDn) void {
         if (e.pn == 0 and remaining >= e.remaining) return;
         if (e.dn == 0 and remaining <= e.remaining) return;
     }
-    e.* = .{ .key = key, .generation = g_generation, .pn = v.pn, .dn = v.dn, .remaining = remaining };
+    e.* = .{ .key = key, .generation = g_generation, .pn = v.pn, .dn = v.dn, .remaining = remaining, .best_plus1 = if (best == NO_MOVE) 0 else best + 1 };
 }
 
 // =============================================================================
@@ -571,7 +586,9 @@ fn mid(ctx: *Ctx, is_or: bool, remaining: u8, th_pn: u32, th_dn: u32) void {
             s.second = @min(s.second, LAZY_MISE_PN);
         }
         if (s.v.pn >= th_pn or s.v.dn >= th_dn or s.v.pn == 0 or s.v.dn == 0) {
-            ttStore(key, remaining, s.v);
+            // A の番の証明は、証明した手も残す（子の項目が上書きされても手順を取り出せるように）
+            const best = if (is_or and s.v.pn == 0) children.moves[s.best] else NO_MOVE;
+            ttStoreBest(key, remaining, s.v, best);
             return;
         }
         if (ctx.limiter.exceeded()) {
@@ -675,18 +692,32 @@ fn extractPv(ctx: *Ctx, root_is_or: bool, root_remaining: u8, result: *Result) v
     var n: u8 = 0;
     while (n < MAX_PV) {
         const ch = getChildren(ctx, is_or);
+        if (ch.terminal == .attacker_wins and is_or) {
+            // A に五がある: 五で終わる
+            const fp = quiescence.collectFivePoints(ctx.board.cells, ctx.attacker, 1);
+            if (fp.count > 0) {
+                // 五は置かないので、戻す手（played）には数えない
+                if (n == 0) result.first_move = posOf(fp.cells[0]);
+                result.pv[n] = posOf(fp.cells[0]);
+                result.pv_len = n + 1;
+            }
+            break;
+        }
         if (ch.terminal != .none or ch.count == 0) break;
         const children = ch.*;
         const mover = if (is_or) ctx.attacker else ctx.defender();
         const child_remaining = if (is_or) remaining - 1 else remaining;
         var pick: ?u8 = null;
-        for (children.moves[0..children.count]) |m| {
-            const r = m / BOARD_SIZE;
-            const c = m % BOARD_SIZE;
-            const v = ttLookup(nodeKey(zobrist.updateHash(ctx.board.hash, r, c, mover), ctx.attacker), child_remaining);
-            if (v.pn == 0) {
-                pick = m;
-                break;
+        if (is_or) pick = ttBest(nodeKey(ctx.board.hash, ctx.attacker));
+        if (pick == null) {
+            for (children.moves[0..children.count]) |m| {
+                const r = m / BOARD_SIZE;
+                const c = m % BOARD_SIZE;
+                const v = ttLookup(nodeKey(zobrist.updateHash(ctx.board.hash, r, c, mover), ctx.attacker), child_remaining);
+                if (v.pn == 0) {
+                    pick = m;
+                    break;
+                }
             }
         }
         const m = pick orelse break;
@@ -699,7 +730,7 @@ fn extractPv(ctx: *Ctx, root_is_or: bool, root_remaining: u8, result: *Result) v
         is_or = !is_or;
         remaining = child_remaining;
     }
-    result.pv_len = n;
+    result.pv_len = @max(result.pv_len, n);
     while (n > 0) {
         n -= 1;
         ctx.board.remove(played[n], played_color[n]);
@@ -737,6 +768,16 @@ test "四追いがあれば初手から証明する" {
     try testing.expectEqual(Status.proven, r.status);
     try testing.expect(r.first_move != null);
     try testing.expectEqualSlices(Cell, &before, &cells);
+}
+
+test "五があれば五を初手として返す" {
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupKifu(&cells, "H8 A1 I8 A3 J8 A5 K8 A7");
+    const r = solve(&cells, .black, .{ .max_nodes = 100_000 });
+    try testing.expectEqual(Status.proven, r.status);
+    const fm = r.first_move orelse return error.TestUnexpectedResult;
+    try testing.expect(fm.row == 7 and (fm.col == 6 or fm.col == 11));
+    try testing.expectEqual(@as(u8, 1), r.pv_len);
 }
 
 test "石が少なく脅威の無い局面は反証する" {
