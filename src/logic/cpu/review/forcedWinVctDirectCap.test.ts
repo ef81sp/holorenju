@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyBoard } from "@/logic/renjuRules";
 
 import type { VCTSearchOptions } from "../search/types";
+import type { Lambda2Result } from "../wasm/lambda2";
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
 const directCalls: VCTSearchOptions[] = [];
@@ -51,7 +52,15 @@ vi.mock("./wasmAdapters", () => ({
 const { detectForcedWin } = await import("./forcedWinDetection");
 const { REVIEW_FORCED_WIN_LIMITS } = await import("./reviewConstants");
 
-const engine = {} as WasmSearchEngine;
+// λ2（VCT で見つからないときの最後の段）は詰みなしを返す
+const engine = {
+  solveLambda2: (): Lambda2Result => ({
+    status: "disproven",
+    firstMove: null,
+    sequence: [],
+    nodes: 0,
+  }),
+} as unknown as WasmSearchEngine;
 
 describe("detectForcedWin: 追い詰め本体の時間上限", () => {
   beforeEach(() => {

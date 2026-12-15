@@ -11,6 +11,7 @@ import type {
   VCFSearchOptions,
   VCTSearchOptions,
 } from "../search/types";
+import type { Lambda2Options } from "../wasm/lambda2";
 
 import { REVIEW_MISE_VCF_OPTIONS, REVIEW_VCF_OPTIONS } from "./forcedLossCheck";
 
@@ -104,6 +105,11 @@ export interface ForcedWinSearchLimits {
    * 省略時・0 以下は `vct.timeLimit` のまま。
    */
   vctDirectTimeLimitMs?: number;
+  /**
+   * 追い詰め（VCT）で見つからないときに使う λ2 df-pn（ミセ手を挟む追い詰め）の上限。
+   * 省略時は λ2 を使わない（指導対局は手ごとに走るので使わない）。
+   */
+  lambda2?: Lambda2Options;
 }
 
 /** 振り返り（オフライン解析）の既定。時間より検出漏れの少なさを優先する。 */
@@ -118,4 +124,8 @@ export const REVIEW_FORCED_WIN_LIMITS: ForcedWinSearchLimits = {
   // 実測（2026-12-06、同 128 手）: 追い詰めの検出時間 68.9 秒 → 56.0 秒、
   // 検出数 22 は同じ、手順が変わったのは 1 局面（同じ長さの別手順）。
   vctDirectTimeLimitMs: 1_000,
+  // ベンチ対局 600 局面の実測（docs/plans/dfpn-lambda2-2026-12-14.md）: VCT で見つからない局面に
+  // λ2 を足すと、100 万ノードで λ2 だけの詰み 26 件中 25 件を拾い、1 局面あたり平均 0.25 秒・
+  // 最大 2 秒かかる（200 万ノードなら 26 件・平均 0.45 秒・最大 4 秒）。
+  lambda2: { maxNodes: 1_000_000, timeLimitMs: 3_000, maxAttacks: 12 },
 };

@@ -214,6 +214,32 @@ function findVCTWithinBudget(
 }
 
 /**
+ * VCT で見つからない詰みを λ2 df-pn（ミセ手を挟む追い詰め。zig/src/dfpn.zig）で探す。
+ *
+ * 手順にミセ手を含むので、四・三だけを前提にする `validateVCTSequence` は通さない
+ * （λ2 は受けを全合法手から作り、詰みを証明したときだけ返す）。詰み木は付けない。
+ */
+function findLambda2Win(
+  board: BoardState,
+  color: "black" | "white",
+  wasmSearchEngine: WasmSearchEngine,
+  limits: ForcedWinSearchLimits,
+): ForcedWinInfo | null {
+  if (!limits.lambda2) {
+    return null;
+  }
+  const r = wasmSearchEngine.solveLambda2(board, color, limits.lambda2);
+  if (r.status !== "proven" || !r.firstMove) {
+    return null;
+  }
+  return {
+    firstMove: r.firstMove,
+    sequence: r.sequence,
+    isForbiddenTrap: false,
+  };
+}
+
+/**
  * 局面から強制勝ちを検出する
  *
  * 優先順: 1手四三 > 両ミセ ≥ 長VCF > Mise-VCF > VCT
@@ -293,14 +319,14 @@ export function detectForcedWin(
       miseVcfResult ??
       // VCT探索はlightEvalではスキップ（重いため、fullEvalで検出する）
       (!isLightEval && !opponentHasFour
-        ? findVCTWithinBudget(
+        ? (findVCTWithinBudget(
             board,
             color,
             limits.vct,
             wasmSearchEngine,
             limits.vctTotalBudgetMs,
             limits.vctDirectTimeLimitMs,
-          )
+          ) ?? findLambda2Win(board, color, wasmSearchEngine, limits))
         : null);
   }
 
