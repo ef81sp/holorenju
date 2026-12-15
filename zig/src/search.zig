@@ -15,6 +15,7 @@ const minimax = @import("minimax.zig");
 const move_gen = @import("move_gen.zig");
 const move_order = @import("move_order.zig");
 const position_eval = @import("position_eval.zig");
+const quiescence = @import("quiescence.zig");
 const scores = @import("scores.zig");
 const threats_mod = @import("threats.zig");
 const tt_mod = @import("tt.zig");
@@ -688,6 +689,18 @@ pub const IterativeDeepeningParams = struct {
     },
 };
 
+/// 空点 `m` に `color` を置くと四（五の一歩手前）になるか（盤面は元に戻す）
+fn makesFour(cells: []Cell, m: Position, color: Cell) bool {
+    const idx = @as(u16, m.row) * BOARD_SIZE + m.col;
+    cells[idx] = color;
+    bitboard.placeStone(m.row, m.col, color);
+    defer {
+        cells[idx] = .empty;
+        bitboard.removeStone(m.row, m.col);
+    }
+    return quiescence.createsFour(cells, m.row, m.col, color);
+}
+
 /// Iterative Deepeningで最善手を探索
 pub fn findBestMoveIterative(
     cells: []Cell,
@@ -824,12 +837,19 @@ pub fn findBestMoveIterative(
     var moves = sort_result.moves;
 
     // 活三防御の候補手制限（TS版 iterativeDeepening.ts L233-252 に対応）
+    // 受け点に加えて、自分の四（反撃の四）も残す。四は相手に受けを強制するので、
+    // 受けた石が活三を止める・四追いで勝つ等で活三を後回しにできることがある。
+    // 受け点だけに絞ると、そうした局面で全手が詰みに見えてしまう。
     if (pre_search.threats) |t| {
         if (t.open_threes.len > 0) {
             var filtered = move_gen.MoveList.init();
             for (0..moves.len) |i| {
-                if (t.open_threes.contains(moves.items[i].row, moves.items[i].col)) {
-                    filtered.push(moves.items[i]);
+                const m = moves.items[i];
+                if (t.open_threes.contains(m.row, m.col)) {
+                    filtered.push(m);
+                } else if (makesFour(cells, m, color)) {
+                    filtered.push(m);
+                    ctx.root_counter_fours.set(@as(u16, m.row) * BOARD_SIZE + m.col);
                 }
             }
             if (filtered.len > 0) {
@@ -1398,6 +1418,20 @@ test "verifyWalkIn: 相手のミセ手を挟む詰み（λ2）に入る手を wa
     var parent0 = vcf_mod.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = WALKIN_NODES_RESERVE };
     const r0 = verifyWalkIn(&cells, move, .black, .white, &parent0, true, 0, 0);
     try testing.expectEqual(WalkInVerdict.safe, r0.verdict);
+}
+
+test "findBestMoveIterative: 相手の活三に対して自分の四（反撃の四）も候補に残す" {
+    // 振り返り調査で見つけた局面（白番）。黒に活三があるが、白は C8 / D8 の四（E8 F8 G8 と連結）で
+    // 先に攻められる。受けた黒石が活三を長連の形にして殺す（Rapfi 15 秒で白 +527、C8 と D8 が有力）。
+    // 活三の受け点だけに絞る／プローブが白の五点を無視すると、全手が詰みに見えてしまう。
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    dfpn.setupKifu(&cells, "G9 I9 H8 G8 G7 I5 H6 I7 I6 J6 H4 J9 H5 H7 J7 G4 G6 L9 K9 E6 F7 E8 F6 E5 E9 F8 I3");
+    tt_mod.global_tt.clear();
+    const result = findBestMoveIterative(&cells, .white, .{ .max_depth = 4, .max_nodes = 400_000 });
+    try testing.expect(result.score > -@divTrunc(scores.FIVE, 2));
+    const c8 = dfpn.kifuPos("C8");
+    const d8 = dfpn.kifuPos("D8");
+    try testing.expect(std.meta.eql(result.position, c8) or std.meta.eql(result.position, d8));
 }
 
 test "findBestMoveIterative basic" {
