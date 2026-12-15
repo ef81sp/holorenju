@@ -72,6 +72,9 @@ pub const StonePatternsResult = struct {
     four_score: i32,
     open_three_score: i32,
     active_direction_count: u8,
+    /// 三の有効性判定（黒の延び点の禁手判定）を使ったか。禁手は石の 4 ライン外の石でも
+    /// 変わるので、差分評価（incremental_eval）はこの石を毎回再評価する。
+    forbidden_dependent: bool = false,
 };
 
 /// evaluateStonePatternsLight 相当（跳びパターン込み）— LUT版
@@ -95,6 +98,7 @@ pub fn evaluateStonePatternsLightOnCells(cells: []Cell, row: u8, col: u8, color:
     var jump_four_count: i32 = 0;
     var has_jump_three = false;
     var has_valid_open_three = false;
+    var forbidden_dependent = false;
 
     // 1st pass: LUT queryPattern + 跳び四検出
     for (0..4) |i| {
@@ -157,6 +161,7 @@ pub fn evaluateStonePatternsLightOnCells(cells: []Cell, row: u8, col: u8, color:
         // 連続三の有効性チェック（跳び四方向でなければ）
         if (count == 3 and !jump_four_dirs[i]) {
             if (end1 == .empty and end2 == .empty) {
+                if (color == .black) forbidden_dependent = true;
                 if (isValidConsecutiveThree(cells, row, col, dir_index, color)) {
                     has_valid_open_three = true;
                 }
@@ -171,6 +176,7 @@ pub fn evaluateStonePatternsLightOnCells(cells: []Cell, row: u8, col: u8, color:
         // 跳び三チェック: LUT の has_jump_three で事前フィルタ（連続三がない場合のみ）
         if (count != 3 and lut_results[i].has_jump_three) {
             has_jump_three = true;
+            if (color == .black) forbidden_dependent = true;
             if (isValidJumpThree(cells, row, col, dir_index, color)) {
                 has_valid_open_three = true;
             }
@@ -198,6 +204,7 @@ pub fn evaluateStonePatternsLightOnCells(cells: []Cell, row: u8, col: u8, color:
         .four_score = four_score,
         .open_three_score = open_three_score,
         .active_direction_count = active_direction_count,
+        .forbidden_dependent = forbidden_dependent,
     };
 }
 
