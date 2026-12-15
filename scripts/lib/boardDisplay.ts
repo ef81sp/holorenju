@@ -63,7 +63,9 @@ export function boardToAscii(
     for (let col = 0; col < 15; col++) {
       const stone = board[row]?.[col];
       const isHighlight =
-        highlightMove && highlightMove.row === row && highlightMove.col === col;
+        highlightMove !== undefined &&
+        highlightMove.row === row &&
+        highlightMove.col === col;
 
       const cell = getCellChar(stone, isHighlight);
 

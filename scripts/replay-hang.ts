@@ -232,9 +232,11 @@ function loadDump(dumpPath: string): HangDumpJson {
     );
     process.exit(1);
   }
-  if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2) {
+  // 型上は 1 | 2 だが、JSON 由来なので未知の値も来うる
+  const schemaVersion: number = parsed.schemaVersion;
+  if (schemaVersion !== 1 && schemaVersion !== 2) {
     console.warn(
-      `⚠ 未知の schemaVersion=${String(parsed.schemaVersion)}。v2 として読み込みますが、` +
+      `⚠ 未知の schemaVersion=${String(schemaVersion)}。v2 として読み込みますが、` +
         `このスクリプトが古い可能性があります。`,
     );
   }

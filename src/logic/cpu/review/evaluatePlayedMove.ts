@@ -110,7 +110,7 @@ export interface PlayedForcedWinLimits {
 }
 
 /** 振り返りの上限（従来値）。 */
-export const REVIEW_PLAYED_FORCED_WIN_LIMITS: PlayedForcedWinLimits = {
+const REVIEW_PLAYED_FORCED_WIN_LIMITS: PlayedForcedWinLimits = {
   vcf: REVIEW_VCF_OPTIONS,
   vct: REVIEW_VCT_OPTIONS_WITH_BRANCHES,
   vctFirstMoveCheck: REVIEW_VCT_OPTIONS_WITH_BRANCHES,

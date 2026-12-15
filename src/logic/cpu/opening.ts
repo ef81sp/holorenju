@@ -26,7 +26,7 @@ export type SecondMoveType = "diagonal" | "orthogonal";
  * 2手目の候補位置（天元からのオフセット）
  * 8方向すべてをカバー
  */
-export const SECOND_MOVE_OFFSETS: {
+const SECOND_MOVE_OFFSETS: {
   dr: number;
   dc: number;
   type: SecondMoveType;
@@ -222,9 +222,7 @@ export interface ThirdMoveCandidate {
  * trap-mining.ts の黒番採掘（「CPU 実開局ロジックの全出力列挙」＋珠型選択ごとの
  * 生存性統計）で使う。
  */
-export function getThirdMoveCandidates(
-  board: BoardState,
-): ThirdMoveCandidate[] {
+function getThirdMoveCandidates(board: BoardState): ThirdMoveCandidate[] {
   if (!hasStoneatTengen(board)) {
     return [];
   }
@@ -354,54 +352,6 @@ export function getOpeningPatternInfo(
   return null;
 }
 
-/**
- * 珠型の評価値
- * 正の値は黒有利、負の値は白有利
- * 研究に基づく定石評価を参考に設定
- *
- * 直接打ち（ORTHOGONAL_PATTERNS）: 寒星, 渓月, 疎星, 花月, 残月, 松月, 丘月, 新月, 雨月, 金星, 瑞星, 山月, 遊星
- * 間接打ち（DIAGONAL_PATTERNS）: 彗星, 名月, 明星, 嵐月, 流星, 斜月, 銀月, 浦月, 水月, 雲月, 恒星, 峡月, 長星
- */
-export const JUSHU_EVALUATION: Record<string, number> = {
-  // 黒必勝
-  花月: 500, // 直接打ち
-  浦月: 500, // 間接打ち
-
-  // 黒有利
-  疎星: 300, // 直接打ち
-  流星: 300, // 間接打ち
-  金星: 250, // 直接打ち
-  松月: 250, // 直接打ち
-
-  // 黒やや有利
-  渓月: 100, // 直接打ち
-  峡月: 100, // 間接打ち
-  雲月: 100, // 間接打ち
-  名月: 100, // 間接打ち
-
-  // 互角
-  瑞星: 0, // 直接打ち
-  遊星: 0, // 直接打ち
-  彗星: 0, // 間接打ち
-  水月: 0, // 間接打ち
-
-  // 白やや有利
-  山月: -100, // 直接打ち
-  斜月: -100, // 間接打ち
-  銀月: -100, // 間接打ち
-
-  // 白有利
-  寒星: -200, // 直接打ち
-  残月: -200, // 直接打ち
-  明星: -200, // 間接打ち
-  雨月: -200, // 直接打ち
-  丘月: -200, // 直接打ち
-  新月: -200, // 直接打ち
-  恒星: -200, // 間接打ち
-  嵐月: -200, // 間接打ち
-  長星: -200, // 間接打ち
-};
-
 /** パターン名からパターンとタイプを検索 */
 function findPattern(
   patternName: string,
@@ -478,33 +428,4 @@ export function getAllJushuNames(): string[] {
     ...DIAGONAL_PATTERNS.map((p) => p.name),
     ...ORTHOGONAL_PATTERNS.map((p) => p.name),
   ];
-}
-
-/**
- * 開局評価ボーナスを取得
- *
- * @param board 盤面
- * @param color 評価する視点
- * @returns 評価ボーナス（黒視点で計算、白の場合は符号反転）
- */
-export function getOpeningEvaluation(
-  board: BoardState,
-  color: "black" | "white",
-): number {
-  // 開局フェーズ外（3手未満 or 10手超）なら0
-  const stoneCount = countStones(board);
-  if (stoneCount < 3 || stoneCount > 10) {
-    return 0;
-  }
-
-  // 珠型を判定
-  const patternInfo = getOpeningPatternInfo(board);
-  if (!patternInfo) {
-    return 0;
-  }
-
-  const evaluation = JUSHU_EVALUATION[patternInfo.name] ?? 0;
-
-  // 白視点なら符号反転
-  return color === "black" ? evaluation : -evaluation;
 }

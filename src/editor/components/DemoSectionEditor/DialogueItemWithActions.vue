@@ -14,11 +14,7 @@ import {
   DIALOGUE_MAX_LENGTH_PER_LINE,
   DIALOGUE_MAX_LINES,
 } from "@/logic/scenarioFileHandler";
-import {
-  parseDialogueText,
-  stringifyText,
-  parseText,
-} from "@/logic/textParser";
+import { parseText, stringifyText } from "@/logic/textParser";
 
 import EmotionPickerDialog from "../EmotionPickerDialog.vue";
 import BoardActionsList from "./BoardActionsList.vue";
@@ -151,7 +147,7 @@ const handleCharacterChange = (character: CharacterType): void => {
 };
 
 const handleTextChange = (): void => {
-  const parsed = parseDialogueText(dialogueText.value);
+  const parsed = parseText(dialogueText.value);
   props.updateDialogue(props.dialogueIndex, { text: parsed });
 };
 

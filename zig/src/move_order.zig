@@ -84,9 +84,16 @@ pub const HistoryTable = struct {
 // Move Ordering
 // =============================================================================
 
+/// `static_evals[i]` が未計算であることを表す番兵（evaluatePosition の値域外）
+pub const NO_STATIC_EVAL: i32 = std.math.minInt(i32);
+
 pub const SortMovesResult = struct {
     moves: move_gen.MoveList,
     precomputed_threats: ?threats_mod.ThreatInfo,
+    /// `moves.items[i]` の静的評価 `evaluatePosition(cells, move, color, eval_options + precomputed_threats)`。
+    /// ソート中に計算しなかった手（Lazy Evaluation の対象外・静的評価なし）は NO_STATIC_EVAL。
+    /// ボーナス（TT/Killer/History 等）を含まない素の値なので、同じ盤面・手番・eval_options なら再利用できる。
+    static_evals: [move_gen.MAX_MOVES]i32 = [_]i32{NO_STATIC_EVAL} ** move_gen.MAX_MOVES,
 };
 
 pub const MoveOrderingOptions = struct {
@@ -114,6 +121,7 @@ pub fn sortMoves(
 
     var score_buf: [move_gen.MAX_MOVES]f64 = undefined;
     var static_eval_done: [move_gen.MAX_MOVES]bool = undefined;
+    var static_val: [move_gen.MAX_MOVES]i32 = undefined;
     var indices: [move_gen.MAX_MOVES]u16 = undefined;
     for (0..n) |i| {
         indices[i] = @intCast(i);
@@ -189,25 +197,27 @@ pub fn sortMoves(
             for (0..@min(eval_count, n)) |i| {
                 const idx = indices[i];
                 const move = moves.items[idx];
-                score_buf[idx] += @floatFromInt(position_eval.evaluatePosition(
+                static_val[idx] = position_eval.evaluatePositionRef(
                     cells,
                     move.row,
                     move.col,
                     color,
-                    effective_eval_options,
-                ));
+                    &effective_eval_options,
+                );
+                score_buf[idx] += @floatFromInt(static_val[idx]);
                 static_eval_done[idx] = true;
             }
         } else {
             for (0..n) |idx| {
                 const move = moves.items[idx];
-                score_buf[idx] += @floatFromInt(position_eval.evaluatePosition(
+                static_val[idx] = position_eval.evaluatePositionRef(
                     cells,
                     move.row,
                     move.col,
                     color,
-                    effective_eval_options,
-                ));
+                    &effective_eval_options,
+                );
+                score_buf[idx] += @floatFromInt(static_val[idx]);
                 static_eval_done[idx] = true;
             }
         }
@@ -253,26 +263,25 @@ pub fn sortMoves(
     sortIndicesByScore(indices[0..n], &score_buf);
 
     // -Infinityの手を除外し、ソート済み配列を構築
-    var result = move_gen.MoveList.init();
-    var has_valid = false;
+    var out: SortMovesResult = .{ .moves = move_gen.MoveList.init(), .precomputed_threats = precomputed_threats };
     for (0..n) |i| {
         const idx = indices[i];
         if (score_buf[idx] > -std.math.inf(f64)) {
-            result.push(moves.items[idx]);
-            has_valid = true;
+            out.static_evals[out.moves.len] = if (static_eval_done[idx]) static_val[idx] else NO_STATIC_EVAL;
+            out.moves.push(moves.items[idx]);
         }
     }
 
     // 有効な手がなければ全ての手を返す
-    if (!has_valid) {
-        var all = move_gen.MoveList.init();
+    if (out.moves.len == 0) {
         for (0..n) |i| {
-            all.push(moves.items[indices[i]]);
+            const idx = indices[i];
+            out.static_evals[out.moves.len] = if (static_eval_done[idx]) static_val[idx] else NO_STATIC_EVAL;
+            out.moves.push(moves.items[idx]);
         }
-        return .{ .moves = all, .precomputed_threats = precomputed_threats };
     }
 
-    return .{ .moves = result, .precomputed_threats = precomputed_threats };
+    return out;
 }
 
 /// ソート済み候補手を生成
@@ -375,4 +384,32 @@ test "sortMoves: TT move first" {
 
     try std.testing.expectEqual(result.moves.items[0].row, 7);
     try std.testing.expectEqual(result.moves.items[0].col, 8);
+}
+
+test "sortMoves: static_evals は並べ替え後の手と対応し、計算した手は evaluatePosition と一致する" {
+    const ll = @import("line_lookup.zig");
+    const bitboard = @import("bitboard.zig");
+    ll.init();
+
+    const CELL_COUNT = board_mod.CELL_COUNT;
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    for ([_]usize{ 6 * BOARD_SIZE + 6, 7 * BOARD_SIZE + 7, 7 * BOARD_SIZE + 8 }) |i| cells[i] = .black;
+    for ([_]usize{ 8 * BOARD_SIZE + 8, 6 * BOARD_SIZE + 7 }) |i| cells[i] = .white;
+    bitboard.initFromCells(&cells);
+
+    const moves = move_gen.generateMoves(&cells, .white, .{});
+    const opts = position_eval.FULL_EVAL_OPTIONS;
+    // Lazy Evaluation あり（上位 3 手のみ計算）となし
+    for ([_]?u16{ 3, null }) |max_count| {
+        const result = sortMoves(&moves, &cells, .white, .{ .eval_options = opts, .max_static_eval_count = max_count });
+        var evaluated: u16 = 0;
+        for (0..result.moves.len) |i| {
+            const v = result.static_evals[i];
+            if (v == NO_STATIC_EVAL) continue;
+            evaluated += 1;
+            const m = result.moves.items[i];
+            try std.testing.expectEqual(position_eval.evaluatePosition(&cells, m.row, m.col, .white, opts), v);
+        }
+        try std.testing.expectEqual(max_count orelse result.moves.len, evaluated);
+    }
 }

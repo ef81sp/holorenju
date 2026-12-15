@@ -1,9 +1,9 @@
 /**
  * runCommitGame の開局配置（openingMoves の一般化）を、bridge worker を起動せずに
  * 偽 worker（EventEmitter + postMessage）で固定する。
+ */
 import type { Worker } from "node:worker_threads";
 
- */
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 
@@ -21,9 +21,11 @@ interface SeenRequest {
 class FakeWorker extends EventEmitter {
   readonly seen: SeenRequest[] = [];
   private next = 0;
+  private readonly replies: Position[];
 
-  constructor(private readonly replies: Position[]) {
+  constructor(replies: Position[]) {
     super();
+    this.replies = replies;
   }
 
   postMessage(msg: {

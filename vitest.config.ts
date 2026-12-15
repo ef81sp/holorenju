@@ -24,7 +24,11 @@ export default defineConfig({
           environment: "node",
           includeSource: ["src/**/*.ts"],
           // #43 PR-6: adapter pure-wasm 化に伴い、全ユニットテストで wasm を preload。
-          setupFiles: ["src/test-setup/wasm-preload.ts"],
+          // 指導対局の評価は壁時計の安全網を外し、負荷で判定が揺れないようにする。
+          setupFiles: [
+            "src/test-setup/wasm-preload.ts",
+            "src/test-setup/coach-node-clock.ts",
+          ],
         },
       },
       {

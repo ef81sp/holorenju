@@ -4,8 +4,6 @@
 
 import type { BoardState, StoneColor } from "@/types/game";
 
-import { createEmptyBoard } from "@/logic/renjuRules";
-
 /**
  * テスト用の盤面にパターンを配置するヘルパー
  *
@@ -22,18 +20,4 @@ export function placeStonesOnBoard(
       row[stone.col] = stone.color;
     }
   }
-}
-
-/**
- * 石を配置した盤面を作成するヘルパー
- *
- * @param stones 配置する石の配列
- * @returns 石が配置された盤面
- */
-export function createBoardWithStones(
-  stones: { row: number; col: number; color: StoneColor }[],
-): BoardState {
-  const board = createEmptyBoard();
-  placeStonesOnBoard(board, stones);
-  return board;
 }

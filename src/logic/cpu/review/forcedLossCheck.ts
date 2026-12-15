@@ -10,6 +10,7 @@ import type { ForcedLossResult } from "@/types/review";
 import { BOARD_SIZE } from "@/constants/board";
 import { checkWin } from "@/logic/renjuRules";
 
+import type { Lambda2Options } from "../wasm/lambda2";
 import type { WasmSearchEngine } from "../wasm/searchEngine";
 
 import { findImmediateWin } from "../core/immediateWin";
@@ -322,7 +323,12 @@ export function checkForcedLossVCTOnly(
   opponentColor: "black" | "white",
   stoneCountAfter: number,
   wasmSearchEngine: WasmSearchEngine,
-  options?: { vctOptions?: VCTSearchOptions; skipStoneThreshold?: boolean },
+  options?: {
+    vctOptions?: VCTSearchOptions;
+    skipStoneThreshold?: boolean;
+    /** 指定時、strict VCT で見つからなければ λ2 df-pn でも相手の詰みを探す（詰み木は無し） */
+    lambda2?: Lambda2Options;
+  },
 ): ForcedLossResult | undefined {
   if (hasOwnFour(boardAfter, color)) {
     return undefined;
@@ -340,13 +346,43 @@ export function checkForcedLossVCTOnly(
     vctOpts,
   );
   if (!oppVCT) {
-    return undefined;
+    return findLambda2Loss(
+      boardAfter,
+      opponentColor,
+      wasmSearchEngine,
+      options,
+    );
   }
   return {
     type: oppVCT.isForbiddenTrap ? "forbidden-trap" : "vct",
     sequence: oppVCT.sequence,
     tree: oppVCT.tree,
   };
+}
+
+/**
+ * λ2 df-pn で相手の詰みを探す（振り返りの必勝検出の findLambda2Win と同じ扱い）。
+ * λ2 は受けを全合法手から作り、詰みを証明したときだけ返すので strict 検証は不要。
+ * 手順にミセ手を含むので詰み木は付けない。
+ */
+function findLambda2Loss(
+  boardAfter: BoardState,
+  opponentColor: "black" | "white",
+  wasmSearchEngine: WasmSearchEngine,
+  options?: { lambda2?: Lambda2Options },
+): ForcedLossResult | undefined {
+  if (!options?.lambda2) {
+    return undefined;
+  }
+  const r = wasmSearchEngine.solveLambda2(
+    boardAfter,
+    opponentColor,
+    options.lambda2,
+  );
+  if (r.status !== "proven" || !r.firstMove) {
+    return undefined;
+  }
+  return { type: "vct", sequence: r.sequence };
 }
 
 /**

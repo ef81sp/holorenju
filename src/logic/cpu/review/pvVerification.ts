@@ -41,7 +41,7 @@ export interface PVVerificationResult {
  *
  * @returns 追詰が見つかった場合は PVVerificationResult、安全なら null
  */
-export function verifyPV(
+function verifyPV(
   board: BoardState,
   candidate: ReviewCandidate,
   color: "black" | "white",

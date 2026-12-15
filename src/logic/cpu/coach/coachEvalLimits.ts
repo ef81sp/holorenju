@@ -13,11 +13,35 @@ import type {
   VCFSearchOptions,
   VCTSearchOptions,
 } from "../search/types";
+import type { NodeClock } from "../wasm/nodeClock";
 
 import {
   CANDIDATE_VERIFY_VCT_OPTIONS,
   type ForcedLossCheckOptions,
 } from "../review/forcedLossCheck";
+
+/**
+ * 評価の探索を数えるノード時計（`WasmSearchEngine.withNodeClock`）。
+ *
+ * このファイルの上限はすべて ms で書いてあり、評価はそれをノード数に換算して走る
+ * （T ms → T × `nodesPerMs` ノード）。予算の配分（受けの候補・詰み木・反撃の四）に
+ * 使う経過時間もノード数から作るので、評価の結果は盤面だけで決まり、マシンの速さや
+ * 負荷では変わらない。
+ *
+ * - `nodesPerMs`: 2026-12-14 の実測（Xeon 2.3GHz の node 単発）で、時間で打ち切られて
+ *   いた探索の速さの中央値（1,661 ノード/ms）に近い値。評価の所要時間の合計は換算前と
+ *   ほぼ同じになる。ただし 1 ノードの重さは局面で 2.7 倍ほど違う（下位 5% 802、
+ *   上位 10% 2,181 ノード/ms）ので、重い局面では換算前の 2 倍ほどかかる
+ * - `timeSafetyFactor`: 時間上限は換算前の 5 倍に広げ、遅いマシンでの安全網として残す。
+ *   重い局面は換算の 2 倍ほどかかるので、3 倍では 2 倍遅い端末で判定が変わり始めた。
+ *   2026-12-15 の模擬（壁時計を k 倍速にして 94 局面を評価）: 判定が変わった数は
+ *   3 倍で k=2: 2 / k=3: 4 / k=4: 4、5 倍で 0 / 1 / 2。評価時間の最大は 3 倍で 4.1 秒、
+ *   5 倍で 6.5 秒（中央値と 90% 点はほぼ同じ）
+ */
+export const COACH_NODE_CLOCK: NodeClock = {
+  nodesPerMs: 1_600,
+  timeSafetyFactor: 5,
+};
 
 /** フロー側の締切（ms）。評価の最悪の和はこれより短くする。 */
 export const COACH_DEADLINE_MS = 13_000;
@@ -349,7 +373,7 @@ export const COACH_PLAYED_WIN_LIMITS: PlayedForcedWinLimits = {
  * （見つかる手順）まで変わるので、検出はそのままにして、追い詰めが見つかった
  * ときだけ木を取りにいく。時間内に取れなければ、手順 1 本だけを見せる。
  */
-export const COACH_OPPONENT_TREE_MS = 500;
+const COACH_OPPONENT_TREE_MS = 500;
 export const COACH_OPPONENT_TREE_OPTIONS: VCTSearchOptions = {
   // 深さとノード数は検出の探索と同じにする（時間だけ短い）。
   ...forcedLossOptionsFor(COACH_OPPONENT_TREE_MS, COACH_OPPONENT_TREE_MS)

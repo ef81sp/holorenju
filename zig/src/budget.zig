@@ -30,8 +30,8 @@
 ///   親 `pre_search_nodes` + 最後に走った段の own 予算
 ///
 /// で、段ごとの own 予算は VCF = `pre_vcf_nodes`、相手 VCF = `pre_opp_vcf_nodes`、
-/// VCT = `pre_vct_nodes`、ミセ VCF = 候補 1 件分（ノリ手 `NORI_TE_VCF_NODES` × 三の受け数 +
-/// `MISE_VCF_NODES` × ターゲット数）。既定値（親 40k）では最悪 40k + 20k（VCT）程度。
+/// VCT = `pre_vct_nodes`、λ2 = `pre_lambda2_nodes`、ミセ VCF = 候補 1 件分（ノリ手 `NORI_TE_VCF_NODES` × 三の受け数 +
+/// `MISE_VCF_NODES` × ターゲット数）。既定値では最悪 親 + 100k（λ2）程度。
 /// 各段は `hasVCF` の同一階層ループ内で bump が続くため、own 予算を数ノード超過しうる。
 /// 脅威プローブも同様に、探索後の一括 charge なので `max_nodes` を最大 `probe_vct_nodes`
 /// 分だけ超過しうる（決定性には無害。設計メモ §2.3）。
@@ -85,6 +85,12 @@ pub const BudgetPolicy = struct {
     /// 根の最善手の「自ら追い詰めに入る手」検証（search.zig `avoidWalkInIfNeeded`）。
     /// 主探索の `max_nodes` から**予約**する額（時間モードは 0＝`search.WALKIN_TIME_RESERVE` のみ）
     walkin_nodes: u32,
+    /// 事前探索 λ2（ミセ手を挟む追い詰め、`dfpn.zig`）。両モード共通で `search.LAMBDA2_PRE_NODES`。
+    /// `findBestMoveIterative` が難易度と総ノード予算で絞る（`search.lambda2PreNodes`）。0 = 使わない
+    pre_lambda2_nodes: u32,
+    /// 自ら追い詰めに入る手の検証で、相手の λ2 に使うノード（1 回あたり。`walkin_nodes` の内数）。
+    /// 0 = 使わない
+    walkin_lambda2_nodes: u32,
 
     /// 時間モード（従来挙動）
     pub const TIME_MODE = BudgetPolicy{
@@ -96,6 +102,8 @@ pub const BudgetPolicy = struct {
         .demote_vcf_nodes = 0,
         .probe_vct_nodes = minimax.PROBE_VCT_NODES,
         .walkin_nodes = 0,
+        .pre_lambda2_nodes = search.LAMBDA2_PRE_NODES,
+        .walkin_lambda2_nodes = search.WALKIN_LAMBDA2_NODES,
     };
 
     /// 決定的モード
@@ -108,6 +116,8 @@ pub const BudgetPolicy = struct {
         .demote_vcf_nodes = search.PLAIN_FOUR_VCF_CHECK_NODES_DETERMINISTIC,
         .probe_vct_nodes = minimax.PROBE_VCT_NODES,
         .walkin_nodes = search.WALKIN_NODES_RESERVE,
+        .pre_lambda2_nodes = search.LAMBDA2_PRE_NODES,
+        .walkin_lambda2_nodes = search.WALKIN_LAMBDA2_NODES,
     };
 
     /// グローバルトグルから導出する

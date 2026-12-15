@@ -6,6 +6,8 @@
 
 import type { BoardState } from "@/types/game";
 
+import type { DirectionPattern, JumpPatternResult } from "./patternScores";
+
 import { DIRECTION_INDICES, DIRECTIONS } from "../core/constants";
 // 四判定の SSoT（issue #124 / #134）。Zig 側 `threats.classifyFourInDirection` /
 // `isFourInDirectionWithPattern` と対応する。
@@ -23,11 +25,6 @@ import {
   getJumpThreeStraightFourPoints,
 } from "../wasm/patternsAdapter";
 import { analyzeDirection } from "./directionAnalysis";
-import {
-  type DirectionPattern,
-  type JumpPatternResult,
-  PATTERN_SCORES,
-} from "./patternScores";
 
 /**
  * 連続三が有効（ウソの三でない）かをチェック
@@ -244,28 +241,6 @@ export function analyzeJumpPatterns(
   }
 
   return result;
-}
-
-/**
- * 跳びパターンからスコアを計算
- *
- * @param jumpResult 跳びパターンの分析結果
- * @returns スコア
- */
-export function getJumpPatternScore(jumpResult: JumpPatternResult): number {
-  let score = 0;
-
-  // 跳び四のスコア（連続四はanalyzeDirectionでカウント済みなので、跳び四のみ）
-  // 跳び四は止め四と同等のスコア（FOURスコア）
-  score += jumpResult.jumpFourCount * PATTERN_SCORES.FOUR;
-
-  // 有効な活跳び三のスコア（hasValidOpenThreeは連続三・跳び三両方を含むが、
-  // 連続三のスコアはanalyzeDirectionでカウント済みなので、跳び三のみ追加）
-  if (jumpResult.hasJumpThree && jumpResult.hasValidOpenThree) {
-    score += PATTERN_SCORES.OPEN_THREE;
-  }
-
-  return score;
 }
 
 /** precomputed がない場合のフォールバック */

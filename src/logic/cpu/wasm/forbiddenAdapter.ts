@@ -26,11 +26,6 @@ export async function preloadForbiddenWasm(): Promise<void> {
 }
 
 /** テスト用: wasm インスタンスを直接注入/解除する。 */
-export function setForbiddenWasmForTest(
-  w: ForbiddenWasmContext | undefined,
-): void {
-  wasm = w;
-}
 
 function syncBoard(w: ForbiddenWasmContext, board: BoardState): void {
   w.boardInit();

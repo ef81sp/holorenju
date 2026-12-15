@@ -169,10 +169,13 @@ export const DIFFICULTY_PARAMS: Record<CpuDifficulty, DifficultyParams> = {
     scoreThreshold: 150, // ランダム選択幅
   },
   hard: {
-    depth: 7,
+    // 2026-12-14: 9〜12 月の高速化で持ち時間が大きく余ったため、深さ 7→8・
+    // ノード 1M→2.5M に引き上げ（時間モード 200 局で +57.9 Elo [+23, +94]、
+    // 平均思考時間 0.38s→0.73s。docs/plans/cpu-cleanup-and-strength-2026-12-14.md）。
+    depth: 8,
     timeLimit: 10000,
     randomFactor: 0,
-    maxNodes: 1000000,
+    maxNodes: 2500000,
     evaluationOptions: {
       enableFukumi: true,
       enableMise: true,

@@ -260,6 +260,18 @@ pub fn evaluatePosition(
     color: Cell,
     options: EvalOptions,
 ) i32 {
+    return evaluatePositionRef(cells, row, col, color, &options);
+}
+
+/// `evaluatePosition` の参照渡し版（値は同じ）。EvalOptions は事前計算の ThreatInfo を含み
+/// 数百バイトあるので、探索のホットパス（候補手ソート・Futility）はこちらでコピーを避ける。
+pub fn evaluatePositionRef(
+    cells: []Cell,
+    row: u8,
+    col: u8,
+    color: Cell,
+    options: *const EvalOptions,
+) i32 {
     if (color == .empty) return 0;
 
     const idx = @as(u16, row) * BOARD_SIZE + col;
@@ -286,7 +298,7 @@ fn evaluatePositionCore(
     row: u8,
     col: u8,
     color: Cell,
-    options: EvalOptions,
+    options: *const EvalOptions,
 ) i32 {
     const opponent_color = color.opposite();
     const idx = @as(u16, row) * BOARD_SIZE + col;
@@ -303,24 +315,20 @@ fn evaluatePositionCore(
 
     // 必須防御ルール
     if (options.enable_mandatory_defense) {
-        var threat: threats_mod.ThreatInfo = undefined;
-        var used_precomputed = false;
-
-        if (options.has_precomputed_threats) {
-            if (options.precomputed_threats) |t| {
-                threat = t;
-                used_precomputed = true;
+        // 事前計算済みの脅威はコピーせず参照する（ThreatInfo は数百バイトあり、毎回のコピーが重い）
+        var computed: threats_mod.ThreatInfo = undefined;
+        const threat: *const threats_mod.ThreatInfo = blk: {
+            if (options.has_precomputed_threats) {
+                if (options.precomputed_threats) |*t| break :blk t;
             }
-        }
-
-        if (!used_precomputed) {
             // Undo → detectOpponentThreats → Redo
             cells[idx] = .empty;
             bitboard.removeStone(row, col);
-            threat = threats_mod.detectOpponentThreats(cells, opponent_color);
+            computed = threats_mod.detectOpponentThreats(cells, opponent_color);
             cells[idx] = color;
             bitboard.placeStone(row, col, color);
-        }
+            break :blk &computed;
+        };
 
         const has_my_open_four = attack_score >= scores.OPEN_FOUR;
         const can_win_first = has_my_open_four or four_three_bonus > 0;

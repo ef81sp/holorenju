@@ -4,23 +4,6 @@
 
 import type { Position } from "../../src/types/game.ts";
 
-/** 1手の記録（旧 benchmark/headless.ts の MoveRecord） */
-export interface MoveRecord {
-  position: Position;
-  color: "black" | "white";
-  thinkingTime: number;
-}
-
-/** 対局結果（旧 benchmark/headless.ts の GameResult） */
-export interface GameResult {
-  moves: MoveRecord[];
-  winner: "black" | "white" | "draw";
-  reason: string;
-  totalMoves: number;
-  blackPlayer: string;
-  whitePlayer: string;
-}
-
 // ============================================================================
 // タグ定義
 // ============================================================================
@@ -134,39 +117,38 @@ export interface AnalysisResult {
 // ベンチマーク結果の型（bench-results/*.json の構造）
 // ============================================================================
 
-/** ベンチマーク結果の1手 */
-export type BenchMoveHistory = MoveRecord;
+/**
+ * ベンチマーク結果の1手（commit-bench / weight-bench の `moveHistory` 要素）。
+ *
+ * `scripts/commit-game-runner.ts` の `MoveRecord` と同形。そちらを import すると
+ * src/ 側（tsconfig.app.json。node 型なし）がこのファイル経由で worker_threads まで
+ * 辿ってしまうため、ここでは構造だけを複製している。
+ */
+export interface BenchMoveHistory {
+  row: number;
+  col: number;
+  time: number;
+  isOpening: boolean;
+  depth?: number;
+  score?: number;
+  stats?: Record<string, number>;
+  /** 禁手追い込みで終局した最終手。削除済みの旧ベンチ出力にのみ存在 */
+  forcedForbidden?: boolean;
+}
 
-/** ベンチマーク結果の1対局 */
-export type BenchGameResult = GameResult;
+/** ベンチマーク結果の1対局（`commit-game-runner.ts` の `GameResult` と同形） */
+export interface BenchGameResult {
+  playerA: string;
+  playerB: string;
+  winner: "A" | "B" | "draw";
+  reason: string;
+  moves: number;
+  moveHistory: BenchMoveHistory[];
+  isABlack: boolean;
+}
 
-/** ベンチマーク結果全体 */
+/** ベンチマーク結果ファイルのうち棋譜分析で読む部分 */
 export interface BenchmarkResultFile {
-  timestamp: string;
-  options: {
-    players: string[];
-    gamesPerMatchup: number;
-    parallel: boolean;
-    workers: number;
-  };
-  ratings: Record<
-    string,
-    {
-      rating: number;
-      games: number;
-      wins: number;
-      losses: number;
-      draws: number;
-    }
-  >;
-  matchups: {
-    playerA: string;
-    playerB: string;
-    winsA: number;
-    winsB: number;
-    draws: number;
-    total: number;
-  }[];
   games: BenchGameResult[];
 }
 

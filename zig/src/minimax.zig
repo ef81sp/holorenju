@@ -177,6 +177,14 @@ pub const SearchContext = struct {
     /// 再探索」に使う（設計メモ opp-vct-walkin §5.3 v3）。通常は空。
     root_excluded: std.bit_set.IntegerBitSet(board_mod.CELL_COUNT) = std.bit_set.IntegerBitSet(board_mod.CELL_COUNT).initEmpty(),
 
+    /// 根の「反撃の四」の集合（セル index のビット集合）。相手に活三があるとき、受け点ではない
+    /// 自分の四を根に残す（`search.findBestMoveIterative`）。これらの手は `searchRootMove` で
+    /// 直後の脅威プローブを厳密にする（受ける側＝自分の五点を無視しない）。緩いままだと、
+    /// 相手の VCT が自分の四を無視して成立し、反撃の四がすべて負けに見える。通常は空。
+    root_counter_fours: std.bit_set.IntegerBitSet(board_mod.CELL_COUNT) = std.bit_set.IntegerBitSet(board_mod.CELL_COUNT).initEmpty(),
+    /// 脅威プローブを厳密にするノードのハッシュ（0 = なし）。`searchRootMove` が反撃の四の子だけに立てる。
+    strict_probe_hash: u64 = 0,
+
     /// 探索打ち切り（時間切れ/ノード上限/絶対時間制限）が発生しているか
     pub inline fn isAborted(self: *const SearchContext) bool {
         return self.timeout_flag or self.node_count_exceeded or self.absolute_deadline_exceeded;
@@ -428,12 +436,14 @@ fn threatProbe(
     /// （issue #147 B）。
     search_deadline: u32,
     policy: budget_mod.BudgetPolicy,
+    /// true なら受ける側の五点が 1 つのときの制限も守る（根の反撃の四の直後。`SearchContext.root_counter_fours`）
+    strict_single_five: bool,
 ) ThreatProbeResult {
     const budget = getThreatBudget(minimax_depth, no_time_limit, policy);
 
     // プローブの中だけ、受ける側の五点が 1 つのときの VCF の制限を外す（理由は vcf.zig の変数の説明）
     const prev_ignore = vcf_mod.probe_ignores_single_defender_five;
-    vcf_mod.probe_ignores_single_defender_five = true;
+    vcf_mod.probe_ignores_single_defender_five = !strict_single_five;
     defer vcf_mod.probe_ignores_single_defender_five = prev_ignore;
 
     // プローブの親＝メイン探索の残り時間。プローブ独自の PROBE_VCF_TIME_LIMIT / PROBE_VCT_TIME_LIMIT は
@@ -480,16 +490,18 @@ fn cachedThreatProbe(
     no_time_limit: bool,
     search_deadline: u32,
     policy: budget_mod.BudgetPolicy,
+    strict_single_five: bool,
 ) ThreatProbeResult {
     if (!probe_cache_active) {
-        return threatProbe(cells, color, minimax_depth, no_time_limit, !is_maximizing, search_deadline, policy);
+        return threatProbe(cells, color, minimax_depth, no_time_limit, !is_maximizing, search_deadline, policy, strict_single_five);
     }
-    const key = probeCacheKey(hash, is_maximizing, minimax_depth);
+    const key = probeCacheKey(hash, is_maximizing, minimax_depth) ^
+        (if (strict_single_five) @as(u64, 0x165667B19E3779F9) else 0);
     const slot = &probe_cache[@as(usize, @truncate(key & (PROBE_CACHE_SIZE - 1)))];
     if (slot.generation == probe_cache_generation and slot.key == key) {
         return slot.result;
     }
-    const result = threatProbe(cells, color, minimax_depth, no_time_limit, !is_maximizing, search_deadline, policy);
+    const result = threatProbe(cells, color, minimax_depth, no_time_limit, !is_maximizing, search_deadline, policy, strict_single_five);
     if (result.move != null or !result.time_cut) {
         slot.* = .{ .key = key, .generation = probe_cache_generation, .result = result };
     }
@@ -536,6 +548,25 @@ fn qLimitsFrom(ctx: *SearchContext) quiescence.QLimits {
         .no_time_limit = ctx.no_time_limit,
         .timeout_flag = &ctx.timeout_flag,
     };
+}
+
+/// Futility Pruning 用の静的評価。ソート時に同じ盤面・手番・eval_options で計算済みの値
+/// （`cached`、未計算なら NO_STATIC_EVAL）があればそれを再利用する。
+fn futilityStaticEval(
+    cells: []Cell,
+    move: Position,
+    color: Cell,
+    options: *const position_eval.EvalOptions,
+    cached: i32,
+) i32 {
+    if (cached != move_order.NO_STATIC_EVAL) {
+        // 再利用値が計算し直した値と一致することを Debug（テスト）で確かめる
+        if (std.debug.runtime_safety) {
+            std.debug.assert(cached == position_eval.evaluatePositionRef(cells, move.row, move.col, color, options));
+        }
+        return cached;
+    }
+    return position_eval.evaluatePositionRef(cells, move.row, move.col, color, options);
 }
 
 /// Minimax探索（TT/Move Ordering統合版）
@@ -652,6 +683,7 @@ pub fn minimaxWithTT(
             ctx.no_time_limit,
             ctx.deadline,
             ctx.budget,
+            ctx.strict_probe_hash != 0 and hash == ctx.strict_probe_hash,
         );
         // プローブの消費ノードを計上（設計メモ bench-fixed-nodes §2.3/§2.4）。
         // `nodes` への加算は決定的モードのみ（時間モードでは max_nodes 到達が早まり製品挙動が変わる）。
@@ -758,6 +790,14 @@ pub fn minimaxWithTT(
         return 0;
     }
 
+    // Futility 用の静的評価オプション。相手の脅威は着手前の盤だけで決まり、ノード内の
+    // 全候補で同じ。候補生成で計算済みのものを渡す（渡さないと候補ごとに盤全体を走査し直す）。
+    var futility_eval_options = ctx.eval_options;
+    if (sort_result.precomputed_threats) |t| {
+        futility_eval_options.has_precomputed_threats = true;
+        futility_eval_options.precomputed_threats = t;
+    }
+
     var best_move: ?Position = null;
     var best_score: i32 = if (is_maximizing) -scores.INFINITY else scores.INFINITY;
     var score_type: tt_mod.ScoreType = if (is_maximizing) .upper_bound else .lower_bound;
@@ -787,20 +827,7 @@ pub fn minimaxWithTT(
         {
             const futility_margins = if (is_maximizing) FUTILITY_MARGINS_SELF else FUTILITY_MARGINS_OPPONENT;
             const futility_margin = futility_margins[depth];
-            // 相手の脅威は着手前の盤だけで決まり、ノード内の全候補で同じ。候補生成で
-            // 計算済みのものを渡す（渡さないと候補ごとに盤全体を走査し直す）。
-            var futility_opts = ctx.eval_options;
-            if (sort_result.precomputed_threats) |threats_before| {
-                futility_opts.has_precomputed_threats = true;
-                futility_opts.precomputed_threats = threats_before;
-            }
-            const static_eval = position_eval.evaluatePosition(
-                cells,
-                move.row,
-                move.col,
-                current_color,
-                futility_opts,
-            );
+            const static_eval = futilityStaticEval(cells, move, current_color, &futility_eval_options, sort_result.static_evals[move_index]);
             // static_eval は手番側（current_color）から見た手の価値。相手番（最小化）では
             // 相手にとって弱い手（-static_eval が大きい＝自分に有利なまま）を刈る。
             // 以前は static_eval - margin >= beta で、相手に強い手（五連まで）を刈っていた。
@@ -1162,6 +1189,11 @@ pub fn searchRootMove(
     incremental_eval.placeStone(cells, move.row, move.col, color);
     const new_hash = zobrist.updateHash(hash, move.row, move.col, color);
 
+    // 反撃の四: 直後のプローブを厳密にする（`root_counter_fours` の説明）
+    const prev_strict = ctx.strict_probe_hash;
+    if (ctx.root_counter_fours.isSet(@as(u16, move.row) * BOARD_SIZE + move.col)) ctx.strict_probe_hash = new_hash;
+    defer ctx.strict_probe_hash = prev_strict;
+
     const score = minimaxWithTT(
         cells,
         new_hash,
@@ -1224,13 +1256,13 @@ test "threatProbe: メイン探索の残り時間を超えない（issue #147 B�
     defer deadline.test_now_ms = 0;
 
     // 親に余裕がある（締切 1200ms、現在 1000ms）→ 従来どおり検出する
-    try testing.expect(threatProbe(&cells, .black, 4, false, false, 1200, budget_mod.BudgetPolicy.TIME_MODE).move != null);
+    try testing.expect(threatProbe(&cells, .black, 4, false, false, 1200, budget_mod.BudgetPolicy.TIME_MODE, false).move != null);
 
     // 親の締切を過ぎている（締切 900ms、現在 1000ms）→ プローブは走らない
-    try testing.expect(threatProbe(&cells, .black, 4, false, false, 900, budget_mod.BudgetPolicy.TIME_MODE).move == null);
+    try testing.expect(threatProbe(&cells, .black, 4, false, false, 900, budget_mod.BudgetPolicy.TIME_MODE, false).move == null);
 
     // 締切 0（無制限）は従来どおり
-    try testing.expect(threatProbe(&cells, .black, 4, false, false, 0, budget_mod.BudgetPolicy.TIME_MODE).move != null);
+    try testing.expect(threatProbe(&cells, .black, 4, false, false, 0, budget_mod.BudgetPolicy.TIME_MODE, false).move != null);
 }
 
 test "threatProbe: 消費ノードを返す（bench-fixed-nodes §2.3）" {
@@ -1242,10 +1274,10 @@ test "threatProbe: 消費ノードを返す（bench-fixed-nodes §2.3）" {
 
     deadline.clear();
     // 時間モード（解析 = no_time_limit）でも決定的モードでも、VCF 即検出は 1 ノード以上消費する
-    const timed = threatProbe(&cells, .black, 4, true, false, 0, budget_mod.BudgetPolicy.TIME_MODE);
+    const timed = threatProbe(&cells, .black, 4, true, false, 0, budget_mod.BudgetPolicy.TIME_MODE, false);
     try testing.expect(timed.move != null);
     try testing.expect(timed.nodes > 0);
-    const det = threatProbe(&cells, .black, 4, true, false, 0, budget_mod.BudgetPolicy.DETERMINISTIC);
+    const det = threatProbe(&cells, .black, 4, true, false, 0, budget_mod.BudgetPolicy.DETERMINISTIC, false);
     try testing.expect(det.move != null);
     try testing.expectEqual(timed.nodes, det.nodes);
 }
@@ -1308,14 +1340,14 @@ test "probe_cap_hits: 決定的モードで probe_vct_nodes を極小にする�
     // 無制限（probe_vct_nodes = 0、時間 0）: 上限には当たらない
     var unlimited = budget_mod.BudgetPolicy.DETERMINISTIC;
     unlimited.probe_vct_nodes = 0;
-    const full = threatProbe(&cells, .white, 4, true, false, 0, unlimited);
+    const full = threatProbe(&cells, .white, 4, true, false, 0, unlimited, false);
     try testing.expect(!full.vct_cap_hit);
     try testing.expect(full.nodes > 5);
 
     // 極小予算（5 ノード）: VCT 探索が上限で打ち切られる
     var tiny = budget_mod.BudgetPolicy.DETERMINISTIC;
     tiny.probe_vct_nodes = 5;
-    const capped = threatProbe(&cells, .white, 4, true, false, 0, tiny);
+    const capped = threatProbe(&cells, .white, 4, true, false, 0, tiny, false);
     try testing.expect(capped.move == null);
     try testing.expect(capped.vct_cap_hit);
 

@@ -14,7 +14,7 @@ import { LINE_LENGTHS } from "./lineMapping";
 /**
  * ビットマスク上で bitPos から指定方向に連続する同色ビットを数える（起点は含まない）
  */
-export function countConsecutive(
+function countConsecutive(
   mask: number,
   bitPos: number,
   delta: number,
@@ -32,7 +32,7 @@ export function countConsecutive(
 /**
  * ビットマスク上の指定位置の端状態を判定
  */
-export function endStateAt(
+function endStateAt(
   oppMask: number,
   pos: number,
   lineLength: number,
@@ -90,33 +90,4 @@ export function countLineBit(
     countConsecutive(mask, bitPos, -1, len) +
     1
   );
-}
-
-/**
- * ビットマスク版 checkEnds
- *
- * bitPos を含む連の両端の状態を返す。
- * end1 = ビット正方向（bitPos増加方向）の端
- * end2 = ビット負方向（bitPos減少方向）の端
- */
-export function checkEndsBit(
-  blacks: Uint16Array,
-  whites: Uint16Array,
-  lineId: number,
-  bitPos: number,
-  color: "black" | "white",
-): { end1: EndState; end2: EndState } {
-  const ownMask =
-    color === "black" ? (blacks[lineId] ?? 0) : (whites[lineId] ?? 0);
-  const oppMask =
-    color === "black" ? (whites[lineId] ?? 0) : (blacks[lineId] ?? 0);
-  const len = LINE_LENGTHS[lineId] ?? 0;
-
-  const posCount = countConsecutive(ownMask, bitPos, 1, len);
-  const negCount = countConsecutive(ownMask, bitPos, -1, len);
-
-  return {
-    end1: endStateAt(oppMask, bitPos + posCount + 1, len),
-    end2: endStateAt(oppMask, bitPos - negCount - 1, len),
-  };
 }

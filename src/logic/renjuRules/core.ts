@@ -7,8 +7,6 @@
 
 import type { BoardState, Position, StoneColor } from "@/types/game";
 
-import { incrementBoardCopies } from "@/logic/cpu/profiling/counters";
-
 /** 実際に盤上に置かれる石の色（`StoneColor` から空点 `null` を除いたもの） */
 export type PlayerColor = Exclude<StoneColor, null>;
 
@@ -44,7 +42,7 @@ export const DIRECTIONS = [
 ];
 
 // 4方向のペア（縦、横、斜め右、斜め左）
-export const DIRECTION_PAIRS = [
+const DIRECTION_PAIRS = [
   [0, 4], // 縦
   [2, 6], // 横
   [1, 5], // 斜め右
@@ -72,8 +70,6 @@ export function createEmptyBoard(): BoardState {
  * @returns コピーされた盤面状態
  */
 export function copyBoard(board: BoardState): BoardState {
-  // プロファイリング: 盤面コピー回数をカウント
-  incrementBoardCopies();
   return board.map((row: StoneColor[]) => [...row]);
 }
 
@@ -85,7 +81,7 @@ export function copyBoard(board: BoardState): BoardState {
  * 指定方向に連続する石の数をカウント
  * @returns 連続する石の数
  */
-export function countStones(
+function countStones(
   board: BoardState,
   row: number,
   col: number,
@@ -110,7 +106,7 @@ export function countStones(
  * 指定位置に石を置いた場合の連続数を取得（両方向）
  * @returns 両方向の連続数合計
  */
-export function getLineLength(
+function getLineLength(
   board: BoardState,
   row: number,
   col: number,
@@ -140,7 +136,7 @@ export function getLineLength(
  * - 黒: ちょうど 5（6 以上は長連＝禁手なので五ではない）
  * - 白: 5 以上（白に長連の制限は無い＝長連も勝ち）
  *
- * 「五」の定義の SSoT（issue #125）。`checkFive` / `checkFiveBit`（LineTable 版）/
+ * 「五」の定義の SSoT（issue #125）。`checkFive` /
  * `collectLineFivePoints`（受け点列挙）はすべてこの述語を経由すること。
  * Zig 側の SSoT は `zig/src/forbidden.zig` の `isFiveLength`。
  *

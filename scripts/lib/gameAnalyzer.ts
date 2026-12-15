@@ -215,15 +215,12 @@ interface VcfResult {
  */
 function detectVcfWin(
   moves: MoveAnalysis[],
-  winner: "A" | "B" | "draw",
+  winnerColor: "black" | "white" | null,
   reason: string,
 ): VcfResult | null {
-  if (winner === "draw" || reason !== "five") {
+  if (winnerColor === null || reason !== "five") {
     return null;
   }
-
-  // 勝者の色を特定（A=黒先手、B=白後手）
-  const winnerColor = winner === "A" ? "black" : "white";
 
   // 最後の手から遡る
   let vcfStartIndex: number | null = null;
@@ -331,6 +328,14 @@ function detectVcfForbidden(moves: MoveAnalysis[]): VcfResult | null {
   return null;
 }
 
+/** 勝者の石の色（引き分けは null）。A の色は `isABlack` で決まる。 */
+export function winnerColorOf(game: BenchGameResult): "black" | "white" | null {
+  if (game.winner === "draw") {
+    return null;
+  }
+  return (game.winner === "A") === game.isABlack ? "black" : "white";
+}
+
 /**
  * 1対局を分析
  */
@@ -361,10 +366,10 @@ export function analyzeGame(
   }
 
   // 四追い勝ち（VCF）の検出
-  const vcfResult = detectVcfWin(moves, game.winner, game.reason);
+  const winnerColor = winnerColorOf(game);
+  const vcfResult = detectVcfWin(moves, winnerColor, game.reason);
   if (vcfResult !== null) {
     // VCF開始手以降にタグを付与
-    const winnerColor = game.winner === "A" ? "black" : "white";
     for (let i = vcfResult.startIndex; i < moves.length; i++) {
       const move = moves[i];
       if (

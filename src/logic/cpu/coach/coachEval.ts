@@ -12,6 +12,11 @@
  *
  * 手順 1・2 は着手前の盤だけで決まるので、プレイヤーの考慮中に先に走らせられる
  * （`precomputeCoachEval`。§3.5）。
+ *
+ * 入口（`executeCoachEval` / `precomputeCoachEval` / `findOpponentLineFrom`）は、
+ * ノード時計（`COACH_NODE_CLOCK`）の中で走る。上限の ms はノード数に換算され、
+ * 予算の配分に使う経過時間も `engine.now()`（ノード数から作る）で測るので、結果は
+ * 盤面だけで決まる。壁時計（`performance.now()`）をここで読まないこと。
  */
 
 import type {
@@ -61,6 +66,7 @@ import {
   COACH_DEFENSE_MAX_CANDIDATES,
   COACH_FIRST_MOVE_CHECK_MS,
   COACH_MIN_LOSS_CHECK_MS,
+  COACH_NODE_CLOCK,
   COACH_NEARBY_DEFENSE_MIN_MS,
   COACH_NEARBY_DEFENSE_SHARE_MS,
   COACH_OPPONENT_TREE_OPTIONS,
@@ -133,12 +139,12 @@ function vctTreeFrom(
   engine: WasmSearchEngine,
   source: "direct" | "first-move",
 ): ForcedWinNode | undefined {
-  const deadline = performance.now() + (COACH_WIN_TREE_LIMITS.timeLimit ?? 0);
+  const deadline = engine.now() + (COACH_WIN_TREE_LIMITS.timeLimit ?? 0);
   const limits = (capMs = Infinity): VCTSearchOptions => ({
     ...COACH_WIN_TREE_LIMITS,
     timeLimit: Math.max(
       1,
-      Math.floor(Math.min(capMs, deadline - performance.now())),
+      Math.floor(Math.min(capMs, deadline - engine.now())),
     ),
   });
   const usable = (
@@ -165,7 +171,7 @@ function vctTreeFrom(
   const [first, second] =
     source === "direct" ? [direct, fromFirstMove] : [fromFirstMove, direct];
   const tree = first(COACH_WIN_TREE_FIRST_MS);
-  return tree || performance.now() >= deadline ? tree : second();
+  return tree || engine.now() >= deadline ? tree : second();
 }
 
 /**
@@ -189,6 +195,18 @@ export function findOpponentLineFrom(
   opponentColor: Color,
   engine: WasmSearchEngine,
   limits: ReplyLineLimits = COACH_REPLY_LINE_LIMITS,
+): CoachOpponentWin | null {
+  return engine.withNodeClock(COACH_NODE_CLOCK, () =>
+    opponentLineFrom(board, reply, opponentColor, engine, limits),
+  );
+}
+
+function opponentLineFrom(
+  board: BoardState,
+  reply: Position,
+  opponentColor: Color,
+  engine: WasmSearchEngine,
+  limits: ReplyLineLimits,
 ): CoachOpponentWin | null {
   const vcf = wasmFindVCFSequenceFromFirstMove(
     engine,
@@ -255,10 +273,22 @@ export function findOpponentLineFrom(
  * すぐ後に出すため（自分の詰みの探索は数秒かかることがある）。
  *
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
- * @param replyLimits 相手の手の確認の上限（テストで、負荷による時間切れを避ける
- *   ために変えられる）
+ * @param replyLimits 相手の手の確認の上限（テストで、予算を大きく取るために
+ *   変えられる）
  */
 export function precomputeCoachEval(
+  board: BoardState,
+  color: Color,
+  engine: WasmSearchEngine,
+  reply?: Position,
+  replyLimits?: ReplyLineLimits,
+): CoachPrecomputeResult {
+  return engine.withNodeClock(COACH_NODE_CLOCK, () =>
+    precompute(board, color, engine, reply, replyLimits),
+  );
+}
+
+function precompute(
   board: BoardState,
   color: Color,
   engine: WasmSearchEngine,
@@ -462,7 +492,7 @@ function timedLossCheck(
   }
   // 追い詰めは、検出（手順 4）と同じ深さで、反撃の四で崩れるかもしれない手順も
   // 捨てずに探す（`defenseVctOptionsFor`）。見つかれば受けにならないとみなす。
-  const startedAt = performance.now();
+  const startedAt = engine.now();
   const vct = wasmFindVCTSequence(
     engine,
     board,
@@ -475,7 +505,7 @@ function timedLossCheck(
       sequence: vct.sequence,
     };
   }
-  return isInconclusive(performance.now() - startedAt, defenseVctMs(ms))
+  return isInconclusive(engine.now() - startedAt, defenseVctMs(ms))
     ? "unknown"
     : "none";
 }
@@ -530,8 +560,8 @@ function defenseHolds(
       );
     }
     const canFollowUp = depth < FOUR_DEFENSE_MAX_DEPTH;
-    const startedAt = performance.now();
-    const remainingMs = (): number => shareMs - (performance.now() - startedAt);
+    const startedAt = engine.now();
+    const remainingMs = (): number => shareMs - (engine.now() - startedAt);
     return withStone(board, four.block, opponentColor, () => {
       if (fivePoints(board, opponentColor).length > 0) {
         return false;
@@ -631,8 +661,8 @@ function findSafeDefense(
   budgetMs: number,
 ): Position | null {
   const stoneCount = countStones(board);
-  const startedAt = performance.now();
-  const remainingMs = (): number => budgetMs - (performance.now() - startedAt);
+  const startedAt = engine.now();
+  const remainingMs = (): number => budgetMs - (engine.now() - startedAt);
 
   const isSafe = (candidate: Position, shareMs: number): boolean =>
     defenseHolds(board, candidate, color, stoneCount, engine, shareMs);
@@ -708,8 +738,8 @@ function opponentVctTree(
  * @param board 着手前の盤面（探索中に一時的に石を置くが、戻して返す）
  * @param played 実手（`board` 上では空点）
  * @param precomputed 先読みの結果。無ければ手順 1 から走る（結果は同じ）
- * @param defenseBudgetMs 受けの検査（手順 5）の予算。テストで、負荷による時間切れを
- *   避けるために変えられる
+ * @param defenseBudgetMs 受けの検査（手順 5）の予算。テストで、予算を大きく取る
+ *   ために変えられる
  */
 export function executeCoachEval(
   board: BoardState,
@@ -719,7 +749,20 @@ export function executeCoachEval(
   precomputed?: CoachPrecomputeResult,
   defenseBudgetMs = COACH_DEFENSE_BUDGET_MS,
 ): CoachEvalResult {
-  const { ownWin } = precomputed ?? precomputeCoachEval(board, color, engine);
+  return engine.withNodeClock(COACH_NODE_CLOCK, () =>
+    evaluatePlayed(board, color, played, engine, precomputed, defenseBudgetMs),
+  );
+}
+
+function evaluatePlayed(
+  board: BoardState,
+  color: Color,
+  played: Position,
+  engine: WasmSearchEngine,
+  precomputed: CoachPrecomputeResult | undefined,
+  defenseBudgetMs: number,
+): CoachEvalResult {
+  const { ownWin } = precomputed ?? precompute(board, color, engine);
 
   // ── 3. 実手が詰みの手か ──
   if (ownWin) {

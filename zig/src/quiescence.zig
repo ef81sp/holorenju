@@ -160,6 +160,21 @@ pub const ForcedBlock = union(enum) {
 /// ビットボードで、自石 4 個・空点 1 個の 5 マス窓を持つラインだけを調べる。自石が 4 個未満の
 /// ラインは popcount で飛ばすので、ほとんどの局面で 88 ラインの popcount で終わる。
 /// bitboard 同期済み前提（探索中は `incremental_eval` が同期を保つ）。
+/// 静止探索の強制受け。`forcedBlockOrLoss`（直前手が作った四）に加え、直前手以外の
+/// 相手の四（放置された止め四）も受けを強制する。相手の五点がちょうど 1 つならそこが受け、
+/// 受け点が `color` の禁手なら負け。五点が 2 つ以上（活四・四四）の判定は呼び出し側が先に行う。
+pub fn forcedReply(cells: []Cell, color: Cell, last_move: ?Position) ForcedBlock {
+    const by_last = forcedBlockOrLoss(cells, color, last_move);
+    if (by_last != .none) return by_last;
+    const fp = collectFivePoints(cells, color.opposite(), 2);
+    if (fp.count != 1) return .none;
+    const cell = fp.cells[0];
+    const row: u8 = cell / BOARD_SIZE;
+    const col: u8 = cell % BOARD_SIZE;
+    if (!forbidden.isPlayable(cells, row, col, color)) return .forced_loss;
+    return .{ .block = .{ .row = row, .col = col } };
+}
+
 pub fn countFivePoints(cells: []const Cell, color: Cell, comptime limit: u8) u8 {
     return collectFivePoints(cells, color, limit).count;
 }
@@ -418,8 +433,8 @@ pub fn quiescenceSearchTraced(
 ///   両経路（手順前後で直前手が違う）で到達すると、stand-pat 適用の有無が違う値が同じ
 ///   エントリに混ざる。#142 の `forced_loss` から続く既存の構造。対処案は forced のとき
 ///   固定キーを XOR してエントリを分けること。
-/// - (b) `forcedBlockOrLoss` は**直前手が作った四**だけを見る。q の根の一段手前で放置された
-///   四（直前手以外の四）は `.none` になり、stand-pat が許される。
+/// - (b) 解消済み（2026-12-14）: 直前手以外の四（放置された止め四）も `forcedReply` で
+///   強制受けにする。
 /// - (c) `.unstoppable`（活四）は `.none` に落ちるので stand-pat を許す。四四（受け点が 2 つ）は
 ///   `getFourDefensePosition` が受け 1 点に畳むので、受かる前提で 1 手進む。
 /// - (d) 相手の四に直面しつつ自分に五がある局面でも、五ではなく受けた後の値を返す
@@ -526,7 +541,7 @@ pub fn quiescenceSearch(
         return if (current_color == perspective) -scores.FIVE else scores.FIVE;
     }
 
-    const forced = forcedBlockOrLoss(cells, current_color, last_move);
+    const forced = forcedReply(cells, current_color, last_move);
     if (forced == .forced_loss) {
         // トレース時のみ stand-pat を取る（通常経路では評価しない＝不変）
         if (tr) |t| t.leaf(.forced_loss, incremental_eval.getEvaluation(cells, perspective, eval_opts));
@@ -1681,4 +1696,41 @@ test "forced block: stand-pat がウィンドウ外でも打ち切らず受け�
     // beta 側も同様（beta = stand_pat_root。旧実装は beta を更新して子に渡すだけで値は同じ経路）
     const windowed_hi = runQuiescenceWindow(&cells, false, .{ .row = 7, .col = 6 }, MAX_QUIESCENCE_DEPTH, -scores.INFINITY, stand_pat_root);
     try std.testing.expectEqual(after_block, windowed_hi);
+}
+
+// === 既知の限界 (b): 直前手以外の四も強制受けにする ===
+
+test "forcedReply: 直前手が四でなくても、相手の放置された止め四は強制受け" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupWhiteBlockedFourRow7(&cells); // 白 D8..G8（C8 は黒）、五点は H8 だけ
+    cells[0] = .white; // 白の直前手は四と無関係な A15
+    bitboard.initFromCells(&cells);
+
+    // 直前手だけを見る従来の判定では強制受けにならない
+    try std.testing.expectEqual(ForcedBlock.none, forcedBlockOrLoss(&cells, .black, .{ .row = 0, .col = 0 }));
+    try std.testing.expectEqual(
+        ForcedBlock{ .block = .{ .row = 7, .col = 7 } },
+        forcedReply(&cells, .black, .{ .row = 0, .col = 0 }),
+    );
+}
+
+test "forcedReply: 放置された止め四の受け点が黒の禁手なら負け" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    setupWhiteBlockedFourRow7(&cells);
+    setupBlackDoubleFourAt77(&cells);
+    cells[0] = .white;
+    bitboard.initFromCells(&cells);
+
+    try std.testing.expectEqual(ForcedBlock.forced_loss, forcedReply(&cells, .black, .{ .row = 0, .col = 0 }));
+    try std.testing.expectEqual(-scores.FIVE, runQuiescenceAsBlack(&cells, .{ .row = 0, .col = 0 }));
+}
+
+test "forcedReply: 相手に四が無ければ none" {
+    ll.init();
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    cells[7 * BOARD_SIZE + 7] = .white;
+    bitboard.initFromCells(&cells);
+    try std.testing.expectEqual(ForcedBlock.none, forcedReply(&cells, .black, .{ .row = 7, .col = 7 }));
 }

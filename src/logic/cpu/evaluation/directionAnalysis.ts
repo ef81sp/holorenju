@@ -15,7 +15,6 @@ import {
 import {
   type DirectionPattern,
   type EndState,
-  type PatternScoreDetail,
   type PatternType,
   PATTERN_SCORES,
 } from "./patternScores";
@@ -120,9 +119,8 @@ export function analyzeDirection(
  * Zig 側の対は `zig/src/patterns.zig` の `getPatternScore`。
  * パリティテスト: `patternScoreParity.wasm.test.ts`
  *
- * ⚠️ **本番探索からの消費者はゼロ**（探索は WASM 専用）。live な呼び出し元は
- * `lineTable/lineScan.ts` のテーブル構築とテストのみで、実質 Zig 実装のパリティ用
- * 参照実装として残っている（#43 の死蔵棚卸し候補）。
+ * ⚠️ **本番探索からの消費者はゼロ**（探索は WASM 専用）。呼び出し元はテストのみで、
+ * 実質 Zig 実装のパリティ用参照実装として残っている。
  *
  * @param pattern パターン分析結果
  * @param color 石の色（黒の長連を五から除外するために必要）
@@ -171,20 +169,6 @@ export function getPatternScore(
     default:
       return 0;
   }
-}
-
-/**
- * 中央からの距離に基づくボーナスを計算
- * 中央（7,7）に近いほど高いスコア
- */
-export function getCenterBonus(row: number, col: number): number {
-  const centerRow = 7;
-  const centerCol = 7;
-  const distance = Math.abs(row - centerRow) + Math.abs(col - centerCol);
-  // 最大距離は14（角から中央）、距離が近いほど高スコア
-  return Math.round(
-    Math.max(0, PATTERN_SCORES.CENTER_BONUS * (14 - distance)) / 14,
-  );
 }
 
 /**
@@ -257,19 +241,3 @@ export const DEFENSE_MULTIPLIERS = {
   /** 止め二: 無視可能 */
   two: 0.1,
 } as const;
-
-/**
- * 防御倍率を適用
- */
-export function applyDefenseMultiplier(
-  detail: PatternScoreDetail,
-  multiplier = 0.5,
-): PatternScoreDetail {
-  return {
-    base: Math.round(detail.base * multiplier),
-    diagonalBonus: Math.round(detail.diagonalBonus * multiplier),
-    final: Math.round(detail.final * multiplier),
-    preMultiplier: detail.final, // 倍率前の値（斜めボーナス込み）
-    multiplier,
-  };
-}

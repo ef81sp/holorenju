@@ -321,30 +321,51 @@ pub fn checkOpenPattern(cells: []const Cell, row: u8, col: u8, dir_index: u8, co
     };
 }
 
+/// 各マスから 8 方向（`DIRECTIONS_8` 順）に盤端まで何マス進めるか
+pub const EDGE_STEPS_8: [BOARD_SIZE * BOARD_SIZE][8]u8 = blk: {
+    @setEvalBranchQuota(20_000);
+    var table: [BOARD_SIZE * BOARD_SIZE][8]u8 = undefined;
+    for (0..BOARD_SIZE) |r| {
+        for (0..BOARD_SIZE) |c| {
+            for (DIRECTIONS_8, 0..) |d, k| {
+                const by_row: u8 = if (d.dr > 0) BOARD_SIZE - 1 - r else if (d.dr < 0) r else BOARD_SIZE;
+                const by_col: u8 = if (d.dc > 0) BOARD_SIZE - 1 - c else if (d.dc < 0) c else BOARD_SIZE;
+                table[r * BOARD_SIZE + c][k] = @min(by_row, by_col);
+            }
+        }
+    }
+    break :blk table;
+};
+
+/// `DIRECTIONS_8` の 1 歩をセル index の差にしたもの
+pub const STRIDE_8: [8]i16 = blk: {
+    var strides: [8]i16 = undefined;
+    for (DIRECTIONS_8, 0..) |d, k| strides[k] = @as(i16, d.dr) * BOARD_SIZE + d.dc;
+    break :blk strides;
+};
+
+/// (row, col) から `dir8` 方向に `color` が何個続くか（(row, col) 自身は数えない）
+inline fn runLength(cells: []const Cell, row: u8, col: u8, dir8: usize, color: Cell) u8 {
+    const start: i16 = @as(i16, row) * BOARD_SIZE + col;
+    const max = EDGE_STEPS_8[@as(usize, @intCast(start))][dir8];
+    const stride = STRIDE_8[dir8];
+    var n: u8 = 0;
+    var idx = start;
+    while (n < max) {
+        idx += stride;
+        if (cells[@intCast(idx)] != color) break;
+        n += 1;
+    }
+    return n;
+}
+
 /// getLineLength: 指定方向の連続数（仮置きなし、既にある石を数える）
+///
+/// 盤端までの歩数を表で引き、セル index を 1 歩ずつ進めて数える（行・列の範囲検査を
+/// 毎歩行う旧実装 `getLineLengthReference` と結果は同一。一致は乱数局面のテストで固定）。
 pub fn getLineLength(cells: []const Cell, row: u8, col: u8, dir_index: u8, color: Cell) u8 {
-    const dir1 = DIRECTIONS_8[dir_index];
-    const dir2 = DIRECTIONS_8[(dir_index + 4) % 8];
-
-    var count1: u8 = 0;
-    var r1: i16 = @as(i16, row) + dir1.dr;
-    var c1: i16 = @as(i16, col) + dir1.dc;
-    while (board_mod.isValid(r1, c1) and cells[@intCast(@as(u16, @intCast(r1)) * BOARD_SIZE + @as(u16, @intCast(c1)))] == color) {
-        count1 += 1;
-        r1 += dir1.dr;
-        c1 += dir1.dc;
-    }
-
-    var count2: u8 = 0;
-    var r2: i16 = @as(i16, row) + dir2.dr;
-    var c2: i16 = @as(i16, col) + dir2.dc;
-    while (board_mod.isValid(r2, c2) and cells[@intCast(@as(u16, @intCast(r2)) * BOARD_SIZE + @as(u16, @intCast(c2)))] == color) {
-        count2 += 1;
-        r2 += dir2.dr;
-        c2 += dir2.dc;
-    }
-
-    return count1 + count2 + 1;
+    return runLength(cells, row, col, dir_index, color) +
+        runLength(cells, row, col, (dir_index + 4) % 8, color) + 1;
 }
 
 /// checkStraightFour: 達四点に仮置きして、その方向の四が達四かどうかを検証
@@ -793,4 +814,57 @@ test "checkStraightFour basic" {
     cells[7 * BOARD_SIZE + 7] = .black;
     // (7,8) に仮置きすると dir_index=2 で四連になる → 達四
     try std.testing.expect(checkStraightFour(&cells, 7, 8, 2, .black));
+}
+
+/// `getLineLength` の旧実装（一致テスト用）
+fn getLineLengthReference(cells: []const Cell, row: u8, col: u8, dir_index: u8, color: Cell) u8 {
+    const dir1 = DIRECTIONS_8[dir_index];
+    const dir2 = DIRECTIONS_8[(dir_index + 4) % 8];
+
+    var count1: u8 = 0;
+    var r1: i16 = @as(i16, row) + dir1.dr;
+    var c1: i16 = @as(i16, col) + dir1.dc;
+    while (board_mod.isValid(r1, c1) and cells[@intCast(@as(u16, @intCast(r1)) * BOARD_SIZE + @as(u16, @intCast(c1)))] == color) {
+        count1 += 1;
+        r1 += dir1.dr;
+        c1 += dir1.dc;
+    }
+
+    var count2: u8 = 0;
+    var r2: i16 = @as(i16, row) + dir2.dr;
+    var c2: i16 = @as(i16, col) + dir2.dc;
+    while (board_mod.isValid(r2, c2) and cells[@intCast(@as(u16, @intCast(r2)) * BOARD_SIZE + @as(u16, @intCast(c2)))] == color) {
+        count2 += 1;
+        r2 += dir2.dr;
+        c2 += dir2.dc;
+    }
+
+    return count1 + count2 + 1;
+}
+
+test "getLineLength: 表引きの実装は旧実装と完全一致（乱数局面の全点・全方向・全色）" {
+    var prng = std.Random.DefaultPrng.init(0x11e_1e6);
+    const rand = prng.random();
+    var cells: [BOARD_SIZE * BOARD_SIZE]Cell = undefined;
+    var long_runs: u32 = 0;
+    for (0..1000) |_| {
+        const density = rand.intRangeAtMost(u8, 20, 80);
+        for (&cells) |*c| {
+            const x = rand.uintLessThan(u8, 100);
+            c.* = if (x < density) .black else if (x < density + (100 - density) / 2) .white else .empty;
+        }
+        for (0..BOARD_SIZE) |r| {
+            for (0..BOARD_SIZE) |c| {
+                for (0..4) |d| {
+                    for ([_]Cell{ .black, .white, .empty }) |color| {
+                        const want = getLineLengthReference(&cells, @intCast(r), @intCast(c), @intCast(d), color);
+                        const got = getLineLength(&cells, @intCast(r), @intCast(c), @intCast(d), color);
+                        try std.testing.expectEqual(want, got);
+                        if (got >= 5) long_runs += 1;
+                    }
+                }
+            }
+        }
+    }
+    try std.testing.expect(long_runs > 10000);
 }

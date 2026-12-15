@@ -32,9 +32,7 @@ describe("mergeDifficultyParams", () => {
   it("evaluationOptions は浅くマージされ、base 側のキーは保持される", () => {
     const base = makeBaseParams();
     const merged = mergeDifficultyParams(base, {
-      evaluationOptions: { evalBasis: "prospect" } as Partial<
-        DifficultyParams["evaluationOptions"]
-      >,
+      evaluationOptions: { evalBasis: "prospect" },
     });
 
     expect(merged.evaluationOptions.evalBasis).toBe("prospect");

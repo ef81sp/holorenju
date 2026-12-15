@@ -119,7 +119,6 @@
 ### 現在の実装
 
 - `src/logic/cpu/opening.ts` で珠型パターンをハードコード
-- `JUSHU_EVALUATION` で珠型ごとの評価値を定義（未使用）
 - 4手目以降はMinimax探索に移行
 
 ### 改善の方向性

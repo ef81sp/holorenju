@@ -27,6 +27,7 @@ import type { BoardState, Position } from "../src/types/game.ts";
 import type { BridgeCustomParams } from "./lib/match.ts";
 import type { EngineParamsSnapshot } from "./lib/workerTelemetry.ts";
 
+import { TTContinuity } from "../src/logic/cpu/wasm/ttContinuity.ts";
 import { fingerprintEvalWeights } from "./lib/bridgeWorkerProtocol.ts";
 import {
   checkDeterministicSupport,
@@ -85,6 +86,11 @@ interface BridgeWorkerData {
    * commit-bench で再検証するための実行時レバー。
    */
   threatProbeEnabled?: boolean;
+  /**
+   * 置換表を手をまたいで残す（前回の探索の続きの局面のときだけ。`TTContinuity`）。
+   * 未指定/false は従来どおり毎手クリア。
+   */
+  keepTT?: boolean;
   /**
    * #128: ハング診断用の生存信号チャネル（SharedArrayBuffer）。
    * 指定されると wasm の `getTimestampMsExternal` 呼び出しを計上し、
@@ -278,7 +284,9 @@ async function loadWasmFromWorktree(
 function createWasmSearchHandler(
   wasm: WasmModuleExports,
   searchFeatures: number | undefined,
+  keepTT: boolean,
 ): WasmSearchHandler {
+  const ttContinuity = new TTContinuity();
   const statsBufferLength =
     typeof wasm.getStatsBufferLength === "function"
       ? wasm.getStatsBufferLength()
@@ -290,7 +298,11 @@ function createWasmSearchHandler(
       params: DifficultyParams,
     ): FindBestMoveResult {
       boardStateToWasm(wasm, board);
-      wasm.ttClear();
+      // 対局の初手・新しい対局では続きにならないので必ずクリアされる（決定性を保つ）
+      const continues = ttContinuity.next(board, color, "bench");
+      if (!(keepTT && continues)) {
+        wasm.ttClear();
+      }
       const evalFlags = params.evaluationOptions
         ? encodeEvalOptionsForWasm(params.evaluationOptions)
         : 0;
@@ -624,7 +636,11 @@ async function main(): Promise<void> {
   }
 
   if (wasm) {
-    wasmHandler = createWasmSearchHandler(wasm, searchFeatures);
+    wasmHandler = createWasmSearchHandler(
+      wasm,
+      searchFeatures,
+      data.keepTT === true,
+    );
     if (deterministic) {
       // checkDeterministicSupport 通過済み＝export は存在する
       wasm.setDeterministicMode!(1);

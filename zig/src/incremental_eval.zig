@@ -13,7 +13,7 @@ const BOARD_SIZE = board_mod.BOARD_SIZE;
 const CELL_COUNT = board_mod.CELL_COUNT;
 const DIRECTIONS = board_mod.DIRECTIONS;
 
-const VERIFY_INCREMENTAL = @import("builtin").mode == .Debug;
+const VERIFY_INCREMENTAL = std.debug.runtime_safety;
 
 /// 石ごとのキャッシュエントリ
 const StoneEntry = struct {
@@ -23,6 +23,8 @@ const StoneEntry = struct {
     pending_four_penalty: i32 = 0,
     color: Cell = .empty,
 };
+
+const CellSet = std.bit_set.IntegerBitSet(CELL_COUNT);
 
 /// 色ごとの集計値
 const ColorAggregates = struct {
@@ -44,6 +46,9 @@ pub const IncrementalEvalState = struct {
     /// `computeLinePotential` の総和で、`placeStone`/`removeStone` で影響 4 ラインを差分更新。
     line_potential_black: i32 = 0,
     line_potential_white: i32 = 0,
+    /// 三の有効性が禁手判定に依存する石（`StonePatternsResult.forbidden_dependent`）。
+    /// 遠くの石で延び点の禁手が変わり得るので、placeStone/removeStone のたびに再評価する。
+    forbidden_dependent: CellSet = CellSet.initEmpty(),
 
     fn aggregatesFor(self: *IncrementalEvalState, color: Cell) *ColorAggregates {
         return switch (color) {
@@ -82,10 +87,12 @@ pub const IncrementalEvalState = struct {
 
         if (color == .empty) {
             self.cache[idx] = .{};
+            self.forbidden_dependent.unset(idx);
             return;
         }
 
         const result = patterns.evaluateStonePatternsLightOnCells(cells, row, col, color);
+        self.forbidden_dependent.setValue(idx, result.forbidden_dependent);
         var adjusted_score = result.score;
 
         if (result.active_direction_count >= 2 and self.connectivity_bonus > 0) {
@@ -197,6 +204,18 @@ pub fn collectAffectedPositions(cells: []const Cell, row: u8, col: u8, buf: *[41
     return count;
 }
 
+/// 三の有効性が禁手判定に依存する石を再評価する（`IncrementalEvalState.forbidden_dependent`）。
+/// 影響範囲（4 ライン × 距離 5）で再評価済みの石も含むが、再評価は冪等なので結果は変わらない。
+fn refreshForbiddenDependent(cells: []Cell) void {
+    var it = eval_state.forbidden_dependent.iterator(.{});
+    while (it.next()) |i| {
+        const idx: u16 = @intCast(i);
+        eval_state.subtractFromAggregates(idx);
+        eval_state.reEvaluateStone(idx, cells);
+        eval_state.addToAggregates(idx);
+    }
+}
+
 /// 石を配置し、影響範囲を差分更新（active_eval_basis に応じて legacy 集計 or
 /// prospect.ProspectState のどちらか一方のみ更新する。cells/bitboard の更新は
 /// 基底に関わらず必須のためどちらの分岐にも含まれる）。
@@ -238,6 +257,7 @@ pub fn placeStone(cells: []Cell, row: u8, col: u8, color: Cell) void {
                 eval_state.reEvaluateStone(idx, cells);
                 eval_state.addToAggregates(idx);
             }
+            refreshForbiddenDependent(cells);
         },
         .prospect => {
             // 盤面更新（prospect.updateOnPlace は更新済みの cells/bitboard を前提とする）
@@ -279,6 +299,7 @@ pub fn removeStone(cells: []Cell, row: u8, col: u8) void {
 
             // 除去石のキャッシュをクリア
             eval_state.cache[self_idx] = .{};
+            eval_state.forbidden_dependent.unset(self_idx);
 
             // 残存石を re-eval & add（除去石は skip）
             for (buf[0..affected_count]) |idx| {
@@ -286,6 +307,7 @@ pub fn removeStone(cells: []Cell, row: u8, col: u8) void {
                 eval_state.reEvaluateStone(idx, cells);
                 eval_state.addToAggregates(idx);
             }
+            refreshForbiddenDependent(cells);
         },
         .prospect => {
             // 盤面更新（prospect.updateOnRemove は更新済みの cells/bitboard を前提とする）
@@ -763,4 +785,46 @@ test "eval_basis=.prospect のとき placeStone/removeStone は legacy 集計(ev
     // placeStone/removeStone を経ても legacy 集計は無傷（stone_count が増減しない）
     try std.testing.expectEqual(@as(u16, 0), eval_state.black.stone_count);
     try std.testing.expectEqual(@as(u16, 0), eval_state.white.stone_count);
+}
+
+test "禁手で三の有効性が変わる遠くの石: 差分更新でも全体評価と一致する" {
+    // 黒 B6 の跳び三（B6 _ D8 E9）は延び点 C7 が禁手でないときだけ有効。黒 E7 を置くと
+    // C7 が四四の禁手になるが、E7 は B6 の 4 ライン上にないので、影響範囲の再評価からは漏れていた。
+    const rows = [_][]const u8{
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "....X.X.OOXO...",
+        "..OXOOOX.......",
+        ".....XXOOX.....",
+        ".X..OXXXXO.....",
+        "....O.OXO......",
+        "....O.OXX......",
+        "........XO.....",
+        ".......O.X.....",
+        "...............",
+    };
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    for (rows, 0..) |rw, r| for (rw, 0..) |ch, c| {
+        cells[r * 15 + c] = switch (ch) {
+            'X' => .black,
+            'O' => .white,
+            else => .empty,
+        };
+    };
+    const opts = evaluate.EvalOptions{
+        .enable_leaf_mise = false,
+        .last_mover_is_perspective = .unset,
+        .single_four_penalty_multiplier = 100,
+        .connectivity_bonus = scores.CONNECTIVITY_BONUS,
+    };
+    initFromBoard(&cells, .{ .connectivity_bonus = opts.connectivity_bonus });
+    // E7 = row 8, col 4
+    placeStone(&cells, 8, 4, .black);
+    try std.testing.expectEqual(evaluate.evaluateBoardOnCells(&cells, .black, opts), getEvaluationLegacy(&cells, .black, opts));
+    removeStone(&cells, 8, 4);
+    try std.testing.expectEqual(evaluate.evaluateBoardOnCells(&cells, .black, opts), getEvaluationLegacy(&cells, .black, opts));
 }

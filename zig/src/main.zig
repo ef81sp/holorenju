@@ -24,9 +24,6 @@ export fn add(a: i32, b: i32) i32 {
 export fn boardInit() void {
     board.boardInit();
 }
-export fn boardGet(row: u8, col: u8) u8 {
-    return board.boardGet(row, col);
-}
 export fn boardSet(row: u8, col: u8, value: u8) void {
     board.boardSet(row, col, value);
 }
@@ -38,9 +35,6 @@ export fn analyzeDirection(row: u8, col: u8, dr: i8, dc: i8, color: u8) u32 {
 }
 
 // Pattern exports
-export fn evaluateDirectionScores(row: u8, col: u8, color: u8) i32 {
-    return patterns.evaluateDirectionScores(row, col, color);
-}
 export fn wasmGetPatternScore(count: u8, end1: u8, end2: u8, color: u8) i32 {
     return patterns.wasmGetPatternScore(count, end1, end2, color);
 }
@@ -113,49 +107,6 @@ export fn extractProspectFeatures(perspective: u8, stm_is_perspective: u8) u32 {
 }
 export fn wasmGetPatternType(count: u8, end1: u8, end2: u8, color: u8) u8 {
     return patterns.wasmGetPatternType(count, end1, end2, color);
-}
-
-// === パリティテスト用 export（#21）===
-// TS (renjuRules/patterns.ts, forbiddenMoves.ts) と Zig の連珠判定が一致することを
-// CI で検証するためのオラクル。本番探索からは未使用。詳細: docs/plans/issue-21-forbidden-wasm.md
-//
-// 配置規約: 禁手判定は候補マスが「空き」の状態で呼ぶ（内部で黒を仮置きする）。
-// パターン判定は候補マスに color を「配置済み」で呼ぶ（checkJumpFour が生 cells の
-// 中心を same として読むため）。両規約を本関数内で吸収する。
-//
-// ビットレイアウト（u32）: dir d (0..3) が bit [d*6 .. d*6+5] を占有:
-//   +0 four / +1 open4 / +2 open3 / +3 straightFour / +4 jumpFour / +5 jumpThree
-// 禁手種別 (ForbiddenType 0..3, 黒のみ) は bit 24-25。
-export fn classifyPointWasm(row: u8, col: u8, color: u8) u32 {
-    const c: board.Cell = @enumFromInt(color);
-    var bits: u32 = 0;
-
-    // Phase A: 禁手（候補は空きのまま。黒のみ意味を持つ）
-    if (color == 1) {
-        const ftype = forbidden.checkForbiddenMove(&board.board_cells, row, col);
-        bits |= @as(u32, @intFromEnum(ftype)) << 24;
-    }
-
-    // Phase B: パターン（候補を配置して評価し、最後に復元）
-    const idx = @as(u16, row) * board.BOARD_SIZE + col;
-    const original = board.board_cells[idx];
-    board.board_cells[idx] = c;
-    var dir: u8 = 0;
-    while (dir < 4) : (dir += 1) {
-        const op = jump_patterns.checkOpenPattern(&board.board_cells, row, col, dir, c);
-        const sf = jump_patterns.checkStraightFour(&board.board_cells, row, col, dir, c);
-        const jf = jump_patterns.checkJumpFour(&board.board_cells, row, col, dir, c);
-        const jt = jump_patterns.checkJumpThree(&board.board_cells, row, col, dir, c);
-        const b: u5 = @intCast(dir * 6);
-        bits |= @as(u32, @intFromBool(op.four)) << b;
-        bits |= @as(u32, @intFromBool(op.open4)) << (b + 1);
-        bits |= @as(u32, @intFromBool(op.open3)) << (b + 2);
-        bits |= @as(u32, @intFromBool(sf)) << (b + 3);
-        bits |= @as(u32, @intFromBool(jf)) << (b + 4);
-        bits |= @as(u32, @intFromBool(jt)) << (b + 5);
-    }
-    board.board_cells[idx] = original;
-    return bits;
 }
 
 // 飛び三の達四点（0..1点）を返す。pack: bit0=found, bit8-15=row, bit16-23=col。
@@ -380,6 +331,12 @@ export fn setThreatProbeEnabled(enabled: u8) void {
     minimax.threat_probe_enabled = enabled != 0;
 }
 
+/// 詰み探索（VCF / VCT / ミセ VCF）が数えたノードの累計（u32 で一周する。`vcf.searchedNodes`）。
+/// TS は探索の前後の差を、壁時計の代わりの「使った量」として読む（指導対局の評価）。
+export fn getSearchedNodes() u32 {
+    return @import("vcf.zig").searchedNodes();
+}
+
 /// 決定的探索モードのトグル（ベンチ `--fixed-nodes` 用。既定 false=時間モード、既存挙動不変）。
 ///
 /// true にすると findBestMove は壁時計を一切見ず、時間で縛っていた子探索（事前探索の
@@ -387,11 +344,6 @@ export fn setThreatProbeEnabled(enabled: u8) void {
 /// stats.nodes に計上する。詳細: docs/plans/bench-fixed-nodes-2026-09-06.md、budget.zig。
 export fn setDeterministicMode(enabled: u8) void {
     budget_mod.deterministic_mode = enabled != 0;
-}
-
-/// 現在の決定的モード設定（往復確認用）
-export fn getDeterministicMode() u8 {
-    return if (budget_mod.deterministic_mode) 1 else 0;
 }
 
 /// この wasm が持つ探索機能のビット集合（TS 側の対応判定用）
@@ -809,6 +761,52 @@ export fn isVCTFirstMoveWasm(row: u8, col: u8, color: u8, max_depth: u8, time_li
     const cells = &board.board_cells;
     const move = threats_mod.Position{ .row = row, .col = col };
     return if (vct.isVCTFirstMove(cells, move, cell_color, max_depth, time_limit_ms, max_nodes)) 1 else 0;
+}
+
+// =============================================================================
+// λ2 df-pn（ミセ手を挟む追い詰め。dfpn.zig）
+// =============================================================================
+
+const dfpn = @import("dfpn.zig");
+
+/// λ2 の結果バッファ
+/// [0]: status（0 = 不明, 1 = 証明, 2 = 反証）
+/// [1]: 主手順の長さ
+/// [2..6]: 消費ノード数（u32 LE）
+/// [6..6+len*2]: 主手順の row,col（根の手番から交互）
+var lambda2_buffer: [6 + dfpn.MAX_PV * 2]u8 = .{0} ** (6 + dfpn.MAX_PV * 2);
+
+export fn getLambda2Buffer() [*]u8 {
+    return &lambda2_buffer;
+}
+
+/// `color` の詰みを λ2 で読む。手番は盤の石の数から決まる
+export fn solveLambda2Wasm(color: u8, max_attacks: u8, time_limit_ms: u32, max_nodes: u32) void {
+    const attacker: board.Cell = switch (color) {
+        1 => .black,
+        2 => .white,
+        else => {
+            lambda2_buffer[0] = 0;
+            lambda2_buffer[1] = 0;
+            return;
+        },
+    };
+    const r = dfpn.solve(&board.board_cells, attacker, .{
+        .max_nodes = max_nodes,
+        .time_limit = time_limit_ms,
+        .max_attacks = max_attacks,
+    });
+    lambda2_buffer[0] = switch (r.status) {
+        .unknown => 0,
+        .proven => 1,
+        .disproven => 2,
+    };
+    lambda2_buffer[1] = r.pv_len;
+    std.mem.writeInt(u32, lambda2_buffer[2..6], r.nodes, .little);
+    for (r.pv[0..r.pv_len], 0..) |p, i| {
+        lambda2_buffer[6 + i * 2] = p.row;
+        lambda2_buffer[6 + i * 2 + 1] = p.col;
+    }
 }
 
 fn writeResult(row: u8, col: u8, score: i32, completed_depth: u8, top_candidates: ?*const [search.TOP_CANDIDATES]minimax.MoveScoreEntry, top_candidate_count: u8, exact_mask: u8) void {

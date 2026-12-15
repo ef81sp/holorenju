@@ -141,6 +141,9 @@ interface CliOptions {
    */
   probeEnabledA: boolean;
   probeEnabledB: boolean;
+  /** 置換表を手をまたいで残す（--keep-tt-a/b）。既定 false＝毎手クリア。 */
+  keepTTA: boolean;
+  keepTTB: boolean;
   /**
    * 探索の maxNodes オーバーライド（side 別）。未指定なら difficulty 既定を使う。
    * probe OFF/深さ探索レバーが maxNodes 早期打ち切りに拘束されるのを避け、
@@ -214,6 +217,8 @@ function parseArgs(): CliOptions {
     bookB: false,
     probeEnabledA: true,
     probeEnabledB: true,
+    keepTTA: false,
+    keepTTB: false,
     maxGames: 0,
     openingOffset: 0,
     moveTimeoutMs: 30000,
@@ -284,6 +289,10 @@ function parseArgs(): CliOptions {
       options.probeEnabledA = false;
     } else if (arg === "--probe-off-b") {
       options.probeEnabledB = false;
+    } else if (arg === "--keep-tt-a") {
+      options.keepTTA = true;
+    } else if (arg === "--keep-tt-b") {
+      options.keepTTB = true;
     } else if (arg.startsWith("--max-nodes-a=")) {
       const value = parseInt(arg.slice("--max-nodes-a=".length), 10);
       if (Number.isFinite(value) && value > 0) {
@@ -516,6 +525,8 @@ Options:
   --probe-off-a          A側の脅威プローブを無効化（既定ON）。prospect 基底下で
                          深度向上が Elo に転換するか検証するレバー
   --probe-off-b          B側の脅威プローブを無効化（既定ON）
+  --keep-tt-a            A側で置換表を手をまたいで残す（前回の探索の続きの局面のみ。既定OFF）
+  --keep-tt-b            B側で置換表を手をまたいで残す
   --max-nodes-a=<n>      A側の maxNodes を上書き（既定=difficulty 既定）。
                          probe OFF/深さレバーが maxNodes 早期打ち切りに拘束される
                          のを避け、timeLimit ベースで測るためのレバー
@@ -940,6 +951,11 @@ async function main(): Promise<void> {
     console.log(`threatProbe A: ${options.probeEnabledA ? "ON" : "OFF"}`);
     console.log(`threatProbe B: ${options.probeEnabledB ? "ON" : "OFF"}`);
   }
+  if (options.keepTTA || options.keepTTB) {
+    console.log(
+      `keepTT A: ${options.keepTTA ? "ON" : "OFF"} / B: ${options.keepTTB ? "ON" : "OFF"}`,
+    );
+  }
   if (options.maxNodesA !== undefined || options.maxNodesB !== undefined) {
     console.log(
       `maxNodes A: ${options.maxNodesA ?? "(既定=difficulty)"} / B: ${options.maxNodesB ?? "(既定=difficulty)"}`,
@@ -1009,6 +1025,7 @@ async function main(): Promise<void> {
         evaluationOptions: options.evalOptionsA,
         bookEnabled: options.bookA,
         threatProbeEnabled: options.probeEnabledA,
+        keepTT: options.keepTTA,
         maxNodes: options.maxNodesA,
         maxDepth: options.maxDepthA,
         fixed: resolveFixedNodesParams(fixedNodes.a),
@@ -1018,6 +1035,7 @@ async function main(): Promise<void> {
         evaluationOptions: options.evalOptionsB,
         bookEnabled: options.bookB,
         threatProbeEnabled: options.probeEnabledB,
+        keepTT: options.keepTTB,
         maxNodes: options.maxNodesB,
         maxDepth: options.maxDepthB,
         fixed: resolveFixedNodesParams(fixedNodes.b),
@@ -1038,6 +1056,7 @@ async function main(): Promise<void> {
         evaluationOptions: sp.evaluationOptions,
         bookEnabled: sp.bookEnabled,
         threatProbeEnabled: sp.threatProbeEnabled,
+        keepTT: sp.keepTT,
         // 固定ノードモードでは fixedNodes が maxNodes を決める（--max-nodes との併用は排他済み）
         maxNodes: sp.fixed?.maxNodes ?? sp.maxNodes,
         maxDepth: sp.maxDepth,

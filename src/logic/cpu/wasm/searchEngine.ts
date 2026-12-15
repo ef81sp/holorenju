@@ -19,6 +19,13 @@ import {
   type WireDefense,
   type WireNode,
 } from "./forcedWinTreeWire";
+import {
+  LAMBDA2_STATUS,
+  sideToMove,
+  type Lambda2Options,
+  type Lambda2Result,
+} from "./lambda2";
+import { type NodeClock, nodeClockLimits } from "./nodeClock";
 
 /* eslint-disable no-bitwise -- WASM オプションビットフィールドエンコード */
 
@@ -123,7 +130,7 @@ export interface WasmSearchResultWithCandidates extends WasmSearchResult {
 }
 
 /** quiescence.zig の QCut と同順（@intFromEnum） */
-export const Q_TRACE_CUTS = [
+const Q_TRACE_CUTS = [
   "standpat_cutoff",
   "depth_limit",
   "no_moves",
@@ -158,8 +165,12 @@ export interface QuiescenceTrace {
   cut: QTraceCut;
 }
 
+/** u32 の値の数（一周するカウンタの差を取る）。 */
+const U32_RANGE = 2 ** 32;
+
 export class WasmSearchEngine {
   private readonly wasm: WasmModuleContext;
+  private nodeClock: { clock: NodeClock; origin: number } | null = null;
 
   constructor(wasm: WasmModuleContext) {
     this.wasm = wasm;
@@ -186,6 +197,55 @@ export class WasmSearchEngine {
     }
   }
 
+  /**
+   * `run` の間だけ、詰み探索（VCF / VCT / ミセ VCF）の時間上限をノード数で数える
+   * （`NodeClock`）。予算の配分に使う経過時間（`now`）もノード数から作るので、
+   * 結果は盤面と予算だけで決まる。入れ子では外側の設定を使う。
+   */
+  withNodeClock<T>(clock: NodeClock, run: () => T): T {
+    if (this.nodeClock) {
+      return run();
+    }
+    this.nodeClock = { clock, origin: this.searchedNodes() };
+    try {
+      return run();
+    } finally {
+      this.nodeClock = null;
+    }
+  }
+
+  /**
+   * 予算の配分に使う現在時刻（ms）。ノード時計の中では、時計を立ててから詰み探索が
+   * 数えたノード数を ms に換算した値。外では壁時計（`performance.now()`）。
+   */
+  now(): number {
+    if (!this.nodeClock) {
+      return performance.now();
+    }
+    const { clock, origin } = this.nodeClock;
+    return this.nodesSince(origin) / clock.nodesPerMs;
+  }
+
+  /** 詰み探索が数えたノードの累計（u32 で一周する。差は `nodesSince` で取る）。 */
+  searchedNodes(): number {
+    return this.wasm.getSearchedNodes();
+  }
+
+  /** `searchedNodes()` が `origin` を返したときから、詰み探索が数えたノード数。 */
+  nodesSince(origin: number): number {
+    return (this.searchedNodes() - origin + U32_RANGE) % U32_RANGE;
+  }
+
+  /** 詰み探索 1 回に渡す上限（ノード時計の中ではノード数に換算する）。 */
+  private searchLimits(
+    timeLimitMs: number,
+    maxNodes: number,
+  ): { timeLimitMs: number; maxNodes: number } {
+    return this.nodeClock
+      ? nodeClockLimits(this.nodeClock.clock, timeLimitMs, maxNodes)
+      : { timeLimitMs, maxNodes };
+  }
+
   findBestMove(
     board: BoardState,
     color: "black" | "white",
@@ -210,18 +270,15 @@ export class WasmSearchEngine {
     maxNodes: number,
     evalOptionsFlags = 0,
   ): WasmSearchResult {
-    boardStateToWasm(this.wasm, board);
-    this.wasm.ttClear();
-    this.wasm.findBestMove(
-      colorToWasm(color),
+    return this.search(
+      board,
+      color,
       maxDepth,
       timeLimitMs,
       maxNodes,
-      0,
-      0,
       evalOptionsFlags,
+      true,
     );
-    return this.readResult();
   }
 
   /** TTをクリアせずに探索（PV補完用） */
@@ -231,8 +288,32 @@ export class WasmSearchEngine {
     maxDepth: number,
     timeLimitMs: number,
     maxNodes: number,
+    evalOptionsFlags = 0,
+  ): WasmSearchResult {
+    return this.search(
+      board,
+      color,
+      maxDepth,
+      timeLimitMs,
+      maxNodes,
+      evalOptionsFlags,
+      false,
+    );
+  }
+
+  private search(
+    board: BoardState,
+    color: "black" | "white",
+    maxDepth: number,
+    timeLimitMs: number,
+    maxNodes: number,
+    evalOptionsFlags: number,
+    clearTT: boolean,
   ): WasmSearchResult {
     boardStateToWasm(this.wasm, board);
+    if (clearTT) {
+      this.wasm.ttClear();
+    }
     this.wasm.findBestMove(
       colorToWasm(color),
       maxDepth,
@@ -240,7 +321,7 @@ export class WasmSearchEngine {
       maxNodes,
       0,
       0,
-      0,
+      evalOptionsFlags,
     );
     return this.readResult();
   }
@@ -426,12 +507,13 @@ export class WasmSearchEngine {
     timeLimitMs: number,
     maxNodes: number,
   ): VCFSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCFSequenceWasm(
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
     );
     return this.readVCFSequenceResult();
   }
@@ -447,14 +529,15 @@ export class WasmSearchEngine {
     timeLimitMs: number,
     maxNodes: number,
   ): VCFSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCFSequenceFromFirstMoveWasm(
       firstMove.row,
       firstMove.col,
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
     );
     return this.readVCFSequenceResult();
   }
@@ -469,11 +552,12 @@ export class WasmSearchEngine {
     maxNodes: number,
     collectBranches: boolean,
   ): VCTSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findMiseVCFSequenceWasm(
       colorToWasm(color),
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
       collectBranches ? 1 : 0,
     );
     // Mise-VCF バッファは VCT と同一フォーマット（分岐情報を含む）
@@ -516,12 +600,13 @@ export class WasmSearchEngine {
     maxNodes: number,
     collectBranches: boolean,
   ): VCTSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCTSequenceWasm(
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
       collectBranches ? 1 : 0,
     );
     return this.readVCTSequenceResult();
@@ -541,12 +626,13 @@ export class WasmSearchEngine {
     maxNodes: number,
     collectBranches: boolean,
   ): VCTSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCTSequenceStrictWasm(
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
       collectBranches ? 1 : 0,
     );
     return this.readVCTSequenceResult();
@@ -564,14 +650,15 @@ export class WasmSearchEngine {
     maxNodes: number,
     collectBranches: boolean,
   ): VCTSequenceResult | null {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     this.wasm.findVCTSequenceFromFirstMoveWasm(
       firstMove.row,
       firstMove.col,
       colorToWasm(color),
       maxDepth,
-      timeLimitMs,
-      maxNodes,
+      limits.timeLimitMs,
+      limits.maxNodes,
       collectBranches ? 1 : 0,
     );
     return this.readVCTSequenceResult();
@@ -588,6 +675,7 @@ export class WasmSearchEngine {
     timeLimitMs: number,
     maxNodes: number,
   ): boolean {
+    const limits = this.searchLimits(timeLimitMs, maxNodes);
     boardStateToWasm(this.wasm, board);
     return (
       this.wasm.isVCTFirstMoveWasm(
@@ -595,10 +683,46 @@ export class WasmSearchEngine {
         move.col,
         colorToWasm(color),
         maxDepth,
-        timeLimitMs,
-        maxNodes,
+        limits.timeLimitMs,
+        limits.maxNodes,
       ) === 1
     );
+  }
+
+  /**
+   * λ2 df-pn でミセ手を挟む追い詰めを読む（zig/src/dfpn.zig）
+   *
+   * 手番は盤の石の数から決まる。`color` の番なら初手を探し、相手の番なら
+   * 直前の `color` の手が詰みかを調べる。
+   */
+  solveLambda2(
+    board: BoardState,
+    color: "black" | "white",
+    options: Lambda2Options,
+  ): Lambda2Result {
+    boardStateToWasm(this.wasm, board);
+    this.wasm.solveLambda2Wasm(
+      colorToWasm(color),
+      options.maxAttacks,
+      options.timeLimitMs,
+      options.maxNodes,
+    );
+    const ptr = this.wasm.getLambda2Buffer();
+    const view = new DataView(this.wasm.memory.buffer);
+    const status = LAMBDA2_STATUS[view.getUint8(ptr)] ?? "unknown";
+    const len = view.getUint8(ptr + 1);
+    const nodes = view.getUint32(ptr + 2, true);
+    const sequence: Position[] = [];
+    for (let i = 0; i < len; i++) {
+      sequence.push({
+        row: view.getUint8(ptr + 6 + i * 2),
+        col: view.getUint8(ptr + 6 + i * 2 + 1),
+      });
+    }
+    const rootIsAttacker = sideToMove(board) === color;
+    const firstMove =
+      status === "proven" && rootIsAttacker ? (sequence[0] ?? null) : null;
+    return { status, firstMove, sequence, nodes };
   }
 
   private readVCTSequenceResult(): VCTSequenceResult | null {

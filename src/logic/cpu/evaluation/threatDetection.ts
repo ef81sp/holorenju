@@ -6,10 +6,10 @@
 
 import type { BoardState, Position } from "@/types/game";
 
-import { incrementThreatDetectionCalls } from "@/logic/cpu/profiling/counters";
 import { isValidPosition } from "@/logic/renjuRules";
 
 import type { LineTable } from "../lineTable/lineTable";
+import type { ThreatInfo } from "./patternScores";
 
 import { includesPosition } from "../core/boardUtils";
 import { DIRECTION_INDICES, DIRECTIONS } from "../core/constants";
@@ -25,7 +25,6 @@ import {
 import { checkJumpThree } from "../wasm/patternsAdapter";
 import { analyzeDirection } from "./directionAnalysis";
 import { isValidConsecutiveThree, isValidJumpThree } from "./jumpPatterns";
-import { type ThreatInfo, PATTERN_SCORES } from "./patternScores";
 // #43 PR-6: tactics 再exportハブ廃止に伴い実体(winningPatterns)から直 import。
 import { createsDoubleThree, createsFourThree } from "./winningPatterns";
 
@@ -48,16 +47,6 @@ export function addUniquePositions(
   for (const pos of newPositions) {
     addUniquePosition(positions, pos);
   }
-}
-
-/**
- * 活三とミセ手の両方を止める手が存在するかチェック
- */
-export function hasDefenseThatBlocksBoth(
-  openThrees: Position[],
-  mises: Position[],
-): boolean {
-  return openThrees.some((pos) => includesPosition(mises, pos.row, pos.col));
 }
 
 /**
@@ -128,16 +117,43 @@ export function countThreatDirections(
   return threatCount;
 }
 
+function isColorAt(
+  board: BoardState,
+  row: number,
+  col: number,
+  color: "black" | "white",
+): boolean {
+  return isValidPosition(row, col) && board[row]?.[col] === color;
+}
+
 /**
- * 複数方向脅威ボーナスを計算
+ * 連続三を beyond 側の端へ伸ばした四が達四か（`getOpenThreeDefensePositions` 用）。
  *
- * @param threatCount 脅威がある方向数
- * @returns ボーナススコア
+ * 四の五点は beyond（その一路先 = beyond + (dr,dc)）と反対側の端（その先 = otherBeyond）。
+ * beyond が空きでなければ達四ではない。黒はどちらかの五点の先が黒石なら長連で五にならない。
+ * 白は長連も五（#125）なので空きだけを見る。Zig `threats.extendsToStraightFour` と同じ。
  */
-export function evaluateMultiThreat(threatCount: number): number {
-  return threatCount >= 2
-    ? PATTERN_SCORES.MULTI_THREAT_BONUS * (threatCount - 1)
-    : 0;
+function extendsToStraightFour(
+  board: BoardState,
+  beyond: { row: number; col: number },
+  dr: number,
+  dc: number,
+  otherBeyond: { row: number; col: number },
+  color: "black" | "white",
+): boolean {
+  if (
+    !isValidPosition(beyond.row, beyond.col) ||
+    board[beyond.row]?.[beyond.col] !== null
+  ) {
+    return false;
+  }
+  if (color !== "black") {
+    return true;
+  }
+  return (
+    !isColorAt(board, beyond.row + dr, beyond.col + dc, "black") &&
+    !isColorAt(board, otherBeyond.row, otherBeyond.col, "black")
+  );
 }
 
 /**
@@ -145,7 +161,9 @@ export function evaluateMultiThreat(threatCount: number): number {
  *
  * 夏止め（natsu-dome）: 活三の片端から一つ飛ばしで石を置き、
  * 相手がどちらに伸ばしても止め四にしかならないようにする防御技。
- * 条件: 片側の beyond がブロック（盤端 or 石あり）なら反対側の beyond に配置可能。
+ * 条件: 達四にできる側が片側だけなら、その側の beyond に配置可能。
+ * 片側の beyond がブロック（盤端 or 石あり）のときのほか、黒は空きでも
+ * 長連にしかならない側は達四にできない（J2）。
  */
 export function getOpenThreeDefensePositions(
   board: BoardState,
@@ -189,19 +207,33 @@ export function getOpenThreeDefensePositions(
   const beyondNegR = endNegR - dr;
   const beyondNegC = endNegC - dc;
 
-  const beyondPosOpen =
-    isValidPosition(beyondPosR, beyondPosC) &&
-    board[beyondPosR]?.[beyondPosC] === null;
-  const beyondNegOpen =
-    isValidPosition(beyondNegR, beyondNegC) &&
-    board[beyondNegR]?.[beyondNegC] === null;
+  // beyond が「開いている」= その側の端に伸ばすと達四になる。
+  // 黒は長連が五にならないので、空きでも達四にならない側がある（J2）:
+  //   正側の端に伸ばした四の五点は beyondPos（その先が黒なら長連）と
+  //   負側の端（その先 = beyondNeg が黒なら長連）。どちらかが長連なら達四ではない。
+  const beyondPosOpen = extendsToStraightFour(
+    board,
+    { row: beyondPosR, col: beyondPosC },
+    dr,
+    dc,
+    { row: beyondNegR, col: beyondNegC },
+    color,
+  );
+  const beyondNegOpen = extendsToStraightFour(
+    board,
+    { row: beyondNegR, col: beyondNegC },
+    -dr,
+    -dc,
+    { row: beyondPosR, col: beyondPosC },
+    color,
+  );
 
-  // 両方の beyond がブロック → 夏止め済み、どちらに伸ばしても止め四にしかならない
+  // 両方の beyond が開いていない → 夏止め済み、どちらに伸ばしても止め四にしかならない
   if (!beyondPosOpen && !beyondNegOpen) {
     return [];
   }
 
-  // 片側の beyond がブロック（盤端 or 石あり）なら反対側に夏止め
+  // 片側の beyond が開いていない（盤端・石あり・黒の長連）なら反対側に夏止め
   if (beyondPosOpen && !beyondNegOpen) {
     positions.push({ row: beyondPosR, col: beyondPosC });
   }
@@ -227,7 +259,7 @@ export function getOpenThreeDefensePositions(
  * @param color 石の色
  * @returns 防御位置の配列（跳びの空きマスと両端）
  */
-export function detectJumpThreePattern(
+function detectJumpThreePattern(
   board: BoardState,
   row: number,
   col: number,
@@ -299,9 +331,6 @@ export function detectOpponentThreats(
   board: BoardState,
   opponentColor: "black" | "white",
 ): ThreatInfo {
-  // プロファイリング: 脅威検出回数をカウント
-  incrementThreatDetectionCalls();
-
   const result: ThreatInfo = {
     openFours: [],
     fours: [],

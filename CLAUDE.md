@@ -26,6 +26,7 @@ pnpm build         # 本番ビルド
 
 - **機能開発は `development` ブランチに対してマージする**（feature ブランチは development から切り、PR の base も development）
 - **リリースは development → main へのマージをもって行う**（main への直接の機能マージはしない）
+- **施策ごとに都度 development へマージする**（2026-12-15 制定）。複数の施策を 1 つのブランチ・PR に溜めない。
 
 ### ワークツリー（サブエージェント）
 

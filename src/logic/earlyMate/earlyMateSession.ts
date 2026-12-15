@@ -108,7 +108,7 @@ export function isJustAnswered(session: EarlyMateSession): boolean {
  * 詰ませた直後か（答え合わせ・終了で、1 つ以上詰ませている）。
  * このとき盤は、いま詰ませた詰みの局面のまま。`retryMate` を受け付けるのはこのときだけ。
  */
-export function hasJustMated(session: EarlyMateSession): boolean {
+function hasJustMated(session: EarlyMateSession): boolean {
   return (
     (session.phase === "answered" || session.phase === "done") &&
     session.mateIndex > 0

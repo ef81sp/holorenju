@@ -7,10 +7,11 @@
  * 使用例:
  *   pnpm profile:review "H8 H9 J10 I9 ..." --perspective=white
  *   pnpm profile:review --kifu="H8 H9 J10 I9 ..." --perspective=black
- *   pnpm profile:review "H8 H9 ..." --precise --verbose --wasm
+ *   pnpm profile:review "H8 H9 ..." --precise --verbose
+ *
+ * 振り返りは WASM 探索専用（TS フォールバックは削除済み）なので常に WASM を使う。
+ * `--wasm` は旧来の呼び出しとの互換のため受け付けるだけで、意味を持たない。
  */
-
-import type { WasmModuleContext } from "@/logic/cpu/wasm/types";
 
 import {
   executeFullEval,
@@ -21,10 +22,6 @@ import {
   REVIEW_PROFILE_PRECISE,
   REVIEW_SEARCH_PARAMS,
 } from "@/logic/cpu/review/reviewConstants";
-import {
-  type BoardEvaluator,
-  WasmBoardEvaluator,
-} from "@/logic/cpu/wasm/bridge";
 import { preloadForbiddenWasm } from "@/logic/cpu/wasm/forbiddenAdapter";
 import { loadWasmModule } from "@/logic/cpu/wasm/loader";
 import { WasmSearchEngine } from "@/logic/cpu/wasm/searchEngine";
@@ -39,7 +36,6 @@ function parseArgs(): {
   perspective: "black" | "white";
   precise: boolean;
   verbose: boolean;
-  useWasm: boolean;
   timeLimitOverride: number | undefined;
   maxNodesOverride: number | undefined;
   depthOverride: number | undefined;
@@ -50,7 +46,6 @@ function parseArgs(): {
   let perspective: "black" | "white" = "white";
   let precise = false;
   let verbose = false;
-  let useWasm = false;
   let timeLimitOverride: number | undefined = undefined;
   let maxNodesOverride: number | undefined = undefined;
   let depthOverride: number | undefined = undefined;
@@ -69,7 +64,7 @@ function parseArgs(): {
     } else if (arg === "--verbose") {
       verbose = true;
     } else if (arg === "--wasm") {
-      useWasm = true;
+      // 互換のため受け付ける（常に WASM）
     } else if (arg.startsWith("--time-limit=")) {
       const val = parseInt(arg.slice("--time-limit=".length), 10);
       if (!isNaN(val)) {
@@ -97,7 +92,7 @@ function parseArgs(): {
 
   if (!kifu) {
     console.error(
-      '使用法: pnpm profile:review "H8 H9 ..." [--perspective=white] [--precise] [--verbose] [--wasm] [--time-limit=N] [--max-nodes=N] [--depth=N] [--eval=hard|none]',
+      '使用法: pnpm profile:review "H8 H9 ..." [--perspective=white] [--precise] [--verbose] [--time-limit=N] [--max-nodes=N] [--depth=N] [--eval=hard|none]',
     );
     process.exit(1);
   }
@@ -107,7 +102,6 @@ function parseArgs(): {
     perspective,
     precise,
     verbose,
-    useWasm,
     timeLimitOverride,
     maxNodesOverride,
     depthOverride,
@@ -120,7 +114,6 @@ const {
   perspective,
   precise,
   verbose,
-  useWasm,
   timeLimitOverride,
   maxNodesOverride,
   depthOverride,
@@ -129,35 +122,8 @@ const {
 
 // ─── WASM 初期化 ─────────────────────────────────────
 
-let cachedWasm: WasmModuleContext | null = null;
-
-async function getWasmEvaluator(): Promise<BoardEvaluator | undefined> {
-  if (!useWasm) {
-    return undefined;
-  }
-  if (!cachedWasm) {
-    try {
-      cachedWasm = await loadWasmModule();
-    } catch {
-      console.warn("WASM module unavailable, falling back to TS");
-      return undefined;
-    }
-  }
-  return new WasmBoardEvaluator(cachedWasm);
-}
-
-async function getWasmSearchEngine(): Promise<WasmSearchEngine | undefined> {
-  if (!useWasm) {
-    return undefined;
-  }
-  if (!cachedWasm) {
-    try {
-      cachedWasm = await loadWasmModule();
-    } catch {
-      return undefined;
-    }
-  }
-  return new WasmSearchEngine(cachedWasm);
+async function loadWasmSearchEngine(): Promise<WasmSearchEngine> {
+  return new WasmSearchEngine(await loadWasmModule());
 }
 
 // ─── タイミング型定義（プロファイル出力用） ──────────────────
@@ -203,8 +169,7 @@ function fmtPct(part: number, total: number): string {
 function profileMove(
   moves: string[],
   moveIndex: number,
-  boardEvaluator: BoardEvaluator | undefined,
-  wasmEngine: WasmSearchEngine | undefined,
+  wasmEngine: WasmSearchEngine,
 ): MoveProfile {
   const moveHistory = moves.join(" ");
 
@@ -212,7 +177,6 @@ function profileMove(
     moveHistory,
     moveIndex,
     preciseAnalysis: precise,
-    boardEvaluator,
     wasmSearchEngine: wasmEngine,
   });
 
@@ -346,24 +310,13 @@ async function main(): Promise<void> {
   const moves = kifu.trim().split(/\s+/);
 
   console.log("=== 振り返り分析プロファイリング ===");
-  console.log(
-    `モード: ${precise ? "精密" : "高速"}${useWasm ? " + WASM" : ""}`,
-  );
+  console.log(`モード: ${precise ? "精密" : "高速"} + WASM`);
   console.log(`棋譜: ${kifu}`);
   console.log(`手数: ${moves.length}`);
   console.log(`分析対象: ${perspective === "white" ? "白番" : "黒番"}`);
   console.log("");
 
-  // WASM初期化
-  const boardEvaluator = await getWasmEvaluator();
-  const wasmEngine = await getWasmSearchEngine();
-  if (useWasm && wasmEngine) {
-    console.log("WASM search engine loaded");
-  } else if (useWasm && boardEvaluator) {
-    console.log("WASM evaluator only (search engine unavailable)");
-  } else if (useWasm) {
-    console.log("WASM unavailable, using TS fallback");
-  }
+  const wasmEngine = await loadWasmSearchEngine();
 
   // 対象手のインデックスを収集
   // perspective=white → 偶数手目(index 1,3,5,...), perspective=black → 奇数手目(index 0,2,4,...)
@@ -391,7 +344,7 @@ async function main(): Promise<void> {
       `\n=== 手${moveNum} (${perspective === "white" ? "白" : "黒"} ${moveStr}) ===\n`,
     );
 
-    const p = profileMove(moves, idx, boardEvaluator, wasmEngine);
+    const p = profileMove(moves, idx, wasmEngine);
     profiles.push(p);
 
     // 詳細フェーズ出力
@@ -534,29 +487,6 @@ async function main(): Promise<void> {
         String(p.scoreDiff).padStart(10),
       ].join(" | ");
       console.log(row);
-    }
-  }
-
-  // WASM化効果予測
-  if (!useWasm) {
-    console.log("");
-    console.log("=== WASM化効果予測 ===");
-
-    const cpuTime =
-      totals.forcedWinDetection +
-      totals.forcedLossCheck +
-      totals.minimaxSearch +
-      totals.vctRetry +
-      totals.candidateVerification +
-      totals.pvVerification;
-    const overhead = totals.total - cpuTime;
-
-    for (const factor of [2, 3, 5]) {
-      const estimated = Math.round(cpuTime / factor + overhead);
-      const reduction = ((1 - estimated / totals.total) * 100).toFixed(0);
-      console.log(
-        `  ${factor}x高速化: ${fmtMs(totals.total)} -> ${fmtMs(estimated)} (${reduction}%削減)`,
-      );
     }
   }
 }

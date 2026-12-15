@@ -4,7 +4,6 @@ export interface WasmModuleContext {
 
   // Board operations
   boardInit: () => void;
-  boardGet: (row: number, col: number) => number;
   boardSet: (row: number, col: number, value: number) => void;
 
   // Direction analysis (packed return values)
@@ -23,8 +22,6 @@ export interface WasmModuleContext {
     color: number,
   ) => number;
 
-  // Parity oracle (#21): TS⇄Zig 連珠判定の一致検証用。本番探索からは未使用。
-  classifyPointWasm: (row: number, col: number, color: number) => number;
   getJumpThreeStraightFourPointsWasm: (
     row: number,
     col: number,
@@ -33,7 +30,6 @@ export interface WasmModuleContext {
   ) => number;
 
   // Pattern scoring
-  evaluateDirectionScores: (row: number, col: number, color: number) => number;
   // #132: 黒の長連（6 連以上＝禁手）を五から外すため color を受け取る
   wasmGetPatternScore: (
     count: number,
@@ -53,6 +49,8 @@ export interface WasmModuleContext {
 
   // eval 重み実行時注入（id 0-8=legacy, 100〜=prospect。bench/回帰スクリプト用）
   getEvalParam: (id: number) => number;
+  setEvalParam: (id: number, value: number) => void;
+  resetEvalParams: () => void;
   // id の正準名（[*:0]const u8 ポインタ。呼び出し側で null 終端文字列として読む。
   // SSoT: scores.zig(legacy id) / prospect.zig(prospect id、getProspectParamName)）
   getEvalParamName: (id: number) => number;
@@ -93,6 +91,9 @@ export interface WasmModuleContext {
   // の wasm では 60 バイト以上（+48 pre_search_nodes / +52 probe_nodes / +56 absolute_deadline_hit）、
   // 現行は 68 バイト（+60 probe_calls / +64 probe_cap_hits）。レイアウトは main.zig writeStats 参照）
   getStatsBuffer: () => number;
+
+  /** 詰み探索（VCF / VCT / ミセ VCF）が数えたノードの累計（u32 で一周する） */
+  getSearchedNodes: () => number;
 
   // 決定的探索モード（bench-fixed-nodes-2026-09-06.md）。旧 wasm には無い＝optional。
   setDeterministicMode?: (enabled: number) => void;
@@ -174,6 +175,14 @@ export interface WasmModuleContext {
     maxNodes: number,
   ) => number;
   getVCTSequenceBuffer: () => number;
+  /** λ2 df-pn（ミセ手を挟む追い詰め）。結果は getLambda2Buffer */
+  solveLambda2Wasm: (
+    color: number,
+    maxAttacks: number,
+    timeLimitMs: number,
+    maxNodes: number,
+  ) => void;
+  getLambda2Buffer: () => number;
   /** 直近の詰み木でアリーナ上限超過が起きたか（1/0。issue #122） */
   getLastForcedWinTreeOverflow: () => number;
   /** 直近の詰み木で1ノードの受けが切り捨てられたか（1/0。issue #122） */

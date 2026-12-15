@@ -13,10 +13,10 @@
 import { Worker } from "node:worker_threads";
 
 import type { EvaluationOptions } from "../../src/logic/cpu/evaluation/patternScores.ts";
-import type { DifficultyParams } from "../../src/types/cpu.ts";
 import type { Position } from "../../src/types/game.ts";
 import type { SPRTConfig, WDLCount } from "../types/ab.ts";
 import type { AbortedGame, CommitGameResult } from "../types/commit-bench.ts";
+import type { DifficultyParamsOverride } from "./difficultyParamsMerge.ts";
 
 import {
   getAllJushuNames,
@@ -214,6 +214,8 @@ export interface CreateBridgeWorkerParams {
    * スキップされる（fallback で ON 相当）。
    */
   threatProbeEnabled?: boolean;
+  /** 置換表を手をまたいで残す（cpu-bridge-worker の keepTT）。 */
+  keepTT?: boolean;
   /**
    * 探索の maxNodes オーバーライド。未指定なら difficulty 既定を使う。
    * 「同じ持ち時間でノード上限が実質非拘束なら深読みが Elo に転換するか」を
@@ -247,7 +249,7 @@ export interface CreateBridgeWorkerParams {
  * ここで拡張する。mergeDifficultyParams はトップレベルを丸ごと展開するので
  * worker 側では merged params からも読める。
  */
-export interface BridgeCustomParams extends Partial<DifficultyParams> {
+export interface BridgeCustomParams extends DifficultyParamsOverride {
   /** true なら worker は wasm の `setDeterministicMode(1)` を呼ぶ（非対応なら中止） */
   deterministic?: boolean;
 }
@@ -284,7 +286,7 @@ export function buildBridgeCustomParams(
     customParams.randomFactor = randomFactor;
   }
   if (evaluationOptions !== undefined) {
-    customParams.evaluationOptions = evaluationOptions as EvaluationOptions;
+    customParams.evaluationOptions = evaluationOptions;
   }
   if (maxNodes !== undefined) {
     customParams.maxNodes = maxNodes;
@@ -317,6 +319,7 @@ export function createBridgeWorker(
     evaluationOptions,
     bookEnabled,
     threatProbeEnabled,
+    keepTT,
     maxNodes,
     maxDepth,
     timeLimit,
@@ -342,6 +345,7 @@ export function createBridgeWorker(
         evalWeights,
         bookEnabled,
         threatProbeEnabled,
+        keepTT,
         livenessChannel,
       },
       execArgv: [

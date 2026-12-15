@@ -6,10 +6,8 @@
  */
 
 export {
-  DEFAULT_EVAL_OPTIONS,
   detectOpponentThreats,
   type EvaluationOptions,
-  FULL_EVAL_OPTIONS,
   type LeafEvaluationOptions,
   PATTERN_SCORES,
   type PatternScoreDetail,

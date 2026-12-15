@@ -139,8 +139,8 @@ export function findFourMoves(
  */
 export type FourDefense = FourClass;
 
-export const FOUR_DEFENSE_NOT_FOUR: FourDefense = FOUR_CLASS_NOT_FOUR;
-export const FOUR_DEFENSE_UNSTOPPABLE: FourDefense = Object.freeze({
+const FOUR_DEFENSE_NOT_FOUR: FourDefense = FOUR_CLASS_NOT_FOUR;
+const FOUR_DEFENSE_UNSTOPPABLE: FourDefense = Object.freeze({
   kind: "unstoppable",
 });
 

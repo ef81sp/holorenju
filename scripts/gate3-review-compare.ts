@@ -16,6 +16,8 @@
 
 import { writeFileSync } from "node:fs";
 
+import type { MoveQuality } from "@/types/review";
+
 import { executeFullEval } from "@/logic/cpu/review/fullEval";
 import { REVIEW_PROFILE_FAST } from "@/logic/cpu/review/reviewConstants";
 import { preloadForbiddenWasm } from "@/logic/cpu/wasm/forbiddenAdapter";
@@ -26,11 +28,7 @@ import {
 } from "@/logic/cpu/wasm/searchEngine";
 import { preloadThreatWasm } from "@/logic/cpu/wasm/threatAdapter";
 import { formatMove } from "@/logic/gameRecordParser";
-import {
-  buildEvaluatedMove,
-  buildGameReview,
-  type MoveQuality,
-} from "@/logic/reviewLogic";
+import { buildEvaluatedMove, buildGameReview } from "@/logic/reviewLogic";
 import { DIFFICULTY_PARAMS } from "@/types/cpu";
 
 /** 10秒予算確認のために内訳を記録する代表局面（序盤・中盤・終盤） */

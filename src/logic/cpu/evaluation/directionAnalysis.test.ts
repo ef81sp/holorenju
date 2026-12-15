@@ -9,10 +9,8 @@ import { createEmptyBoard } from "@/logic/renjuRules";
 import { placeStonesOnBoard } from "../testUtils";
 import {
   analyzeDirection,
-  applyDefenseMultiplier,
   countInDirection,
   DEFENSE_MULTIPLIERS,
-  getCenterBonus,
   getPatternScore,
   getPatternType,
 } from "./directionAnalysis";
@@ -259,39 +257,5 @@ describe("DEFENSE_MULTIPLIERS", () => {
     expect(DEFENSE_MULTIPLIERS.openTwo).toBeGreaterThan(
       DEFENSE_MULTIPLIERS.two,
     );
-  });
-});
-
-describe("applyDefenseMultiplier パターン別倍率", () => {
-  it("パターンタイプ指定で正しい倍率が適用される", () => {
-    const detail = { base: 1000, diagonalBonus: 0, final: 1000 };
-
-    const fiveResult = applyDefenseMultiplier(detail, DEFENSE_MULTIPLIERS.five);
-    const twoResult = applyDefenseMultiplier(detail, DEFENSE_MULTIPLIERS.two);
-
-    // fiveの防御倍率 > twoの防御倍率
-    expect(fiveResult.final).toBeGreaterThan(twoResult.final);
-  });
-});
-
-describe("getCenterBonus", () => {
-  it("中央（7,7）は最大ボーナス", () => {
-    const bonus = getCenterBonus(7, 7);
-    expect(bonus).toBe(PATTERN_SCORES.CENTER_BONUS);
-  });
-
-  it("角は最小ボーナス", () => {
-    const bonus = getCenterBonus(0, 0);
-    expect(bonus).toBe(0);
-  });
-
-  it("中央に近いほどボーナスは小さくならない（CENTER_BONUS=0 で無効化時は一律0）", () => {
-    const center = getCenterBonus(7, 7);
-    const far = getCenterBonus(7, 12);
-    const corner = getCenterBonus(0, 0);
-
-    // CENTER_BONUS=0 で中央ボーナスは無効。値非依存の不変条件で検証。
-    expect(center).toBeGreaterThanOrEqual(far);
-    expect(far).toBeGreaterThanOrEqual(corner);
   });
 });

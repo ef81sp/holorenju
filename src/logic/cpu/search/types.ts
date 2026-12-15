@@ -8,8 +8,6 @@
 import type { BoardState, Position } from "@/types/game";
 import type { ForcedWinNode } from "@/types/review";
 
-import type { ProfilingCounters } from "../profiling/counters";
-
 // =============================================================================
 // VCF
 // =============================================================================
@@ -206,8 +204,6 @@ export interface SearchStats {
   qSearchDepthSum: number;
   /** QSearch 終端数（平均深度計算用） */
   qSearchLeaves: number;
-  /** 関数別タイミング（プロファイリング有効時のみ） */
-  timings?: ProfilingCounters["timings"];
 }
 
 /**

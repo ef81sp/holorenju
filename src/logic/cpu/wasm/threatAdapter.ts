@@ -18,13 +18,12 @@ import type { BoardState, Position } from "@/types/game";
 import {
   getThreatWasm,
   preloadThreatWasm,
-  setThreatWasmForTest,
   type ThreatWasmContext,
 } from "./threatLoader";
 import { CELL } from "./types";
 
 // wasm シングルトン管理は threatLoader（中立な低レベル）。後方互換で re-export する。
-export { getThreatWasm, preloadThreatWasm, setThreatWasmForTest };
+export { preloadThreatWasm };
 
 /** ロード済み threat wasm を返す。未ロード時は明示エラー（フォールバックなし）。 */
 function requireThreatWasm(): ThreatWasmContext {

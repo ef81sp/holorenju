@@ -48,8 +48,12 @@ const ForbiddenContext = struct {
     /// キャッシュを持つ仮置きの深さの上限（これより深い盤ではキャッシュしない）
     const MAX_CACHED_DEPTH = 8;
 
-    /// 現在判定中のマス（循環参照検出）
-    in_progress: [225]bool = [_]bool{false} ** 225,
+    /// 現在判定中のマス（循環参照検出）。`in_progress_ready` が false の間は未初期化
+    /// （根の判定は仮置きに入るまで参照しないので、`enter` で初めて空にする）
+    in_progress: [225]bool = undefined,
+    in_progress_ready: bool = false,
+    /// 根（判定を頼まれた点）。遅延初期化時に判定中として立てる
+    root: u16 = 0,
     /// 仮置きの深さ（0 = 判定を頼まれた盤）
     depth: u8 = 0,
     /// 深さごとのキャッシュ: 0=未計算, 1=禁手でない, 2=禁手。深さ 1 以降は `enter` で
@@ -57,13 +61,19 @@ const ForbiddenContext = struct {
     cache: [MAX_CACHED_DEPTH][225]u8 = undefined,
 
     fn init() ForbiddenContext {
-        var ctx = ForbiddenContext{};
+        var ctx = ForbiddenContext{ .in_progress_ready = true };
+        ctx.in_progress = [_]bool{false} ** 225;
         ctx.cache[0] = [_]u8{0} ** 225;
         return ctx;
     }
 
     /// 石を仮置きした盤に入る（その深さのキャッシュを空にする）
     fn enter(self: *ForbiddenContext) void {
+        if (!self.in_progress_ready) {
+            self.in_progress = [_]bool{false} ** 225;
+            self.in_progress[self.root] = true;
+            self.in_progress_ready = true;
+        }
         self.depth += 1;
         if (self.depth < MAX_CACHED_DEPTH) self.cache[self.depth] = [_]u8{0} ** 225;
     }
@@ -130,6 +140,56 @@ pub fn checkOverline(cells: []const Cell, row: u8, col: u8) bool {
     return false;
 }
 
+/// 配置点を通る 1 方向の 11 マス窓（bit k = offset k-5）。配置点（bit 5）は黒として扱い、
+/// 盤外は black / empty とも 0。
+const LineWindow = struct { black: u16, empty: u16 };
+
+/// `FOUR_DIRECTION_VECTORS[d]` の正方向・負方向に当たる `jp.DIRECTIONS_8` の番号
+const FOUR_DIR_POS8 = [4]u8{ 4, 2, 3, 5 };
+const FOUR_DIR_NEG8 = [4]u8{ 0, 6, 7, 1 };
+
+/// `FOUR_DIRECTION_VECTORS[d]` 方向の窓を読む（盤端までの歩数を表で引き、範囲内だけ読む）
+fn readLineWindow(cells: []const Cell, row: u8, col: u8, comptime d: usize) LineWindow {
+    const dir = FOUR_DIRECTION_VECTORS[d];
+    const stride: i16 = comptime @as(i16, dir.dr) * BOARD_SIZE + dir.dc;
+    comptime std.debug.assert(jp.STRIDE_8[FOUR_DIR_POS8[d]] == stride and jp.STRIDE_8[FOUR_DIR_NEG8[d]] == -stride);
+    const base: i16 = @as(i16, row) * BOARD_SIZE + col;
+    const steps = &jp.EDGE_STEPS_8[@intCast(base)];
+    const pos_steps = steps[FOUR_DIR_POS8[d]];
+    const neg_steps = steps[FOUR_DIR_NEG8[d]];
+    var black: u16 = 1 << 5;
+    var empty: u16 = 0;
+    inline for (0..11) |k| {
+        if (k != 5) {
+            const offset: i16 = @as(i16, k) - 5;
+            const inside = if (offset > 0) pos_steps >= offset else neg_steps >= -offset;
+            if (inside) {
+                const cell = cells[@intCast(base + offset * stride)];
+                black |= @as(u16, @intFromBool(cell == .black)) << k;
+                empty |= @as(u16, @intFromBool(cell == .empty)) << k;
+            }
+        }
+    }
+    return .{ .black = black, .empty = empty };
+}
+
+/// `FOUR_DIRECTION_VECTORS[d]` に当たる `bitboard.CELL_LINES` の方向（0=横, 1=縦, 2=右下, 3=右上）。
+/// どちらもライン上のビット位置が `FOUR_DIRECTION_VECTORS[d]` の正方向に増える
+const BITBOARD_DIR = [4]usize{ 1, 0, 2, 3 };
+
+/// `readLineWindow` のビットボード版（盤とビットボードが一致しているときだけ使う。配置点は空点）
+fn readLineWindowFromBitboard(row: u8, col: u8, comptime d: usize) LineWindow {
+    const info = bitboard.CELL_LINES[@as(usize, row) * BOARD_SIZE + col][BITBOARD_DIR[d]];
+    const len: u5 = bitboard.LINE_LENGTHS[info.line_index];
+    const black_line: u32 = bitboard.global_bb.black[info.line_index];
+    const white_line: u32 = bitboard.global_bb.white[info.line_index];
+    const empty_line: u32 = ((@as(u32, 1) << len) - 1) & ~(black_line | white_line);
+    // ライン上の位置 p は窓の bit p - bit_pos + 5（左に 5 マスの余白を付けて切り出す）
+    const black: u16 = @intCast(((black_line << 5) >> info.bit_pos) & 0x7FF);
+    const empty: u16 = @intCast(((empty_line << 5) >> info.bit_pos) & 0x7FF);
+    return .{ .black = black | (1 << 5), .empty = empty & ~@as(u16, 1 << 5) };
+}
+
 /// 指定方向の「異なる4石セットの真の四」を数える
 ///
 /// 配置点 (row, col) を含む 5-cell ウィンドウを 5個 (start offset = -4..0) 列挙し、
@@ -142,7 +202,9 @@ pub fn checkOverline(cells: []const Cell, row: u8, col: u8) bool {
 /// 同方向に4石セットが異なる複数の四（飛び四×2 や 連続四＋飛び四）を区別できないため
 /// ここでは独自に 5-cell ウィンドウ列挙する（Issue #19）。
 ///
-/// 仕様 SSoT: src/logic/renjuRules/forbiddenMoves.ts の countDistinctFoursInDirection と同期させること。
+/// 盤は offset -5..5 の 11 マスを 1 回だけ読んでビット列にし、窓はビット演算で判定する
+/// （窓ごとにセルを読み直す旧実装 `countDistinctFoursInDirectionReference` と結果は同一。
+/// 一致は乱数局面のテストで固定）。配置点以外の黒が窓内に 3 個未満なら四は作れないので 0。
 ///
 /// stack 上の固定配列で dedupe するため alloc-free。
 fn countDistinctFoursInDirection(
@@ -152,71 +214,56 @@ fn countDistinctFoursInDirection(
     dr: i8,
     dc: i8,
 ) u8 {
-    // 同一 stone set の bitmask が複数 window から出現する可能性があるため、
-    // dedupe しつつ「いずれかの window が真の四（長連にならない）」かを記録する。
+    // bit k = offset k-5。配置点（offset 0 = bit 5）は黒として扱う。盤外は black/empty とも 0。
+    var black: u16 = 1 << 5;
+    var empty: u16 = 0;
+    inline for (0..11) |k| {
+        if (k != 5) {
+            const offset: i32 = @as(i32, k) - 5;
+            const r: i32 = @as(i32, row) + offset * @as(i32, dr);
+            const c: i32 = @as(i32, col) + offset * @as(i32, dc);
+            if (r >= 0 and r < BOARD_SIZE and c >= 0 and c < BOARD_SIZE) {
+                const cell = cells[@intCast(r * BOARD_SIZE + c)];
+                black |= @as(u16, @intFromBool(cell == .black)) << k;
+                empty |= @as(u16, @intFromBool(cell == .empty)) << k;
+            }
+        }
+    }
+    return countDistinctFoursInWindow(.{ .black = black, .empty = empty });
+}
+
+/// `countDistinctFoursInDirection` の窓版（窓は `readLineWindow` と同じ並び）
+fn countDistinctFoursInWindow(w: LineWindow) u8 {
+    const black = w.black;
+    const empty = w.empty;
+    // 四の窓（offset -4..4 = bit 1..9）に配置点以外の黒が 3 個以上必要
+    if (@popCount(black & 0b01111011110) < 3) return 0;
+
     var masks: [5]u16 = undefined;
     var is_real: [5]bool = undefined;
     var mask_count: u8 = 0;
 
-    var start: i32 = -4;
-    while (start <= 0) : (start += 1) {
-        var stone_mask: u16 = 0;
-        var stone_count: u8 = 0;
-        var empty_count: u8 = 0;
-        var window_valid = true;
-
-        var i: u8 = 0;
-        while (i < 5) : (i += 1) {
-            const offset: i32 = start + @as(i32, i);
-            const r: i32 = @as(i32, row) + offset * @as(i32, dr);
-            const c: i32 = @as(i32, col) + offset * @as(i32, dc);
-            if (r < 0 or r >= BOARD_SIZE or c < 0 or c >= BOARD_SIZE) {
-                window_valid = false;
-                break;
+    // start offset s（-4..0）の窓 = bit s+5 .. s+9
+    inline for (1..6) |lo| {
+        const window: u16 = 0x1F << lo;
+        const stones = black & window;
+        if (@popCount(stones) == 4 and @popCount(empty & window) == 1) {
+            // 完成形の長連チェック: 窓の外側の隣（bit lo-1, lo+5）が黒なら長連（ウソの四）
+            const window_is_real = black & ((1 << (lo - 1)) | (1 << (lo + 5))) == 0;
+            var found = false;
+            var k: u8 = 0;
+            while (k < mask_count) : (k += 1) {
+                if (masks[k] == stones) {
+                    if (window_is_real) is_real[k] = true;
+                    found = true;
+                    break;
+                }
             }
-            const idx: usize = @intCast(r * BOARD_SIZE + c);
-            const cell: Cell = if (offset == 0) .black else cells[idx];
-            if (cell == .black) {
-                stone_mask |= (@as(u16, 1) << @intCast(offset + 4));
-                stone_count += 1;
-            } else if (cell == .empty) {
-                empty_count += 1;
-            } else {
-                window_valid = false;
-                break;
+            if (!found) {
+                masks[mask_count] = stones;
+                is_real[mask_count] = window_is_real;
+                mask_count += 1;
             }
-        }
-
-        if (!window_valid or stone_count != 4 or empty_count != 1) continue;
-
-        // 完成形の長連チェック: 完成後の 5石は [start, start+4]、
-        // 隣接マス (start-1, start+5) が黒なら長連 (ウソの四)
-        const before_r: i32 = @as(i32, row) + (start - 1) * @as(i32, dr);
-        const before_c: i32 = @as(i32, col) + (start - 1) * @as(i32, dc);
-        const after_r: i32 = @as(i32, row) + (start + 5) * @as(i32, dr);
-        const after_c: i32 = @as(i32, col) + (start + 5) * @as(i32, dc);
-        const before_is_black = before_r >= 0 and before_r < BOARD_SIZE and
-            before_c >= 0 and before_c < BOARD_SIZE and
-            cells[@as(usize, @intCast(before_r * BOARD_SIZE + before_c))] == .black;
-        const after_is_black = after_r >= 0 and after_r < BOARD_SIZE and
-            after_c >= 0 and after_c < BOARD_SIZE and
-            cells[@as(usize, @intCast(after_r * BOARD_SIZE + after_c))] == .black;
-        const window_is_real = !before_is_black and !after_is_black;
-
-        // dedupe: 同じ stone_mask が既にあれば、real 判定を OR 更新
-        var found = false;
-        var k: u8 = 0;
-        while (k < mask_count) : (k += 1) {
-            if (masks[k] == stone_mask) {
-                if (window_is_real) is_real[k] = true;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            masks[mask_count] = stone_mask;
-            is_real[mask_count] = window_is_real;
-            mask_count += 1;
         }
     }
 
@@ -243,6 +290,7 @@ fn checkDoubleFour(cells: []const Cell, row: u8, col: u8) bool {
 /// 三が「本物の三」かどうかを検証
 /// 達四点のいずれかが禁点でなく、かつ達四になるなら有効
 fn isValidThreeConsecutive(
+    comptime mode: Mode,
     cells: []Cell,
     row: u8,
     col: u8,
@@ -264,7 +312,7 @@ fn isValidThreeConsecutive(
     while (i < sfp.count) : (i += 1) {
         const p = sfp.points[i];
         // 達四点が禁点でないかチェック
-        const forbidden = checkForbiddenMoveRecursive(cells, p.row, p.col, ctx);
+        const forbidden = checkForbiddenMoveRecursive(mode, cells, p.row, p.col, ctx);
         if (forbidden != .none) continue;
         // 達四判定
         if (jp.checkStraightFour(cells, p.row, p.col, dir_index, .black)) {
@@ -280,6 +328,7 @@ fn isValidThreeConsecutive(
 
 /// 跳び三が「本物の三」かどうかを検証
 fn isValidThreeJump(
+    comptime mode: Mode,
     cells: []Cell,
     row: u8,
     col: u8,
@@ -298,7 +347,7 @@ fn isValidThreeJump(
 
     const p = sfp.point;
     // 達四点が禁点でないかチェック
-    const forbidden = checkForbiddenMoveRecursive(cells, p.row, p.col, ctx);
+    const forbidden = checkForbiddenMoveRecursive(mode, cells, p.row, p.col, ctx);
     var valid = false;
     if (forbidden == .none) {
         valid = jp.checkStraightFour(cells, p.row, p.col, dir_index, .black);
@@ -309,8 +358,175 @@ fn isValidThreeJump(
     return valid;
 }
 
+/// 禁手判定の実装の選択。`.window` が本番（方向ごとの 11 マス窓を 1 回だけ読んでビット演算で
+/// 判定する）。`.reference` は窓化する前の実装で、一致の確認（テスト・安全検査つきビルド）にだけ使う。
+const Mode = enum { window, reference };
+
+/// 方向ごとの三・四の分類（三三の判定で使う）
+const DirectionShape = struct {
+    /// 四（連続四 `checkOpenPattern.four` または跳び四 `checkJumpFour`）
+    four: bool,
+    /// 連続の活三（`checkOpenPattern.open3`）
+    open3: bool,
+    /// 跳び三（`checkJumpThree`）
+    jump3: bool,
+};
+
+/// 方向ごとの三・四の分類（`jp` のセル走査版）
+fn directionShapeReference(cells: []const Cell, row: u8, col: u8, dir_index: u8) DirectionShape {
+    const pattern = jp.checkOpenPattern(cells, row, col, dir_index, .black);
+    return .{
+        .four = pattern.four or jp.checkJumpFour(cells, row, col, dir_index, .black),
+        .open3 = pattern.open3,
+        .jump3 = jp.checkJumpThree(cells, row, col, dir_index, .black),
+    };
+}
+
+/// 窓の offset（-5..5）を窓のビットにする
+fn offsetBits(comptime offsets: []const i8) u16 {
+    var bits: u16 = 0;
+    for (offsets) |o| bits |= @as(u16, 1) << @intCast(@as(i8, 5) + o);
+    return bits;
+}
+
+/// 窓のパターン（`black` の位置がすべて黒、`empty` の位置がすべて空）
+const WindowPattern = struct { black: u16, empty: u16 };
+
+fn pat(comptime black: []const i8, comptime empty: []const i8) WindowPattern {
+    return .{ .black = offsetBits(black), .empty = offsetBits(empty) };
+}
+
+/// `jp.checkJumpThree` のパターン（同関数の 6 個の if を offset のまま写したもの）
+const JUMP_THREE_PATTERNS = [_]WindowPattern{
+    // ・●●・●・
+    pat(&.{ -3, -2 }, &.{ -4, -1, 1 }),
+    pat(&.{ -1, 2 }, &.{ -2, 1, 3 }),
+    pat(&.{ 1, 3 }, &.{ -1, 2, 4 }),
+    // ・●・●●・
+    pat(&.{ -3, -1 }, &.{ -4, -2, 1 }),
+    pat(&.{ -2, 1 }, &.{ -3, -1, 2 }),
+    pat(&.{ 2, 3 }, &.{ -1, 1, 4 }),
+};
+
+fn matchesAny(w: LineWindow, comptime patterns: []const WindowPattern) bool {
+    inline for (patterns) |p| {
+        if (w.black & p.black == p.black and w.empty & p.empty == p.empty) return true;
+    }
+    return false;
+}
+
+/// 配置点を通る黒の連の長さ（窓の中で数える。両側とも 5 で頭打ちなので 6 以上は「6 以上」の意味）
+fn runThroughCenter(w: LineWindow) u8 {
+    const up: u8 = @ctz(~(w.black >> 6));
+    const down: u8 = @clz(~(w.black << 11));
+    return 1 + up + down;
+}
+
+/// 方向ごとの三・四の分類（窓版）。`jp` の 3 関数は配置点から ±5 マスまでしか見ず、どの形も
+/// 左右対称なので窓の向きによらない（一致は乱数局面のテストで固定）
+fn directionShape(w: LineWindow) DirectionShape {
+    const run = RunEnds.of(w);
+    return .{
+        .four = run.isFour() or hasJumpFour(w),
+        .open3 = run.isOpenThree(),
+        .jump3 = matchesAny(w, &JUMP_THREE_PATTERNS),
+    };
+}
+
+/// 配置点を通る黒の連の長さと、その両外側の隣が空点か（`jp.checkOpenPattern` の窓版）
+const RunEnds = struct {
+    total: u8,
+    end_up: bool,
+    end_down: bool,
+
+    fn of(w: LineWindow) RunEnds {
+        const up: u8 = @ctz(~(w.black >> 6));
+        const down: u8 = @clz(~(w.black << 11));
+        // 連が窓の端まで届くときは total >= 6 なので、隣は見なくてよい
+        return .{
+            .total = 1 + up + down,
+            .end_up = up < 5 and (w.empty >> @intCast(6 + up)) & 1 != 0,
+            .end_down = down < 5 and (w.empty >> @intCast(4 - down)) & 1 != 0,
+        };
+    }
+
+    /// 連続四（`checkOpenPattern.four`）
+    fn isFour(self: RunEnds) bool {
+        return self.total == 4 and (self.end_up or self.end_down);
+    }
+
+    /// 連続の活三（`checkOpenPattern.open3`）
+    fn isOpenThree(self: RunEnds) bool {
+        return self.total == 3 and self.end_up and self.end_down;
+    }
+};
+
+/// 跳び四（`jp.checkJumpFour`）: 配置点を含む 5 マス窓のどれかが、黒 4 個と、両端でない位置の
+/// 空点 1 個からなる（同関数の 12 個の形 ●●●・● / ●●・●● / ●・●●● × 配置点の位置と同じ）
+fn hasJumpFour(w: LineWindow) bool {
+    // 窓（offset -4..4）に配置点以外の黒が 3 個以上必要
+    if (@popCount(w.black & 0b01111011110) < 3) return false;
+    inline for (1..6) |lo| {
+        const missing = (@as(u16, 0x1F) << lo) & ~w.black;
+        const interior: u16 = @as(u16, 0x0E) << lo;
+        if (@popCount(missing) == 1 and missing & interior != 0 and w.empty & missing != 0) return true;
+    }
+    return false;
+}
+
+/// 方向ごとの三の種類（三三の判定で数える分類）
+const ThreeKind = enum { none, consecutive, jump };
+
+/// 分類から三の種類を決める（四の方向は三ではない。連続三があれば跳び三は見ない）
+fn threeKindOfShape(shape: DirectionShape) ThreeKind {
+    if (shape.four) return .none;
+    if (shape.open3) return .consecutive;
+    if (shape.jump3) return .jump;
+    return .none;
+}
+
+/// `threeKindOfShape(directionShape(w))` と同じ結果を、要る分類だけ計算して返す
+fn threeKindOfWindow(w: LineWindow) ThreeKind {
+    const run = RunEnds.of(w);
+    if (run.isFour() or hasJumpFour(w)) return .none;
+    if (run.isOpenThree()) return .consecutive;
+    if (matchesAny(w, &JUMP_THREE_PATTERNS)) return .jump;
+    return .none;
+}
+
+/// `mayBeThree` の表: 窓の offset -4..4（bit 1..9）を 9 ビットにした値ごとの結果
+const MAY_BE_THREE: [512]bool = blk: {
+    @setEvalBranchQuota(20_000);
+    var table: [512]bool = undefined;
+    for (0..512) |bits| {
+        const others = bits & ~@as(usize, 1 << 4);
+        var hit = false;
+        for (0..5) |lo| {
+            if (@popCount(others & (@as(usize, 0x1F) << lo)) >= 2) hit = true;
+        }
+        table[bits] = hit;
+    }
+    break :blk table;
+};
+
+/// 三（連続三・跳び三）の必要条件: 配置点を含む 5 マス窓のどれかに、配置点以外の黒が 2 個以上
+fn mayBeThree(w: LineWindow) bool {
+    return MAY_BE_THREE[(w.black >> 1) & 0x1FF];
+}
+
+/// `DIRECTION_PAIR_INDICES` の dir_index（jp の方向）→ `FOUR_DIRECTION_VECTORS` の窓の番号
+/// （0=縦→0, 1=右上/左下→3, 2=横→1, 3=右下→2）
+const WINDOW_OF_DIR_INDEX = [4]u8{ 0, 3, 1, 2 };
+
 /// 三三をチェック（2つ以上の有効な活三ができるか）
-fn checkDoubleThree(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext) bool {
+fn checkDoubleThree(
+    comptime mode: Mode,
+    cells: []Cell,
+    row: u8,
+    col: u8,
+    ctx: *ForbiddenContext,
+    windows: *const [4]LineWindow,
+) bool {
     const ThreeInfo = struct {
         dir_index: u8,
         is_jump: bool,
@@ -318,21 +534,29 @@ fn checkDoubleThree(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext) boo
     var threes: [4]ThreeInfo = undefined;
     var three_count: u8 = 0;
 
+    if (mode == .window) {
+        // 三になり得る方向が 2 つ未満なら三三はない
+        var candidates: u8 = 0;
+        inline for (windows) |w| candidates += @intFromBool(mayBeThree(w));
+        if (candidates < 2) return false;
+    }
+
     for (DIRECTION_PAIR_INDICES) |dir_index| {
-        const pattern = jp.checkOpenPattern(cells, row, col, dir_index, .black);
-
-        // この方向が四なら三ではない
-        if (pattern.four or jp.checkJumpFour(cells, row, col, dir_index, .black)) continue;
-
-        // 連続三をチェック
-        if (pattern.open3) {
-            threes[three_count] = .{ .dir_index = dir_index, .is_jump = false };
-            three_count += 1;
-        }
-        // 跳び三をチェック（連続三がない場合のみ）
-        else if (jp.checkJumpThree(cells, row, col, dir_index, .black)) {
-            threes[three_count] = .{ .dir_index = dir_index, .is_jump = true };
-            three_count += 1;
+        // この方向が四なら三ではない。連続三がなければ跳び三を見る
+        const kind = switch (mode) {
+            .window => blk: {
+                const w = windows[WINDOW_OF_DIR_INDEX[dir_index]];
+                if (!mayBeThree(w)) continue;
+                break :blk threeKindOfWindow(w);
+            },
+            .reference => threeKindOfShape(directionShapeReference(cells, row, col, dir_index)),
+        };
+        switch (kind) {
+            .none => {},
+            .consecutive, .jump => {
+                threes[three_count] = .{ .dir_index = dir_index, .is_jump = kind == .jump };
+                three_count += 1;
+            },
         }
     }
 
@@ -344,9 +568,9 @@ fn checkDoubleThree(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext) boo
     while (i < three_count) : (i += 1) {
         const three = threes[i];
         const valid = if (three.is_jump)
-            isValidThreeJump(cells, row, col, three.dir_index, ctx)
+            isValidThreeJump(mode, cells, row, col, three.dir_index, ctx)
         else
-            isValidThreeConsecutive(cells, row, col, three.dir_index, ctx);
+            isValidThreeConsecutive(mode, cells, row, col, three.dir_index, ctx);
         if (valid) {
             valid_count += 1;
             if (valid_count >= 2) return true;
@@ -357,7 +581,7 @@ fn checkDoubleThree(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext) boo
 }
 
 /// 再帰的な禁手判定（循環参照検出付き）
-fn checkForbiddenMoveRecursive(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext) ForbiddenType {
+fn checkForbiddenMoveRecursive(comptime mode: Mode, cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext) ForbiddenType {
     const key = @as(u16, row) * BOARD_SIZE + col;
 
     // 循環参照検出
@@ -375,7 +599,7 @@ fn checkForbiddenMoveRecursive(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenC
     // 判定中としてマーク
     ctx.in_progress[key] = true;
 
-    const result = checkForbiddenMoveInternal(cells, row, col, ctx);
+    const result = checkForbiddenMoveInternal(mode, cells, row, col, ctx);
 
     ctx.in_progress[key] = false;
     ctx.store(key, if (result == .none) 1 else 2);
@@ -384,19 +608,48 @@ fn checkForbiddenMoveRecursive(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenC
 }
 
 /// 禁手判定の内部実装
-fn checkForbiddenMoveInternal(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext) ForbiddenType {
-    // 五連ができる手は禁手ではない
-    if (checkFive(cells, row, col, .black)) return .none;
+fn checkForbiddenMoveInternal(comptime mode: Mode, cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext) ForbiddenType {
+    switch (mode) {
+        .reference => {
+            // 五連ができる手は禁手ではない
+            if (checkFive(cells, row, col, .black)) return .none;
+            // 長連チェック
+            if (checkOverline(cells, row, col)) return .overline;
+            // 四四チェック
+            if (checkDoubleFour(cells, row, col)) return .double_four;
+            // 三三チェック
+            if (checkDoubleThree(.reference, cells, row, col, ctx, undefined)) return .double_three;
+            return .none;
+        },
+        .window => {
+            // 4 方向の窓を 1 回ずつ読み、五・長連・四四・三三の判定で使い回す
+            var windows: [4]LineWindow = undefined;
+            inline for (0..4) |d| windows[d] = readLineWindow(cells, row, col, d);
+            return checkForbiddenMoveByWindows(cells, row, col, ctx, &windows);
+        },
+    }
+}
 
-    // 長連チェック
-    if (checkOverline(cells, row, col)) return .overline;
+/// 窓を読んだ後の禁手判定（`checkForbiddenMoveInternal(.window, ...)` の本体）
+fn checkForbiddenMoveByWindows(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenContext, windows: *const [4]LineWindow) ForbiddenType {
+    // 五連ができる手は禁手ではない（どの方向かに五があれば、ほかの方向の長連より優先）
+    var overline = false;
+    inline for (windows) |w| {
+        const len = runThroughCenter(w);
+        if (len == 5) return .none;
+        if (len >= 6) overline = true;
+    }
+    if (overline) return .overline;
 
     // 四四チェック
-    if (checkDoubleFour(cells, row, col)) return .double_four;
+    var fours: u8 = 0;
+    inline for (windows) |w| {
+        fours += countDistinctFoursInWindow(w);
+        if (fours >= 2) return .double_four;
+    }
 
     // 三三チェック
-    if (checkDoubleThree(cells, row, col, ctx)) return .double_three;
-
+    if (checkDoubleThree(.window, cells, row, col, ctx, windows)) return .double_three;
     return .none;
 }
 
@@ -405,6 +658,7 @@ fn checkForbiddenMoveInternal(cells: []Cell, row: u8, col: u8, ctx: *ForbiddenCo
 /// メインスレッド用の thin wasm などビットボードを持たない呼び出しでは false のまま。
 pub var search_prefilter: bool = false;
 const ll_prefilter = @import("line_lookup.zig");
+const bitboard = @import("bitboard.zig");
 
 /// 禁手判定（公開API）
 pub fn checkForbiddenMove(cells: []Cell, row: u8, col: u8) ForbiddenType {
@@ -412,15 +666,43 @@ pub fn checkForbiddenMove(cells: []Cell, row: u8, col: u8) ForbiddenType {
         !ll_prefilter.mayCreateFour(row, col, .black) and
         !ll_prefilter.mayCreateDoubleThree(row, col, .black))
     {
-        // 足切りは必要条件。Debug（テスト）では本判定と一致することを確かめる
-        if (builtin.mode == .Debug) {
+        // 足切りは必要条件。安全検査つきビルド（テスト）では本判定と一致することを確かめる
+        if (std.debug.runtime_safety) {
             var check = ForbiddenContext.init();
-            std.debug.assert(checkForbiddenMoveRecursive(cells, row, col, &check) == .none);
+            std.debug.assert(checkForbiddenMoveRecursive(.reference, cells, row, col, &check) == .none);
         }
         return .none;
     }
-    var ctx = ForbiddenContext.init();
-    return checkForbiddenMoveRecursive(cells, row, col, &ctx);
+    if (std.debug.runtime_safety) {
+        // 窓版は旧実装（セル走査）と一致すること
+        var check = ForbiddenContext.init();
+        const want = checkForbiddenMoveRecursive(.reference, cells, row, col, &check);
+        std.debug.assert(checkForbiddenMoveRoot(cells, row, col, search_prefilter) == want);
+    }
+    return checkForbiddenMoveRoot(cells, row, col, search_prefilter);
+}
+
+/// 根（判定を頼まれた点）の判定。`checkForbiddenMoveRecursive` を深さ 0 で呼ぶのと同じ結果になる:
+/// 深さ 0 の判定は根だけなので、キャッシュは常に未計算で、書いても読む者がいない。循環参照検出の
+/// `in_progress` は仮置き（三の検証）に入るまで読まれないので、初期化を `enter` まで遅らせる
+/// （ほとんどの呼び出しは五・長連・四四・三が 2 方向未満のどれかで終わり、450 バイトの初期化が無駄になる）。
+///
+/// `bitboard_synced` のときは根の窓を盤でなくビットボードから切り出す（仮置きの先の盤は
+/// ビットボードと一致しないので、再帰の中は盤から読む）。
+fn checkForbiddenMoveRoot(cells: []Cell, row: u8, col: u8, bitboard_synced: bool) ForbiddenType {
+    const key = @as(u16, row) * BOARD_SIZE + col;
+    if (cells[key] != .empty) return .none;
+    var ctx = ForbiddenContext{ .root = key };
+    var windows: [4]LineWindow = undefined;
+    if (bitboard_synced) {
+        inline for (0..4) |d| {
+            windows[d] = readLineWindowFromBitboard(row, col, d);
+            if (std.debug.runtime_safety) std.debug.assert(std.meta.eql(windows[d], readLineWindow(cells, row, col, d)));
+        }
+    } else {
+        inline for (0..4) |d| windows[d] = readLineWindow(cells, row, col, d);
+    }
+    return checkForbiddenMoveByWindows(cells, row, col, &ctx, &windows);
 }
 
 /// その空点に `color` が実際に着手できるか（「打てる点か」の SSoT）
@@ -637,4 +919,257 @@ test "checkForbiddenMove: 空でないマスは禁手でない" {
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     cells[7 * BOARD_SIZE + 7] = .black;
     try std.testing.expectEqual(checkForbiddenMove(&cells, 7, 7), .none);
+}
+
+/// テスト用: セルを窓ごとに読み直す旧実装（`countDistinctFoursInDirection` との一致を乱数局面で確かめる）
+/// 以下は旧実装の説明。
+///
+/// 指定方向の「異なる4石セットの真の四」を数える
+///
+/// 配置点 (row, col) を含む 5-cell ウィンドウを 5個 (start offset = -4..0) 列挙し、
+/// 各ウィンドウが「自色4石 + 空き1マス、相手石・盤外なし」を満たすかチェックする。
+/// 該当ウィンドウについて:
+/// - 4石位置の bitmask で重複排除（同じ4石セットは1つの四として扱う）
+/// - 完成形が長連 (overline) にならないか検証（隣接マス start-1 / start+5 が黒でない）
+///
+/// 既存の `checkOpenPattern.four` / `checkJumpFour` は方向ごとに bool しか返さず、
+/// 同方向に4石セットが異なる複数の四（飛び四×2 や 連続四＋飛び四）を区別できないため
+/// ここでは独自に 5-cell ウィンドウ列挙する（Issue #19）。
+///
+/// 仕様 SSoT: src/logic/renjuRules/forbiddenMoves.ts の countDistinctFoursInDirection と同期させること。
+///
+/// stack 上の固定配列で dedupe するため alloc-free。
+fn countDistinctFoursInDirectionReference(
+    cells: []const Cell,
+    row: u8,
+    col: u8,
+    dr: i8,
+    dc: i8,
+) u8 {
+    // 同一 stone set の bitmask が複数 window から出現する可能性があるため、
+    // dedupe しつつ「いずれかの window が真の四（長連にならない）」かを記録する。
+    var masks: [5]u16 = undefined;
+    var is_real: [5]bool = undefined;
+    var mask_count: u8 = 0;
+
+    var start: i32 = -4;
+    while (start <= 0) : (start += 1) {
+        var stone_mask: u16 = 0;
+        var stone_count: u8 = 0;
+        var empty_count: u8 = 0;
+        var window_valid = true;
+
+        var i: u8 = 0;
+        while (i < 5) : (i += 1) {
+            const offset: i32 = start + @as(i32, i);
+            const r: i32 = @as(i32, row) + offset * @as(i32, dr);
+            const c: i32 = @as(i32, col) + offset * @as(i32, dc);
+            if (r < 0 or r >= BOARD_SIZE or c < 0 or c >= BOARD_SIZE) {
+                window_valid = false;
+                break;
+            }
+            const idx: usize = @intCast(r * BOARD_SIZE + c);
+            const cell: Cell = if (offset == 0) .black else cells[idx];
+            if (cell == .black) {
+                stone_mask |= (@as(u16, 1) << @intCast(offset + 4));
+                stone_count += 1;
+            } else if (cell == .empty) {
+                empty_count += 1;
+            } else {
+                window_valid = false;
+                break;
+            }
+        }
+
+        if (!window_valid or stone_count != 4 or empty_count != 1) continue;
+
+        // 完成形の長連チェック: 完成後の 5石は [start, start+4]、
+        // 隣接マス (start-1, start+5) が黒なら長連 (ウソの四)
+        const before_r: i32 = @as(i32, row) + (start - 1) * @as(i32, dr);
+        const before_c: i32 = @as(i32, col) + (start - 1) * @as(i32, dc);
+        const after_r: i32 = @as(i32, row) + (start + 5) * @as(i32, dr);
+        const after_c: i32 = @as(i32, col) + (start + 5) * @as(i32, dc);
+        const before_is_black = before_r >= 0 and before_r < BOARD_SIZE and
+            before_c >= 0 and before_c < BOARD_SIZE and
+            cells[@as(usize, @intCast(before_r * BOARD_SIZE + before_c))] == .black;
+        const after_is_black = after_r >= 0 and after_r < BOARD_SIZE and
+            after_c >= 0 and after_c < BOARD_SIZE and
+            cells[@as(usize, @intCast(after_r * BOARD_SIZE + after_c))] == .black;
+        const window_is_real = !before_is_black and !after_is_black;
+
+        // dedupe: 同じ stone_mask が既にあれば、real 判定を OR 更新
+        var found = false;
+        var k: u8 = 0;
+        while (k < mask_count) : (k += 1) {
+            if (masks[k] == stone_mask) {
+                if (window_is_real) is_real[k] = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            masks[mask_count] = stone_mask;
+            is_real[mask_count] = window_is_real;
+            mask_count += 1;
+        }
+    }
+
+    var real_count: u8 = 0;
+    var k: u8 = 0;
+    while (k < mask_count) : (k += 1) {
+        if (is_real[k]) real_count += 1;
+    }
+    return real_count;
+}
+
+test "countDistinctFoursInDirection: ビット化は旧実装（窓ごとのセル走査）と完全一致（乱数局面の全点・全方向）" {
+    var prng = std.Random.DefaultPrng.init(0xd0b1_e4f4);
+    const rand = prng.random();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    var nonzero: u32 = 0;
+    for (0..2000) |_| {
+        // 黒多めの密な局面（四・長連・盤端が頻出する）
+        const density = rand.intRangeAtMost(u8, 20, 70);
+        for (&cells) |*c| {
+            const x = rand.uintLessThan(u8, 100);
+            c.* = if (x < density) .black else if (x < density + density / 2) .white else .empty;
+        }
+        for (0..BOARD_SIZE) |r| {
+            for (0..BOARD_SIZE) |c| {
+                for (FOUR_DIRECTION_VECTORS) |dir| {
+                    const want = countDistinctFoursInDirectionReference(&cells, @intCast(r), @intCast(c), dir.dr, dir.dc);
+                    const got = countDistinctFoursInDirection(&cells, @intCast(r), @intCast(c), dir.dr, dir.dc);
+                    try std.testing.expectEqual(want, got);
+                    if (got > 0) nonzero += 1;
+                }
+            }
+        }
+    }
+    try std.testing.expect(nonzero > 10000);
+}
+
+/// 乱数局面（黒多めの密な盤。禁手・盤端が頻出する）
+fn randomForbiddenBoard(rand: std.Random, cells: *[board_mod.CELL_COUNT]Cell) void {
+    const density = rand.intRangeAtMost(u8, 10, 60);
+    for (cells) |*c| {
+        const x = rand.uintLessThan(u8, 100);
+        c.* = if (x < density) .black else if (x < density + density / 3) .white else .empty;
+    }
+}
+
+test "directionShape: 窓版は jp のセル走査（checkOpenPattern / checkJumpFour / checkJumpThree）と完全一致" {
+    var prng = std.Random.DefaultPrng.init(0x5a_be_3e);
+    const rand = prng.random();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    var threes: u32 = 0;
+    var fours: u32 = 0;
+    for (0..1500) |_| {
+        randomForbiddenBoard(rand, &cells);
+        for (0..BOARD_SIZE) |r| {
+            for (0..BOARD_SIZE) |c| {
+                const idx = r * BOARD_SIZE + c;
+                if (cells[idx] != .empty) continue;
+                var windows: [4]LineWindow = undefined;
+                inline for (0..4) |d| windows[d] = readLineWindow(&cells, @intCast(r), @intCast(c), d);
+                for (DIRECTION_PAIR_INDICES) |dir_index| {
+                    const want = directionShapeReference(&cells, @intCast(r), @intCast(c), dir_index);
+                    const w = windows[WINDOW_OF_DIR_INDEX[dir_index]];
+                    const got = directionShape(w);
+                    try std.testing.expectEqual(want, got);
+                    try std.testing.expectEqual(threeKindOfShape(want), threeKindOfWindow(w));
+                    // 三の必要条件は三を取りこぼさない
+                    if (want.open3 or want.jump3) try std.testing.expect(mayBeThree(w));
+                    if (want.open3 or want.jump3) threes += 1;
+                    if (want.four) fours += 1;
+                }
+            }
+        }
+    }
+    try std.testing.expect(threes > 10000);
+    try std.testing.expect(fours > 10000);
+}
+
+test "readLineWindow: 窓から数えた五・長連・四の数はセル走査の旧実装と完全一致" {
+    var prng = std.Random.DefaultPrng.init(0x3ead_1e);
+    const rand = prng.random();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    var fives: u32 = 0;
+    var overlines: u32 = 0;
+    for (0..1500) |_| {
+        randomForbiddenBoard(rand, &cells);
+        for (0..BOARD_SIZE) |r| {
+            for (0..BOARD_SIZE) |c| {
+                const idx = r * BOARD_SIZE + c;
+                if (cells[idx] != .empty) continue;
+                const row: u8 = @intCast(r);
+                const col: u8 = @intCast(c);
+                var any_five = false;
+                var any_overline = false;
+                inline for (0..4) |d| {
+                    const w = readLineWindow(&cells, row, col, d);
+                    const dir = FOUR_DIRECTION_VECTORS[d];
+                    try std.testing.expectEqual(
+                        countDistinctFoursInDirectionReference(&cells, row, col, dir.dr, dir.dc),
+                        countDistinctFoursInWindow(w),
+                    );
+                    const len = runThroughCenter(w);
+                    if (len == 5) any_five = true;
+                    if (len >= 6) any_overline = true;
+                }
+                try std.testing.expectEqual(checkFive(&cells, row, col, .black), any_five);
+                try std.testing.expectEqual(checkOverline(&cells, row, col), any_overline);
+                if (any_five) fives += 1;
+                if (any_overline) overlines += 1;
+            }
+        }
+    }
+    try std.testing.expect(fives > 10000);
+    try std.testing.expect(overlines > 10000);
+}
+
+test "checkForbiddenMove: 窓版は旧実装（セル走査）と完全一致（乱数局面の全空点。三三の検証の再帰を含む）" {
+    var prng = std.Random.DefaultPrng.init(0xf0b1_dd3);
+    const rand = prng.random();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    var counts = [_]u32{0} ** 4;
+    for (0..1500) |_| {
+        randomForbiddenBoard(rand, &cells);
+        for (0..BOARD_SIZE) |r| {
+            for (0..BOARD_SIZE) |c| {
+                if (cells[r * BOARD_SIZE + c] != .empty) continue;
+                var ref_ctx = ForbiddenContext.init();
+                const want = checkForbiddenMoveRecursive(.reference, &cells, @intCast(r), @intCast(c), &ref_ctx);
+                const got = checkForbiddenMoveRoot(&cells, @intCast(r), @intCast(c), false);
+                try std.testing.expectEqual(want, got);
+                counts[@intFromEnum(got)] += 1;
+            }
+        }
+    }
+    // 禁手の種類がどれも十分出ている（空振りのテストになっていない）
+    for (counts[1..]) |n| try std.testing.expect(n > 1000);
+}
+
+test "readLineWindowFromBitboard: ビットボード版は盤から読む窓と完全一致（乱数局面の全空点・全方向）" {
+    var prng = std.Random.DefaultPrng.init(0xb17_b0a4d);
+    const rand = prng.random();
+    var cells: [board_mod.CELL_COUNT]Cell = undefined;
+    for (0..1000) |_| {
+        randomForbiddenBoard(rand, &cells);
+        bitboard.initFromCells(&cells);
+        for (0..BOARD_SIZE) |r| {
+            for (0..BOARD_SIZE) |c| {
+                if (cells[r * BOARD_SIZE + c] != .empty) continue;
+                inline for (0..4) |d| {
+                    try std.testing.expectEqual(
+                        readLineWindow(&cells, @intCast(r), @intCast(c), d),
+                        readLineWindowFromBitboard(@intCast(r), @intCast(c), d),
+                    );
+                }
+                try std.testing.expectEqual(
+                    checkForbiddenMoveRoot(&cells, @intCast(r), @intCast(c), false),
+                    checkForbiddenMoveRoot(&cells, @intCast(r), @intCast(c), true),
+                );
+            }
+        }
+    }
 }

@@ -70,7 +70,6 @@ import {
 import { createMateStage } from "./mateStage";
 
 export {
-  DEFAULT_DELAYS,
   type FlowCutin,
   type FlowDelays,
   type FlowMark,

@@ -203,9 +203,11 @@ test "局面 3: 主探索自身が G6 を避け、置いた後に白の追い詰
 
 // =============================================================================
 // 全候補が追い詰めに入る局面（§5.6-2）: 局面 1 に白 G6（+ 黒 A1 で黒番を保つ）。
-// 深さ 5 で探索が負けを読み切らず（2026-12-07 の統合以降は score −934）、V1c が発火するが、切り替え先の
+// 深さ 5（現在は 4）で探索が負けを読み切らず（2026-12-07 の統合以降は score −934）、V1c が発火するが、切り替え先の
 // score 下限ガードで最善手 G7 のまま（切り替えない）。Rapfi でも元の局面は白の詰み 8 手で、どの手も負け。
 // （#244 単独では主探索自身が負けと読み、V1c は入口で戻っていた）
+// 2026-12-15 に根へ反撃の四（K8 など）を残して以降、深さ 5 では主探索が大差の負け（−7572）と読んで
+// V1c の入口で戻るので、深さ 4 で確かめる（深さ 7 では主探索が詰みまで読み切る）。
 // =============================================================================
 
 test "全候補が追い詰めに入る局面: V1c は発火するが切り替えない（最善手は G7 のまま）" {
@@ -213,7 +215,7 @@ test "全候補が追い詰めに入る局面: V1c は発火するが切り替�
     defer budget_mod.deterministic_mode = false;
     var cells = [_]Cell{.empty} ** CELL_COUNT;
     setup(&cells, "H8 I8 J8 J6 A1", "G9 I9 G8 H7 G6");
-    const r = runDeterministic(&cells, .black, 5, HARD_MAX_NODES);
+    const r = runDeterministic(&cells, .black, 4, HARD_MAX_NODES);
     errdefer printResult("all-walk-in", r);
     try testing.expect(walksIntoVCTAt(&cells, r.position, .black, .white));
     try testing.expectEqual(@as(u32, 1), r.stats.walkin_fired);
@@ -230,6 +232,8 @@ test "全候補が追い詰めに入る局面: V1c は発火するが切り替�
 // 詰み 24 手（K4 の後に白 J10 → 黒の詰み 23 手）で、K4 も勝ちを逃さない妥当な手。
 // 「最善手が四」の分岐を確かめるため、黒 K3 を足して K4 側の止めを不要にした（白 A1 で黒番を保つ）。
 // この局面でも Rapfi は K8（黒の詰み 15 手）。
+// 2026-12-15 に事前探索の λ2 を 20 万ノードに広げて以降、この局面は λ2 が K8 からの詰みを証明して
+// 事前探索で即決する（walk-in の検証は走らない）
 test "最善手が四（活三なし）の局面: K8 の四で白の活三を止める。落ちず、禁手でない" {
     budget_mod.deterministic_mode = true;
     defer budget_mod.deterministic_mode = false;
@@ -241,8 +245,8 @@ test "最善手が四（活三なし）の局面: K8 の四で白の活三を止
     const ft = fourAndThree(&cells, r.position, .black);
     try testing.expect(ft.has_four and !ft.has_open_three);
     try testing.expectEqual(forbidden.ForbiddenType.none, forbidden.checkForbiddenMove(&cells, r.position.row, r.position.col));
-    try testing.expect(r.stats.walkin_checks >= 1);
-    try testing.expectEqual(@as(u32, 0), r.stats.walkin_switches);
+    try testing.expectEqual(@as(u8, 0), r.completed_depth);
+    try testing.expectEqual(@as(u32, 0), r.stats.walkin_checks);
 }
 
 test "最善手が活三を作る局面（相手の追い詰め探索は VCF-only に落ちる限界）: 落ちず、禁手でない" {

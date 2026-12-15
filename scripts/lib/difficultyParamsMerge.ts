@@ -9,11 +9,23 @@
  * evalBasis 等の customParams.evaluationOptions が正しく反映されることを
  * worker を経由せずに検証できる。
  */
+import type { EvaluationOptions } from "../../src/logic/cpu/evaluation/patternScores.ts";
 import type { DifficultyParams } from "../../src/types/cpu.ts";
+
+/**
+ * DifficultyParams の部分オーバーライド。evaluationOptions は浅くマージされるので
+ * それ自体も部分指定でよい。
+ */
+export type DifficultyParamsOverride = Omit<
+  Partial<DifficultyParams>,
+  "evaluationOptions"
+> & {
+  evaluationOptions?: Partial<EvaluationOptions>;
+};
 
 export function mergeDifficultyParams(
   baseParams: DifficultyParams,
-  customParams?: Partial<DifficultyParams>,
+  customParams?: DifficultyParamsOverride,
 ): DifficultyParams {
   if (!customParams) {
     return baseParams;

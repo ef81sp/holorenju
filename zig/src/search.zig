@@ -15,11 +15,13 @@ const minimax = @import("minimax.zig");
 const move_gen = @import("move_gen.zig");
 const move_order = @import("move_order.zig");
 const position_eval = @import("position_eval.zig");
+const quiescence = @import("quiescence.zig");
 const scores = @import("scores.zig");
 const threats_mod = @import("threats.zig");
 const tt_mod = @import("tt.zig");
 const vcf_mod = @import("vcf.zig");
 const vct = @import("vct.zig");
+const dfpn = @import("dfpn.zig");
 const zobrist = @import("zobrist.zig");
 const std = @import("std");
 
@@ -224,7 +226,49 @@ pub fn findPreSearchMove(
         };
     }
 
+    // ミセ手を挟む追い詰め（λ2 df-pn）。VCT で見つからない詰みを拾う
+    // 相手の VCF は λ2 が受けの側で扱う（三の手には相手の VCF で負けにする）ので、VCT と同じく止めない
+    if (policy.pre_lambda2_nodes > 0 and !pre_limiter.exceeded()) {
+        const l2 = dfpn.solve(cells, color, .{
+            .max_nodes = policy.pre_lambda2_nodes,
+            .time_limit = if (policy.deterministic) 0 else LAMBDA2_PRE_TIME_LIMIT,
+            .max_attacks = 12,
+        });
+        pre_limiter.charge(l2.nodes);
+        // dfpn.solve は bitboard を cells から作り直す（盤は元のまま）
+        if (l2.status == .proven) {
+            if (l2.first_move) |fm| {
+                return .{
+                    .immediate_move = fm,
+                    .immediate_score = scores.FIVE - 25,
+                    .nodes = pre_limiter.nodes,
+                };
+            }
+        }
+    }
+
     return .{ .threats = threat_info, .nodes = pre_limiter.nodes };
+}
+
+/// 事前探索の λ2（ミセ手を挟む追い詰め）のノード上限（0 = 使わない）。
+/// ベンチ対局 600 局面で、VCT で見つからない詰み 26 件のうち 10 万ノードで 13 件、20 万で 18 件を拾う
+/// （1 局面あたり平均 37ms / 66ms。docs/plans/dfpn-lambda2-2026-12-14.md）。
+pub const LAMBDA2_PRE_NODES: u32 = 200_000;
+/// 時間モードの λ2 の時間上限（ms）
+pub const LAMBDA2_PRE_TIME_LIMIT: u32 = 300;
+/// λ2 を使う最小の探索深さ（hard だけ。beginner / easy は 1、medium は 3）
+pub const LAMBDA2_PRE_MIN_DEPTH: u8 = 4;
+/// λ2 のノード上限は総ノード予算（`max_nodes`）のこの分の 1 まで
+pub const LAMBDA2_PRE_SHARE_DIV: u32 = 4;
+
+/// 事前探索の λ2 のノード上限。浅い難易度では 0（使わない）、小さな予算では
+/// 総ノード予算の 1/`LAMBDA2_PRE_SHARE_DIV` に絞る（主探索の予算を食い潰さない）。
+/// 振り返り経路（`aspiration_mode != 0`）は事前探索の即決を使わないので 0（回しても捨てるだけ）。
+pub fn lambda2PreNodes(policy_nodes: u32, params: IterativeDeepeningParams) u32 {
+    if (params.aspiration_mode != 0) return 0;
+    if (params.max_depth < LAMBDA2_PRE_MIN_DEPTH) return 0;
+    if (params.max_nodes == 0) return policy_nodes;
+    return @min(policy_nodes, params.max_nodes / LAMBDA2_PRE_SHARE_DIV);
 }
 
 // =============================================================================
@@ -343,6 +387,9 @@ const WALKIN_TIME_RESERVE_MAX_PERCENT: u32 = 20;
 /// 決定的モードの検証予算（ノード）。主探索の `max_nodes` から予約する（1.2M の 8%）。
 /// 消費は `stats.nodes` に計上する（事前探索・プローブと同じ規約）。
 pub const WALKIN_NODES_RESERVE: u32 = 100_000;
+/// 検証 1 回で相手の λ2（ミセ手を挟む詰み、`dfpn.zig`）に使うノードの上限。VCT で見つからなかった
+/// ときだけ、VCT の残りの予算（時間・ノード）の中で回す
+pub const WALKIN_LAMBDA2_NODES: u32 = 50_000;
 /// 検証する候補数の上限（最善手 + 代替候補。§5.5「上位 3 手に限る」）
 const WALKIN_MAX_CHECKS: u32 = 3;
 
@@ -380,6 +427,7 @@ fn verifyWalkIn(
     parent: *vcf_mod.TimeLimiter,
     no_time_limit: bool,
     absolute_deadline: u32,
+    lambda2_nodes: u32,
 ) WalkInCheck {
     const outer = vcf_mod.TimeLimiter.untilDeadline(if (no_time_limit) 0 else absolute_deadline);
     var child = outer.child(if (no_time_limit) 0 else WALKIN_TIME_RESERVE, 0);
@@ -392,11 +440,23 @@ fn verifyWalkIn(
     const idx = @as(u16, move.row) * BOARD_SIZE + move.col;
     cells[idx] = color;
     const found = vct.findVCTMoveWithLimiter(cells, opponent, vct.VCT_MAX_DEPTH, &child, .lenient);
+    var verdict: WalkInVerdict = if (found != null) .walks_in else if (child.tripped) .undecided else .safe;
+    // VCT で見つからなければ、ミセ手を挟む詰み（λ2）も見る。証明できたときだけ walks_in にし、
+    // 読み切れなければ VCT の判定（safe）のまま
+    if (verdict == .safe and lambda2_nodes > 0 and !child.exceeded()) {
+        const rem = child.remainingNodes();
+        const l2 = dfpn.solve(cells, opponent, .{
+            .max_nodes = if (rem == 0) lambda2_nodes else @min(lambda2_nodes, rem),
+            .time_limit = if (no_time_limit) 0 else (child.remainingMs() orelse 0),
+            .max_attacks = 12,
+        });
+        child.nodes +|= l2.nodes;
+        if (l2.status == .proven) verdict = .walks_in;
+    }
     cells[idx] = .empty;
     bitboard.initFromCells(cells);
 
     parent.chargeChild(&child, false);
-    const verdict: WalkInVerdict = if (found != null) .walks_in else if (child.tripped) .undecided else .safe;
     return .{ .verdict = verdict, .nodes = child.nodes };
 }
 
@@ -541,7 +601,7 @@ fn avoidWalkInIfNeeded(
         ctx.root_excluded = @TypeOf(ctx.root_excluded).initEmpty();
     }
 
-    const first = verifyWalkIn(cells, result.position, color, opponent, &parent, no_time_limit, absolute_deadline);
+    const first = verifyWalkIn(cells, result.position, color, opponent, &parent, no_time_limit, absolute_deadline, policy.walkin_lambda2_nodes);
     checks += 1;
     switch (first.verdict) {
         .undecided => {
@@ -573,7 +633,7 @@ fn avoidWalkInIfNeeded(
         ctx.root_excluded.set(@as(u16, alt.move.row) * BOARD_SIZE + alt.move.col);
         // 負け確定への切り替えは無意味（検証予算も使わない）
         if (alt.score <= -WINNING_SCORE_THRESHOLD) return;
-        const check = verifyWalkIn(cells, alt.move, color, opponent, &parent, no_time_limit, absolute_deadline);
+        const check = verifyWalkIn(cells, alt.move, color, opponent, &parent, no_time_limit, absolute_deadline, policy.walkin_lambda2_nodes);
         checks += 1;
         switch (check.verdict) {
             .undecided => return,
@@ -629,6 +689,18 @@ pub const IterativeDeepeningParams = struct {
     },
 };
 
+/// 空点 `m` に `color` を置くと四（五の一歩手前）になるか（盤面は元に戻す）
+fn makesFour(cells: []Cell, m: Position, color: Cell) bool {
+    const idx = @as(u16, m.row) * BOARD_SIZE + m.col;
+    cells[idx] = color;
+    bitboard.placeStone(m.row, m.col, color);
+    defer {
+        cells[idx] = .empty;
+        bitboard.removeStone(m.row, m.col);
+    }
+    return quiescence.createsFour(cells, m.row, m.col, color);
+}
+
 /// Iterative Deepeningで最善手を探索
 pub fn findBestMoveIterative(
     cells: []Cell,
@@ -656,7 +728,8 @@ pub fn findBestMoveIterative(
     // 決定的モード（設計メモ bench-fixed-nodes §2.1）: 予算ポリシーをここで一度だけ導出し、
     // `time_limit` は 0 として扱う（`no_time_limit`）。安全弁（§2.6）として
     // `absolute_time_limit > 0` なら絶対デッドラインだけは立てる（ベンチは 0 を渡す＝無効）。
-    const policy = budget_mod.BudgetPolicy.derive();
+    var policy = budget_mod.BudgetPolicy.derive();
+    policy.pre_lambda2_nodes = lambda2PreNodes(policy.pre_lambda2_nodes, params);
     const no_time_limit = params.time_limit == 0 or policy.deterministic;
     const absolute_deadline = if (policy.deterministic)
         (if (params.absolute_time_limit == 0) @as(u32, 0) else start_time + params.absolute_time_limit)
@@ -764,12 +837,19 @@ pub fn findBestMoveIterative(
     var moves = sort_result.moves;
 
     // 活三防御の候補手制限（TS版 iterativeDeepening.ts L233-252 に対応）
+    // 受け点に加えて、自分の四（反撃の四）も残す。四は相手に受けを強制するので、
+    // 受けた石が活三を止める・四追いで勝つ等で活三を後回しにできることがある。
+    // 受け点だけに絞ると、そうした局面で全手が詰みに見えてしまう。
     if (pre_search.threats) |t| {
         if (t.open_threes.len > 0) {
             var filtered = move_gen.MoveList.init();
             for (0..moves.len) |i| {
-                if (t.open_threes.contains(moves.items[i].row, moves.items[i].col)) {
-                    filtered.push(moves.items[i]);
+                const m = moves.items[i];
+                if (t.open_threes.contains(m.row, m.col)) {
+                    filtered.push(m);
+                } else if (makesFour(cells, m, color)) {
+                    filtered.push(m);
+                    ctx.root_counter_fours.set(@as(u16, m.row) * BOARD_SIZE + m.col);
                 }
             }
             if (filtered.len > 0) {
@@ -1296,6 +1376,62 @@ test "findPreSearchMove: must defend four" {
     const result = findPreSearchMove(&cells, .black, budget_mod.BudgetPolicy.TIME_MODE);
     // 相手の四に対する防御が検出される
     try testing.expect(result.immediate_move != null or result.threats != null);
+}
+
+test "lambda2PreNodes: 対局の hard（深さ 4 以上）だけ、総ノード予算の一部を上限に λ2 を回す" {
+    // 浅い難易度（beginner / easy / medium）は使わない
+    try testing.expectEqual(@as(u32, 0), lambda2PreNodes(100_000, .{ .max_depth = 3, .max_nodes = 2_500_000 }));
+    // hard の既定予算なら上限いっぱい
+    try testing.expectEqual(@as(u32, 100_000), lambda2PreNodes(100_000, .{ .max_depth = 8, .max_nodes = 2_500_000 }));
+    // 小さな予算では総予算の 1/LAMBDA2_PRE_SHARE_DIV に絞る
+    try testing.expectEqual(@as(u32, 150_000 / LAMBDA2_PRE_SHARE_DIV), lambda2PreNodes(100_000, .{ .max_depth = 8, .max_nodes = 150_000 }));
+    // max_nodes = 0（ノード制限なし）は上限いっぱい
+    try testing.expectEqual(@as(u32, 100_000), lambda2PreNodes(100_000, .{ .max_depth = 8, .max_nodes = 0 }));
+    // 振り返り経路（aspiration_mode != 0）は事前探索の即決を使わないので回さない
+    try testing.expectEqual(@as(u32, 0), lambda2PreNodes(100_000, .{ .max_depth = 8, .max_nodes = 2_500_000, .aspiration_mode = 1 }));
+}
+
+test "findPreSearchMove: VCT で見つからない詰みを λ2 で拾う（決定的モード）" {
+    // ベンチ対局の 21 手目（白番）。白 F8 からミセ手を挟む詰みがある
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    dfpn.setupKifu(&cells, "H8 G8 L8 G7 H7 I7 I5 H9 I10 G9 G10 H10 K7 J6 F9 J8 K9 J7 J5 E7 I11");
+    var policy = budget_mod.BudgetPolicy.DETERMINISTIC;
+    const r = findPreSearchMove(&cells, .white, policy);
+    try testing.expect(r.immediate_move != null);
+    try testing.expectEqual(dfpn.kifuPos("F8"), r.immediate_move.?);
+    // λ2 を切ると見つからない
+    policy.pre_lambda2_nodes = 0;
+    const r0 = findPreSearchMove(&cells, .white, policy);
+    try testing.expect(r0.immediate_move == null);
+}
+
+test "verifyWalkIn: 相手のミセ手を挟む詰み（λ2）に入る手を walks_in にする" {
+    // 黒 I11 の後、白に F8 からの λ2 の詰みがある（VCT では見つからない）
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    dfpn.setupKifu(&cells, "H8 G8 L8 G7 H7 I7 I5 H9 I10 G9 G10 H10 K7 J6 F9 J8 K9 J7 J5 E7");
+    const move = dfpn.kifuPos("I11");
+    var parent = vcf_mod.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = WALKIN_NODES_RESERVE };
+    const r = verifyWalkIn(&cells, move, .black, .white, &parent, true, 0, WALKIN_LAMBDA2_NODES);
+    try testing.expectEqual(WalkInVerdict.walks_in, r.verdict);
+    try testing.expectEqual(Cell.empty, cells[@as(u16, move.row) * BOARD_SIZE + move.col]);
+    // λ2 を使わなければ VCT だけでは見つからない
+    var parent0 = vcf_mod.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = WALKIN_NODES_RESERVE };
+    const r0 = verifyWalkIn(&cells, move, .black, .white, &parent0, true, 0, 0);
+    try testing.expectEqual(WalkInVerdict.safe, r0.verdict);
+}
+
+test "findBestMoveIterative: 相手の活三に対して自分の四（反撃の四）も候補に残す" {
+    // 振り返り調査で見つけた局面（白番）。黒に活三があるが、白は C8 / D8 の四（E8 F8 G8 と連結）で
+    // 先に攻められる。受けた黒石が活三を長連の形にして殺す（Rapfi 15 秒で白 +527、C8 と D8 が有力）。
+    // 活三の受け点だけに絞る／プローブが白の五点を無視すると、全手が詰みに見えてしまう。
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    dfpn.setupKifu(&cells, "G9 I9 H8 G8 G7 I5 H6 I7 I6 J6 H4 J9 H5 H7 J7 G4 G6 L9 K9 E6 F7 E8 F6 E5 E9 F8 I3");
+    tt_mod.global_tt.clear();
+    const result = findBestMoveIterative(&cells, .white, .{ .max_depth = 4, .max_nodes = 400_000 });
+    try testing.expect(result.score > -@divTrunc(scores.FIVE, 2));
+    const c8 = dfpn.kifuPos("C8");
+    const d8 = dfpn.kifuPos("D8");
+    try testing.expect(std.meta.eql(result.position, c8) or std.meta.eql(result.position, d8));
 }
 
 test "findBestMoveIterative basic" {

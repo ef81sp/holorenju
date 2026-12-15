@@ -7,7 +7,6 @@
 // と 1:1 構造一致し、四判定を `threats.isFourInDirection`（= その方向に「埋めると本当に
 // 五になる点」があるか）に一本化している（issue #124）。黒の長連は五点に数えないので
 // 長連除外はこの基準に内包される。
-// 注意: `main.zig` の `classifyPointWasm` は生パターンビット（長連除外なし）なので**使わない**。
 //
 // forbidden_wasm.zig との唯一の構造差: `vct.classifyThreat` は `line_lookup.queryPatternByCell`
 // 経由で `bitboard.global_bb` に依存するため、cells 同期に加えて `bitboard.initFromCells` の

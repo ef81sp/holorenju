@@ -9,7 +9,7 @@
 ### ワークフロー
 
 ```
-bench-results/*.json
+bench-results/{commit,weight}-bench-*.json
         ↓
 pnpm analyze:games (分析・タグ付け)
         ↓
@@ -109,135 +109,6 @@ analyzed-games/            # 分析結果出力先
 
 ---
 
-## ベンチマーク CLI
-
-### 概要
-
-CPU AI同士の対局を実行し、レーティングや統計を測定する。
-
-### CLI
-
-```bash
-pnpm bench                                         # 全難易度総当たり
-pnpm bench --players=medium,hard --games=20        # 特定難易度
-pnpm bench --self --players=hard --games=100       # hard vs hard (self-play)
-pnpm bench --parallel --workers=4                  # 並列実行
-pnpm bench --score-override=LEAF_COMPOUND_THREAT_BONUS:0  # スコア定数を上書き
-```
-
-### `--score-override` オプション
-
-`PATTERN_SCORES` の値を上書きしてベンチマークを実行する。A/Bテストやパラメータ調整の効果検証に使用。
-
-```bash
-# 単一パラメータ
-pnpm bench --score-override=LEAF_COMPOUND_THREAT_BONUS:0
-
-# 複数パラメータ（カンマ区切り）
-pnpm bench --score-override=FOUR:2000,OPEN_THREE:1200
-
-# self-play A/Bテストの例
-pnpm bench --self --players=hard --games=100 --score-override=LEAF_COMPOUND_THREAT_BONUS:0
-pnpm bench --self --players=hard --games=100  # デフォルト値で比較
-```
-
-並列実行時もワーカーに自動で反映される。
-
-### 出力
-
-```
-bench-results/bench-<timestamp>.json
-```
-
----
-
-## 弱点パターン分析ツール
-
-### 概要
-
-hard同士の対戦結果から弱点パターン（blunder、missed-VCF、advantage-squandered等）を自動検出する。
-
-### CLI
-
-```bash
-pnpm analyze:weakness                          # 最新ベンチ結果を分析
-pnpm analyze:weakness --file=<bench.json>      # 指定ファイル
-pnpm analyze:weakness --run --games=20         # 対局してから分析
-pnpm analyze:weakness --parallel               # 並列対局
-pnpm analyze:weakness --verbose                # 詳細ログ
-```
-
-### 検出する弱点パターン
-
-| 弱点タイプ              | 検出方法                                                 |
-| ----------------------- | -------------------------------------------------------- |
-| blunder                 | 前手との評価スコア差 >= 2000                             |
-| missed-vcf              | 負けた側の局面で `findVCFMove` を再実行し未検出VCFを発見 |
-| advantage-squandered    | スコア +3000以上 → 最終的に負け                          |
-| depth-disagreement      | 深度間の最善手が不一致                                   |
-| forbidden-vulnerability | 禁手負けゲームで禁手追い込みが成立した局面を特定         |
-| time-pressure-error     | `interrupted=true` かつ前深度の最善手より悪い手を選択    |
-
-### 出力
-
-```
-weakness-reports/weakness-<timestamp>.json
-```
-
-### ファイル構成
-
-```
-scripts/
-├── analyze-weakness.ts        # CLI エントリポイント
-├── types/
-│   └── weakness.ts            # 型定義
-└── lib/
-    └── weaknessAnalyzer.ts    # 分析ロジック
-
-weakness-reports/              # 分析結果出力先
-└── weakness-*.json
-```
-
----
-
-## A/B ベンチマーク比較ツール
-
-### 概要
-
-パラメータ変更の効果を統計的に検証する。baseline vs candidate のElo差推定とSPRT（Sequential Probability Ratio Test）判定を提供。
-
-### CLI
-
-```bash
-pnpm ab:bench --candidate="depth:5,timeLimit:10000"
-pnpm ab:bench --candidate-file=params/candidate.json
-pnpm ab:bench --games=200 --parallel
-pnpm ab:bench --sprt --elo0=0 --elo1=30
-```
-
-### 出力
-
-```
-ab-results/ab-<timestamp>.json
-```
-
-### ファイル構成
-
-```
-scripts/
-├── ab-bench.ts            # CLI エントリポイント
-├── types/
-│   └── ab.ts              # 型定義
-└── lib/
-    ├── eloDiff.ts         # Elo差推定 + 信頼区間
-    └── sprt.ts            # SPRT 実装
-
-ab-results/                # 比較結果出力先
-└── ab-*.json
-```
-
----
-
 ## コミット間CPU強度比較ベンチマーク（commit-bench）
 
 ### 概要
@@ -256,8 +127,7 @@ pnpm commit:bench --sets=8 --randomFactor=0.02 --jobs=6   # r0.02 8セット基�
 ### `--eval-options-a` / `--eval-options-b`（Gate 2: 評価基底の対決）
 
 A/B 側それぞれに `EvaluationOptions` の部分オブジェクトを JSON で注入できる
-（`evalBasis` のような string enum も渡せる。`--eval-option`（ab-bench 側）は
-boolean/number 専用のためこちらとは別系統）。commitA と commitB に同一コミットを
+（`evalBasis` のような string enum も渡せる）。commitA と commitB に同一コミットを
 指定すれば、同一 worktree 内で基底違いのみを比較できる:
 
 ```bash
@@ -292,48 +162,4 @@ scripts/
 
 bench-results/                 # 比較結果出力先
 └── commit-bench-*.json
-```
-
----
-
-## SPSA パラメータチューニングツール
-
-### 概要
-
-PATTERN_SCORES のパラメータを SPSA（Simultaneous Perturbation Stochastic Approximation）で自動最適化する。Stockfish の Fishtest と同じ原理。
-
-### CLI
-
-```bash
-pnpm tune:params                                    # デフォルトパラメータセット
-pnpm tune:params --params-file=params/tunables.json # カスタム
-pnpm tune:params --iterations=100 --games=40        # SPSA設定
-pnpm tune:params --resume=tune-results/tune-*.json  # チェックポイントから再開
-```
-
-### パラメータ定義
-
-`params/default-tunables.json` にチューニング対象パラメータを定義。各パラメータに初期値・範囲・ステップサイズを指定。
-
-### 出力
-
-```
-tune-results/tune-<timestamp>.json
-```
-
-### ファイル構成
-
-```
-scripts/
-├── tune-params.ts         # CLI エントリポイント
-├── types/
-│   └── tune.ts            # 型定義
-└── lib/
-    └── spsa.ts            # SPSA 実装
-
-params/
-└── default-tunables.json  # デフォルトチューニングパラメータ
-
-tune-results/              # チューニング結果出力先
-└── tune-*.json
 ```

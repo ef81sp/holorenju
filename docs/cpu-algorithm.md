@@ -1029,9 +1029,6 @@ src/logic/cpu/
 ├── patterns/               # パターン解析
 │   └── threatAnalysis.ts   # 脅威パターン解析
 │
-├── profiling/              # プロファイリング
-│   └── counters.ts         # 探索統計カウンター
-│
 └── benchmark/              # ベンチマーク
     ├── index.ts            # ベンチマーク実行
     ├── gameRunner.ts       # 対局実行エンジン

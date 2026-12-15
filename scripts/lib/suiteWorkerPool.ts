@@ -61,7 +61,7 @@ export function runWorkerPool<Req, Res>(
         dispatch(w);
       });
       w.on("error", (err) => {
-        fail(err);
+        fail(err instanceof Error ? err : new Error(String(err)));
       });
       w.on("exit", (code) => {
         if (code !== 0) {

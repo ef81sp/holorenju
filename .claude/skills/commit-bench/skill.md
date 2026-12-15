@@ -80,7 +80,7 @@ bench-results/commit-bench-<timestamp>.json
 1. ユーザーの引数からブランチ/コミットを特定
 2. `pnpm commit:bench` をバックグラウンドで実行
 3. 完了したら結果ファイルのパスとWDL・Elo差を報告
-4. 要求があれば `/analyze-bench` や `/analyze-weakness` も実行
+4. 要求があれば `/analyze-bench` も実行
 
 ## 仕組み
 

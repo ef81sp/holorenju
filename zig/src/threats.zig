@@ -124,7 +124,26 @@ fn cellAt(cells: []const Cell, r: i16, c: i16) Cell {
     return cells[@intCast(@as(u16, @intCast(r)) * BOARD_SIZE + @as(u16, @intCast(c)))];
 }
 
+fn isColorAt(cells: []const Cell, r: i16, c: i16, color: Cell) bool {
+    return board_mod.isValid(r, c) and cellAt(cells, r, c) == color;
+}
+
+/// 連続三を beyond 側の端へ伸ばした四が達四か（`getOpenThreeDefensePositions` 用）。
+///
+/// 四の五点は beyond（その一路先 = beyond + (dr,dc)）と反対側の端（その先 = other_beyond）。
+/// beyond が空きでなければ達四ではない。黒はどちらかの五点の先が黒石なら長連で五にならない。
+/// 白は長連も五（#125）なので空きだけを見る。
+fn extendsToStraightFour(cells: []const Cell, beyond_r: i16, beyond_c: i16, dr: i8, dc: i8, other_beyond_r: i16, other_beyond_c: i16, color: Cell) bool {
+    if (!board_mod.isValid(beyond_r, beyond_c) or cellAt(cells, beyond_r, beyond_c) != .empty) return false;
+    if (color != .black) return true;
+    return !isColorAt(cells, beyond_r + dr, beyond_c + dc, .black) and
+        !isColorAt(cells, other_beyond_r, other_beyond_c, .black);
+}
+
 /// 活三の防御位置を取得（両端の空きマス＋夏止め位置）
+///
+/// 夏止め: 達四にできる側が片側だけなら、その側の一路先も受けになる。
+/// 黒は長連が五にならないので、空きでも達四にならない側がある（J2）。
 pub fn getOpenThreeDefensePositions(cells: []const Cell, row: u8, col: u8, dr: i8, dc: i8, color: Cell) PositionList {
     var result = PositionList.init();
 
@@ -160,8 +179,12 @@ pub fn getOpenThreeDefensePositions(cells: []const Cell, row: u8, col: u8, dr: i
     const beyond_neg_r = end_neg_r - dr;
     const beyond_neg_c = end_neg_c - dc;
 
-    const beyond_pos_open = board_mod.isValid(beyond_pos_r, beyond_pos_c) and cellAt(cells, beyond_pos_r, beyond_pos_c) == .empty;
-    const beyond_neg_open = board_mod.isValid(beyond_neg_r, beyond_neg_c) and cellAt(cells, beyond_neg_r, beyond_neg_c) == .empty;
+    // beyond が「開いている」= その側の端に伸ばすと達四になる。
+    // 黒は長連が五にならないので、空きでも達四にならない側がある（J2）:
+    //   正側の端に伸ばした四の五点は beyond_pos（その先が黒なら長連）と
+    //   負側の端（その先 = beyond_neg が黒なら長連）。どちらかが長連なら達四ではない。
+    const beyond_pos_open = extendsToStraightFour(cells, beyond_pos_r, beyond_pos_c, dr, dc, beyond_neg_r, beyond_neg_c, color);
+    const beyond_neg_open = extendsToStraightFour(cells, beyond_neg_r, beyond_neg_c, -dr, -dc, beyond_pos_r, beyond_pos_c, color);
 
     // 両方の beyond がブロック → 夏止め済み
     if (!beyond_pos_open and !beyond_neg_open) {
@@ -1143,6 +1166,54 @@ test "issue #121: countThreatDirections は偽跳び四を脅威に数えない"
     try std.testing.expectEqual(@as(u8, 0), countThreatDirections(&cells, 7, 6, .black));
     // D8: 同上（連続 2 なので三でもない）
     try std.testing.expectEqual(@as(u8, 0), countThreatDirections(&cells, 7, 3, .black));
+}
+
+// === 活三の受け: 黒の片側が長連でしか伸びない三（J2） ===
+//
+// 8 行目（row=7）: ・ ・ ● ● ● ・ ・ ●
+//                 D8 E8 F8 G8 H8 I8 J8 K8
+// I8 に伸ばした四（F8..I8）の五点は E8 と J8 だが、J8 は K8 とつながり長連。
+// 黒が達四にできるのは E8 に伸ばしたとき（E8..H8、五点 D8 と I8）だけ。
+// よって受けは E8・I8 に加え、E8 側の一路先 D8（夏止め）も受けになる。
+
+test "getOpenThreeDefensePositions: 黒の片側が長連でしか伸びないなら、反対側の一路先も受け" {
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    for ([_]u8{ 5, 6, 7, 10 }) |c| cells[7 * BOARD_SIZE + c] = .black;
+
+    const def = getOpenThreeDefensePositions(&cells, 7, 6, 0, 1, .black);
+    try std.testing.expect(def.contains(7, 4)); // E8
+    try std.testing.expect(def.contains(7, 8)); // I8
+    try std.testing.expect(def.contains(7, 3)); // D8（夏止め）
+    try std.testing.expectEqual(@as(u8, 3), def.len);
+}
+
+test "getOpenThreeDefensePositions: 両側とも長連でしか伸びない黒の三は受け不要（空リスト）" {
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    // ● ・ ・ ● ● ● ・ ・ ●（C8 と K8 が長連の原因）
+    for ([_]u8{ 2, 5, 6, 7, 10 }) |c| cells[7 * BOARD_SIZE + c] = .black;
+
+    const def = getOpenThreeDefensePositions(&cells, 7, 6, 0, 1, .black);
+    try std.testing.expectEqual(@as(u8, 0), def.len);
+}
+
+test "getOpenThreeDefensePositions: 白は長連も五なので、同じ形でも受けは両端だけ" {
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    for ([_]u8{ 5, 6, 7, 10 }) |c| cells[7 * BOARD_SIZE + c] = .white;
+
+    const def = getOpenThreeDefensePositions(&cells, 7, 6, 0, 1, .white);
+    try std.testing.expect(def.contains(7, 4));
+    try std.testing.expect(def.contains(7, 8));
+    try std.testing.expectEqual(@as(u8, 2), def.len);
+}
+
+test "detectOpponentThreats: 黒の片側が長連でしか伸びない三の夏止めを受けに含む" {
+    var cells = [_]Cell{.empty} ** CELL_COUNT;
+    for ([_]u8{ 5, 6, 7, 10 }) |c| cells[7 * BOARD_SIZE + c] = .black;
+    bitboard.initFromCells(&cells);
+
+    const result = detectOpponentThreats(&cells, .black);
+    try std.testing.expect(result.open_threes.contains(7, 3)); // D8（夏止め）
+    try std.testing.expect(!result.open_threes.contains(7, 9)); // J8 は受けにならない
 }
 
 test "issue #121: 白なら同じ形は本物の跳び四（長連が禁じられていない）" {

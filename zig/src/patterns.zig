@@ -66,32 +66,15 @@ pub fn getPatternType(count: u8, end1: EndState, end2: EndState, color: Cell) Pa
     };
 }
 
-/// 全4方向のパターンスコアを合算（跳びパターンは含まない）
-pub fn evaluateDirectionScoresOnCells(cells: []const Cell, row: u8, col: u8, color: Cell) i32 {
-    var total: i32 = 0;
-
-    for (DIRECTIONS, 0..) |dir, i| {
-        const result = board_mod.analyzeDirectionOnCells(cells, row, col, dir.dr, dir.dc, color);
-
-        var dir_score = getPatternScore(result.count, result.end1, result.end2, color);
-
-        // 斜め方向（index 2, 3）に 1.05 倍ボーナス
-        if ((i == 2 or i == 3) and dir_score > 0) {
-            dir_score = @divTrunc(dir_score * 105 + 50, 100);
-        }
-
-        total += dir_score;
-    }
-
-    return total;
-}
-
 /// evaluateStonePatternsLight の結果
 pub const StonePatternsResult = struct {
     score: i32,
     four_score: i32,
     open_three_score: i32,
     active_direction_count: u8,
+    /// 三の有効性判定（黒の延び点の禁手判定）を使ったか。禁手は石の 4 ライン外の石でも
+    /// 変わるので、差分評価（incremental_eval）はこの石を毎回再評価する。
+    forbidden_dependent: bool = false,
 };
 
 /// evaluateStonePatternsLight 相当（跳びパターン込み）— LUT版
@@ -115,6 +98,7 @@ pub fn evaluateStonePatternsLightOnCells(cells: []Cell, row: u8, col: u8, color:
     var jump_four_count: i32 = 0;
     var has_jump_three = false;
     var has_valid_open_three = false;
+    var forbidden_dependent = false;
 
     // 1st pass: LUT queryPattern + 跳び四検出
     for (0..4) |i| {
@@ -177,6 +161,7 @@ pub fn evaluateStonePatternsLightOnCells(cells: []Cell, row: u8, col: u8, color:
         // 連続三の有効性チェック（跳び四方向でなければ）
         if (count == 3 and !jump_four_dirs[i]) {
             if (end1 == .empty and end2 == .empty) {
+                if (color == .black) forbidden_dependent = true;
                 if (isValidConsecutiveThree(cells, row, col, dir_index, color)) {
                     has_valid_open_three = true;
                 }
@@ -191,6 +176,7 @@ pub fn evaluateStonePatternsLightOnCells(cells: []Cell, row: u8, col: u8, color:
         // 跳び三チェック: LUT の has_jump_three で事前フィルタ（連続三がない場合のみ）
         if (count != 3 and lut_results[i].has_jump_three) {
             has_jump_three = true;
+            if (color == .black) forbidden_dependent = true;
             if (isValidJumpThree(cells, row, col, dir_index, color)) {
                 has_valid_open_three = true;
             }
@@ -218,6 +204,7 @@ pub fn evaluateStonePatternsLightOnCells(cells: []Cell, row: u8, col: u8, color:
         .four_score = four_score,
         .open_three_score = open_three_score,
         .active_direction_count = active_direction_count,
+        .forbidden_dependent = forbidden_dependent,
     };
 }
 
@@ -317,10 +304,6 @@ pub fn isValidJumpThree(cells: []Cell, row: u8, col: u8, dir_index: u8, color: C
 
 // === WASM exports ===
 
-pub fn evaluateDirectionScores(row: u8, col: u8, color: u8) i32 {
-    return evaluateDirectionScoresOnCells(&board_mod.board_cells, row, col, @enumFromInt(color));
-}
-
 pub fn wasmGetPatternScore(count: u8, end1: u8, end2: u8, color: u8) i32 {
     return getPatternScore(count, @enumFromInt(end1), @enumFromInt(end2), @enumFromInt(color));
 }
@@ -370,20 +353,4 @@ test "getPatternType: 黒の長連は none・白の長連は five" {
         try std.testing.expectEqual(getPatternType(count, .empty, .empty, .black), .none);
         try std.testing.expectEqual(getPatternType(count, .empty, .empty, .white), .five);
     }
-}
-
-test "evaluateDirectionScores basic" {
-    const BOARD_SIZE = board_mod.BOARD_SIZE;
-    const CELL_COUNT = board_mod.CELL_COUNT;
-    var cells = [_]Cell{.empty} ** CELL_COUNT;
-
-    // Place 3 horizontal black stones: (7,6), (7,7), (7,8)
-    cells[7 * BOARD_SIZE + 6] = .black;
-    cells[7 * BOARD_SIZE + 7] = .black;
-    cells[7 * BOARD_SIZE + 8] = .black;
-
-    // Center stone (7,7) should have open three horizontally
-    const score = evaluateDirectionScoresOnCells(&cells, 7, 7, .black);
-    // Should include OPEN_THREE (1000) for horizontal direction
-    try std.testing.expect(score >= scores.OPEN_THREE);
 }
