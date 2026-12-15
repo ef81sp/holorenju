@@ -397,7 +397,7 @@ const ChildCacheEntry = struct {
     generation: u32 = 0,
     children: Children = .{},
 };
-var g_child_cache: [CHILD_CACHE_SIZE]ChildCacheEntry = [_]ChildCacheEntry{.{}} ** CHILD_CACHE_SIZE;
+var g_child_cache: []ChildCacheEntry = &.{};
 
 // =============================================================================
 // 置換表
@@ -417,7 +417,24 @@ const TTEntry = struct {
     best_plus1: u8 = 0,
 };
 const NO_MOVE: u8 = 255;
-var g_tt: [TT_SIZE]TTEntry = [_]TTEntry{.{}} ** TT_SIZE;
+var g_tt: []TTEntry = &.{};
+
+/// 置換表と子の一覧の保存は、初めて読むときに確保する（約 46MB。λ2 を使わない
+/// ワーカー（対局の探索など）にメモリを持たせない）。世代が 0 の項目は空として扱うので、
+/// 確保したばかりの中身を埋め直す必要はない（ゼロで埋めて世代を 0 にそろえる）。
+fn ensureTables() bool {
+    if (g_tt.len == 0) {
+        const tt = std.heap.page_allocator.alloc(TTEntry, TT_SIZE) catch return false;
+        @memset(std.mem.sliceAsBytes(tt), 0);
+        g_tt = tt;
+    }
+    if (g_child_cache.len == 0) {
+        const cc = std.heap.page_allocator.alloc(ChildCacheEntry, CHILD_CACHE_SIZE) catch return false;
+        @memset(std.mem.sliceAsBytes(cc), 0);
+        g_child_cache = cc;
+    }
+    return true;
+}
 var g_generation: u32 = 0;
 
 const PnDn = struct { pn: u32, dn: u32 };
@@ -636,6 +653,7 @@ pub const SolveOptions = struct {
 ///
 /// `cells` は探索中に書き換えて戻す。bitboard は `cells` から作り直す。
 pub fn solve(cells: []Cell, attacker: Cell, opts: SolveOptions) Result {
+    if (!ensureTables()) return .{ .status = .unknown };
     ll.init();
     bitboard.initFromCells(cells);
     g_generation +%= 1;
