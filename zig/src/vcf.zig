@@ -197,6 +197,55 @@ pub const TimeLimiter = struct {
 /// （`ll.mayCreateFour` のライン版 `ll.lineFourCandidateMask`）を参照。
 ///
 /// 候補点は必ず自石から 2 マス以内にあるので、従来の近傍マスク（石から 2 マス以内）は不要。
+/// 5 マス窓の開始位置（bit s = 窓 [s, s+4]）のうち、ライン内に収まり相手の石がなく、
+/// 自石が 3 個以上 / 4 個以上ある窓。5 本のずらしを全加算器で足してビット並列に数える。
+fn windowStarts(own: u16, opp: u16, len: u8) struct { ge3: u16, ge4: u16 } {
+    const a = own;
+    const b = own >> 1;
+    const c = own >> 2;
+    const d = own >> 3;
+    const e = own >> 4;
+    const s1 = a ^ b ^ c;
+    const c1 = (a & b) | (c & (a ^ b));
+    const s2 = s1 ^ d ^ e;
+    const c2 = (s1 & d) | (e & (s1 ^ d));
+    // 個数 = s2 + 2 * (c1 + c2)
+    const ge3 = (c1 & c2) | ((c1 | c2) & s2);
+    const ge4 = c1 & c2;
+    const no_opp = ~(opp | (opp >> 1) | (opp >> 2) | (opp >> 3) | (opp >> 4));
+    const valid: u16 = (@as(u16, 1) << @intCast(len - 4)) - 1;
+    return .{ .ge3 = ge3 & no_opp & valid, .ge4 = ge4 & no_opp & valid };
+}
+
+/// 窓の開始位置の集合 → 窓に含まれるマスの集合
+inline fn spreadWindows(starts: u16) u16 {
+    return starts | (starts << 1) | (starts << 2) | (starts << 3) | (starts << 4);
+}
+
+test "windowStarts: 窓ごとに数えた結果と全パターンで一致" {
+    var prng = std.Random.DefaultPrng.init(0x3141);
+    const rand = prng.random();
+    for (0..200_000) |_| {
+        const len: u8 = rand.intRangeAtMost(u8, 5, 15);
+        const full: u16 = (@as(u16, 1) << @intCast(len)) - 1;
+        const occ = rand.int(u16) & full;
+        const own = occ & rand.int(u16);
+        const opp = occ & ~own;
+        var ge3: u16 = 0;
+        var ge4: u16 = 0;
+        var st: u8 = 0;
+        while (st + 5 <= len) : (st += 1) {
+            const win: u16 = @as(u16, 0x1F) << @intCast(st);
+            if (opp & win != 0) continue;
+            if (@popCount(own & win) >= 3) ge3 |= @as(u16, 1) << @intCast(st);
+            if (@popCount(own & win) >= 4) ge4 |= @as(u16, 1) << @intCast(st);
+        }
+        const r = windowStarts(own, opp, len);
+        try testing.expectEqual(ge3, r.ge3);
+        try testing.expectEqual(ge4, r.ge4);
+    }
+}
+
 fn fourCandidateRows(color: Cell) [BOARD_SIZE]u16 {
     var rows: [BOARD_SIZE]u16 = .{0} ** BOARD_SIZE;
     const own_lines = if (color == .black) &bitboard.global_bb.black else &bitboard.global_bb.white;
@@ -210,17 +259,9 @@ fn fourCandidateRows(color: Cell) [BOARD_SIZE]u16 {
         // 四（または五）になる点は、ライン内に収まり相手の石がなく自石が 3 個以上ある 5 マス窓に入る。
         // ただし四の判定（`threats.isFourInDirection`）は置いた点を含まない五点でもライン上にあれば
         // 真にするので、自石 4 個の窓（既存の四）があるラインは従来の広い候補に戻す。
-        var win_mask: u16 = 0;
-        var has_four_window = false;
-        var s: u8 = 0;
-        while (s + 5 <= len) : (s += 1) {
-            const w: u16 = @as(u16, 0x1F) << @intCast(s);
-            if (opp & w != 0) continue;
-            const n = @popCount(own & w);
-            if (n >= 3) win_mask |= w;
-            if (n >= 4) has_four_window = true;
-        }
-        if (has_four_window) win_mask = ll.lineFourCandidateMask(own) & ((@as(u16, 1) << @intCast(len)) - 1);
+        const w = windowStarts(own, opp, len);
+        var win_mask: u16 = spreadWindows(w.ge3);
+        if (w.ge4 != 0) win_mask = ll.lineFourCandidateMask(own) & ((@as(u16, 1) << @intCast(len)) - 1);
         var cand = win_mask & ~(own | opp);
         while (cand != 0) {
             const bit: u4 = @intCast(@ctz(cand));
