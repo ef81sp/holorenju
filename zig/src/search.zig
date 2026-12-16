@@ -381,7 +381,7 @@ fn demotePlainFourIfNeeded(
 
 /// 時間モードの検証予算（ms）。主探索の締切をこの分だけ手前に立てて**予約**する（§5.2）。
 /// 無負荷 100k「なし」p50 276 ms、負荷下は約 3 倍。検証ごとに立て直す（`verifyWalkIn`）。
-pub const WALKIN_TIME_RESERVE: u32 = 400;
+pub const WALKIN_TIME_RESERVE: u32 = 800;
 /// 時間予約の上限（主探索の動的時間の百分率）。hard（10 s）では `WALKIN_TIME_RESERVE` がそのまま
 /// 立つが、easy（1 s・序盤 0.7 s）で主探索がほぼ消えないように比率で頭打ちにする。
 const WALKIN_TIME_RESERVE_MAX_PERCENT: u32 = 20;
