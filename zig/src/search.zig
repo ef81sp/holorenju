@@ -251,8 +251,9 @@ pub fn findPreSearchMove(
 }
 
 /// 事前探索の λ2（ミセ手を挟む追い詰め）のノード上限（0 = 使わない）。
-/// ベンチ対局 600 局面で、VCT で見つからない詰み 26 件のうち 10 万ノードで 13 件、20 万で 18 件を拾う
-/// （1 局面あたり平均 37ms / 66ms。docs/plans/dfpn-lambda2-2026-12-14.md）。
+/// Rapfi が勝ちと見た逃し局面 17 件で、20 万ノードは 0 件、100 万ノードは 6 件を証明する（0.1〜0.5 秒）。
+/// 時間モード 600 局で 20 万ノード・300ms より +19.7 / +38.4 Elo、待ち時間の裾は変わらない
+/// （docs/plans/cpu-cleanup-and-strength-2026-12-14.md）。
 pub const LAMBDA2_PRE_NODES: u32 = 1_000_000;
 /// 時間モードの λ2 の時間上限（ms）
 pub const LAMBDA2_PRE_TIME_LIMIT: u32 = 1000;
