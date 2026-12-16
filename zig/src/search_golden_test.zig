@@ -311,9 +311,9 @@ test "決定的モード: 事前探索の各段が予算内で打ち切られる
     try testing.expect(r_det.nodes <= det.pre_search_nodes + @max(det.pre_vct_nodes, det.pre_lambda2_nodes));
 
     // 時間モード（時計なし＝無制限）は予算に縛られず、より多く消費する
+    // （この局面は λ2 が 100 万ノードの内側で詰みを見つけるので、即決の有無は問わない）
     const r_time = search.findPreSearchMove(&cells, color, budget_mod.BudgetPolicy.TIME_MODE);
     errdefer std.debug.print("pre-search budget: time.nodes={d}\n", .{r_time.nodes});
-    try testing.expect(r_time.immediate_move == null);
     try testing.expect(r_time.nodes > r_det.nodes);
 }
 
