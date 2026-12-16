@@ -176,7 +176,7 @@ export const DIFFICULTY_PARAMS: Record<CpuDifficulty, DifficultyParams> = {
     // （時間モード 600 局で +52.5 [+13.7, +92.7] / +90 [+51.5, +130.8] Elo、
     // 平均思考時間 0.65s→1.43s）。
     depth: 9,
-    timeLimit: 10000,
+    timeLimit: 5000,
     randomFactor: 0,
     maxNodes: 5000000,
     evaluationOptions: {
