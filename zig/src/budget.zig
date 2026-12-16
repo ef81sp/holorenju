@@ -103,7 +103,7 @@ pub const BudgetPolicy = struct {
         .probe_vct_nodes = minimax.PROBE_VCT_NODES,
         .walkin_nodes = 0,
         .pre_lambda2_nodes = search.LAMBDA2_PRE_NODES,
-        .walkin_lambda2_nodes = search.WALKIN_LAMBDA2_NODES,
+        .walkin_lambda2_nodes = search.WALKIN_LAMBDA2_NODES_TIME,
     };
 
     /// 決定的モード
