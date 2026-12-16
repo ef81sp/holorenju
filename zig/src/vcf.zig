@@ -254,6 +254,53 @@ fn isFourMoveAt(cells: []Cell, r: u8, c: u8, color: Cell) bool {
     return true;
 }
 
+/// 四の手と、その手を打った局面での分類（`findFourMovesClassified`）
+pub const FourMove = struct {
+    pos: Position,
+    /// 五を作る手（`checkFive`）
+    five: bool,
+    /// 五でないときの四の分類（`quiescence.getFourDefensePosition`）。`.not_four` にはならない
+    defense: quiescence.FourDefense,
+};
+
+/// `isFourMoveAt` の分類つき版。四の手でなければ null。仮置きして判定し、盤は元に戻す。
+/// 展開側が同じ局面で `checkFive` / `getFourDefensePosition` を引き直さないために、判定の副産物を返す
+/// （`createsFour(x)` ⇔ `getFourDefensePosition(x) != .not_four` なので四の判定は同じ）。
+fn classifyFourMoveAt(cells: []Cell, r: u8, c: u8, color: Cell) ?FourMove {
+    const idx = @as(u16, r) * BOARD_SIZE + c;
+    std.debug.assert(cells[idx] == .empty);
+    cells[idx] = color;
+    bitboard.placeStone(r, c, color);
+    const is_five = forbidden.checkFive(cells, r, c, color);
+    const defense: quiescence.FourDefense = if (is_five) .not_four else quiescence.getFourDefensePosition(cells, r, c, color);
+    cells[idx] = .empty;
+    bitboard.removeStone(r, c);
+
+    const pos = Position{ .row = r, .col = c };
+    if (is_five) return .{ .pos = pos, .five = true, .defense = .not_four };
+    if (defense == .not_four) return null;
+    if (color == .black and forbidden.checkForbiddenMove(cells, r, c) != .none) return null;
+    return .{ .pos = pos, .five = false, .defense = defense };
+}
+
+/// `findFourMoves` の分類つき版（同じ手を同じ順で返す）
+pub fn findFourMovesClassified(cells: []Cell, color: Cell, buf: *[225]FourMove) u16 {
+    var count: u16 = 0;
+    const candidate_rows = fourCandidateRows(color);
+    for (0..BOARD_SIZE) |r_usize| {
+        const r: u8 = @intCast(r_usize);
+        var row_mask = candidate_rows[r_usize];
+        while (row_mask != 0) {
+            const c: u8 = @intCast(@ctz(row_mask));
+            row_mask &= row_mask - 1;
+            const fm = classifyFourMoveAt(cells, r, c, color) orelse continue;
+            buf[count] = fm;
+            count += 1;
+        }
+    }
+    return count;
+}
+
 /// 四を作れる位置を列挙（五連完成手を含む）
 /// TS版 threatPatterns.ts の findFourMoves に対応
 ///
@@ -442,14 +489,15 @@ fn hasVCFExpand(
     max_depth: u8,
     hash: u64,
 ) bool {
-    var buf: [225]Position = undefined;
-    const four_count = findFourMoves(cells, color, &buf);
+    var buf: [225]FourMove = undefined;
+    const four_count = findFourMovesClassified(cells, color, &buf);
 
     const opponent = color.opposite();
     const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
 
     for (0..four_count) |i| {
-        const move = buf[i];
+        const fm = buf[i];
+        const move = fm.pos;
         limiter.bump();
 
         // 四を作る（インプレース、bitboard も同期）
@@ -458,7 +506,7 @@ fn hasVCFExpand(
         bitboard.placeStone(move.row, move.col, color);
 
         // 五連チェック
-        if (forbidden.checkFive(cells, move.row, move.col, color)) {
+        if (fm.five) {
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             return true;
@@ -472,7 +520,7 @@ fn hasVCFExpand(
         }
 
         // 相手の応手（四を止める）
-        const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
+        const defense_pos = fm.defense;
 
         // #124: 勝ちは `.unstoppable`（活四）のみ。`.not_four` は四ですらないのでスキップ。
         // 網羅 switch にして、将来 variant が増えたときに黙って保守側へ落ちないようにする。
@@ -618,8 +666,8 @@ fn findVCFMoveRecursive(
     if (depth >= max_depth) return null;
     if (limiter.exceeded()) return null;
 
-    var buf: [225]Position = undefined;
-    const four_count = findFourMoves(cells, color, &buf);
+    var buf: [225]FourMove = undefined;
+    const four_count = findFourMovesClassified(cells, color, &buf);
 
     const opponent = color.opposite();
     const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
@@ -631,7 +679,8 @@ fn findVCFMoveRecursive(
     var recursive_count: u16 = 0;
 
     for (0..four_count) |i| {
-        const move = buf[i];
+        const fm = buf[i];
+        const move = fm.pos;
         limiter.bump();
         if (limiter.exceeded()) return null;
 
@@ -640,7 +689,7 @@ fn findVCFMoveRecursive(
         bitboard.placeStone(move.row, move.col, color);
 
         // 五連 → 即勝ち
-        if (forbidden.checkFive(cells, move.row, move.col, color)) {
+        if (fm.five) {
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             return move;
@@ -653,7 +702,7 @@ fn findVCFMoveRecursive(
             continue;
         }
 
-        const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
+        const defense_pos = fm.defense;
         cells[idx] = .empty;
         bitboard.removeStone(move.row, move.col);
 
@@ -943,8 +992,8 @@ fn findVCFSequenceRecursive(
     if (depth >= max_depth) return false;
     if (limiter.exceeded()) return false;
 
-    var buf: [225]Position = undefined;
-    const four_count = findFourMoves(cells, color, &buf);
+    var buf: [225]FourMove = undefined;
+    const four_count = findFourMovesClassified(cells, color, &buf);
 
     const opponent = color.opposite();
     const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
@@ -956,7 +1005,8 @@ fn findVCFSequenceRecursive(
     var recursive_count: u16 = 0;
 
     for (0..four_count) |i| {
-        const move = buf[i];
+        const fm = buf[i];
+        const move = fm.pos;
         limiter.bump();
         if (limiter.exceeded()) return false;
 
@@ -965,7 +1015,7 @@ fn findVCFSequenceRecursive(
         bitboard.placeStone(move.row, move.col, color);
 
         // 五連 → 即勝ち
-        if (forbidden.checkFive(cells, move.row, move.col, color)) {
+        if (fm.five) {
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             sequence[seq_len.*] = move;
@@ -980,7 +1030,7 @@ fn findVCFSequenceRecursive(
             continue;
         }
 
-        const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
+        const defense_pos = fm.defense;
         cells[idx] = .empty;
         bitboard.removeStone(move.row, move.col);
 
@@ -1805,3 +1855,33 @@ test "fourCandidateRows: 絞り込んだ候補でも、旧候補から四の手�
     }
 }
 
+
+test "findFourMovesClassified: findFourMoves と同じ手を同じ順で返し、分類は打った局面の判定と一致する" {
+    ll.init();
+    var prng = std.Random.DefaultPrng.init(0xC1A5);
+    const rand = prng.random();
+    var cells: [CELL_COUNT]Cell = undefined;
+    var total: u32 = 0;
+    for (0..2000) |_| {
+        threats.randomDenseBoard(rand, &cells);
+        for ([_]Cell{ .black, .white }) |color| {
+            var plain: [225]Position = undefined;
+            var classified: [225]FourMove = undefined;
+            const n = findFourMoves(&cells, color, &plain);
+            try testing.expectEqual(n, findFourMovesClassified(&cells, color, &classified));
+            for (0..n) |i| {
+                const fm = classified[i];
+                try testing.expectEqual(plain[i], fm.pos);
+                const idx = @as(u16, fm.pos.row) * BOARD_SIZE + fm.pos.col;
+                cells[idx] = color;
+                bitboard.placeStone(fm.pos.row, fm.pos.col, color);
+                try testing.expectEqual(forbidden.checkFive(&cells, fm.pos.row, fm.pos.col, color), fm.five);
+                if (!fm.five) try testing.expectEqual(quiescence.getFourDefensePosition(&cells, fm.pos.row, fm.pos.col, color), fm.defense);
+                cells[idx] = .empty;
+                bitboard.removeStone(fm.pos.row, fm.pos.col);
+            }
+            total += n;
+        }
+    }
+    try testing.expect(total > 2000);
+}
