@@ -391,7 +391,9 @@ pub const WALKIN_NODES_RESERVE: u32 = 100_000;
 /// 検証 1 回で相手の λ2（ミセ手を挟む詰み、`dfpn.zig`）に使うノードの上限。VCT で見つからなかった
 /// ときだけ、VCT の残りの予算（時間・ノード）の中で回す
 pub const WALKIN_LAMBDA2_NODES: u32 = 50_000;
-/// 時間モードの λ2 のノード上限。時間は予約（`WALKIN_TIME_RESERVE`）の残りで縛られる
+/// 時間モードの λ2 のノード上限。時間は予約（`WALKIN_TIME_RESERVE`）の残りで縛られる。
+/// Rapfi が「指して負けに入った」と見た 37 局面で、相手の λ2 は 5 万ノードで 3 件、100 万で 17 件を証明する。
+/// 時間モード 600 局で 5 万ノードより +31.4 / +34.9 Elo（docs/plans/cpu-cleanup-and-strength-2026-12-14.md）
 pub const WALKIN_LAMBDA2_NODES_TIME: u32 = 1_000_000;
 /// 検証する候補数の上限（最善手 + 代替候補。§5.5「上位 3 手に限る」）
 const WALKIN_MAX_CHECKS: u32 = 3;
