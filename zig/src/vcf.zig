@@ -197,6 +197,55 @@ pub const TimeLimiter = struct {
 /// （`ll.mayCreateFour` のライン版 `ll.lineFourCandidateMask`）を参照。
 ///
 /// 候補点は必ず自石から 2 マス以内にあるので、従来の近傍マスク（石から 2 マス以内）は不要。
+/// 5 マス窓の開始位置（bit s = 窓 [s, s+4]）のうち、ライン内に収まり相手の石がなく、
+/// 自石が 3 個以上 / 4 個以上ある窓。5 本のずらしを全加算器で足してビット並列に数える。
+fn windowStarts(own: u16, opp: u16, len: u8) struct { ge3: u16, ge4: u16 } {
+    const a = own;
+    const b = own >> 1;
+    const c = own >> 2;
+    const d = own >> 3;
+    const e = own >> 4;
+    const s1 = a ^ b ^ c;
+    const c1 = (a & b) | (c & (a ^ b));
+    const s2 = s1 ^ d ^ e;
+    const c2 = (s1 & d) | (e & (s1 ^ d));
+    // 個数 = s2 + 2 * (c1 + c2)
+    const ge3 = (c1 & c2) | ((c1 | c2) & s2);
+    const ge4 = c1 & c2;
+    const no_opp = ~(opp | (opp >> 1) | (opp >> 2) | (opp >> 3) | (opp >> 4));
+    const valid: u16 = (@as(u16, 1) << @intCast(len - 4)) - 1;
+    return .{ .ge3 = ge3 & no_opp & valid, .ge4 = ge4 & no_opp & valid };
+}
+
+/// 窓の開始位置の集合 → 窓に含まれるマスの集合
+inline fn spreadWindows(starts: u16) u16 {
+    return starts | (starts << 1) | (starts << 2) | (starts << 3) | (starts << 4);
+}
+
+test "windowStarts: 窓ごとに数えた結果と全パターンで一致" {
+    var prng = std.Random.DefaultPrng.init(0x3141);
+    const rand = prng.random();
+    for (0..200_000) |_| {
+        const len: u8 = rand.intRangeAtMost(u8, 5, 15);
+        const full: u16 = (@as(u16, 1) << @intCast(len)) - 1;
+        const occ = rand.int(u16) & full;
+        const own = occ & rand.int(u16);
+        const opp = occ & ~own;
+        var ge3: u16 = 0;
+        var ge4: u16 = 0;
+        var st: u8 = 0;
+        while (st + 5 <= len) : (st += 1) {
+            const win: u16 = @as(u16, 0x1F) << @intCast(st);
+            if (opp & win != 0) continue;
+            if (@popCount(own & win) >= 3) ge3 |= @as(u16, 1) << @intCast(st);
+            if (@popCount(own & win) >= 4) ge4 |= @as(u16, 1) << @intCast(st);
+        }
+        const r = windowStarts(own, opp, len);
+        try testing.expectEqual(ge3, r.ge3);
+        try testing.expectEqual(ge4, r.ge4);
+    }
+}
+
 fn fourCandidateRows(color: Cell) [BOARD_SIZE]u16 {
     var rows: [BOARD_SIZE]u16 = .{0} ** BOARD_SIZE;
     const own_lines = if (color == .black) &bitboard.global_bb.black else &bitboard.global_bb.white;
@@ -204,8 +253,16 @@ fn fourCandidateRows(color: Cell) [BOARD_SIZE]u16 {
     for (0..bitboard.LINE_COUNT) |line| {
         const own = own_lines[line];
         if (@popCount(own) < 3) continue;
-        const valid: u16 = (@as(u16, 1) << bitboard.LINE_LENGTHS[line]) - 1;
-        var cand = ll.lineFourCandidateMask(own) & valid & ~(own | opp_lines[line]);
+        const opp = opp_lines[line];
+        const len: u8 = bitboard.LINE_LENGTHS[line];
+        if (len < 5) continue;
+        // 四（または五）になる点は、ライン内に収まり相手の石がなく自石が 3 個以上ある 5 マス窓に入る。
+        // ただし四の判定（`threats.isFourInDirection`）は置いた点を含まない五点でもライン上にあれば
+        // 真にするので、自石 4 個の窓（既存の四）があるラインは従来の広い候補に戻す。
+        const w = windowStarts(own, opp, len);
+        var win_mask: u16 = spreadWindows(w.ge3);
+        if (w.ge4 != 0) win_mask = ll.lineFourCandidateMask(own) & ((@as(u16, 1) << @intCast(len)) - 1);
+        var cand = win_mask & ~(own | opp);
         while (cand != 0) {
             const bit: u4 = @intCast(@ctz(cand));
             cand &= cand - 1;
@@ -236,6 +293,53 @@ fn isFourMoveAt(cells: []Cell, r: u8, c: u8, color: Cell) bool {
     // 禁手チェックは四を作る手だけに限定
     if (color == .black and forbidden.checkForbiddenMove(cells, r, c) != .none) return false;
     return true;
+}
+
+/// 四の手と、その手を打った局面での分類（`findFourMovesClassified`）
+pub const FourMove = struct {
+    pos: Position,
+    /// 五を作る手（`checkFive`）
+    five: bool,
+    /// 五でないときの四の分類（`quiescence.getFourDefensePosition`）。`.not_four` にはならない
+    defense: quiescence.FourDefense,
+};
+
+/// `isFourMoveAt` の分類つき版。四の手でなければ null。仮置きして判定し、盤は元に戻す。
+/// 展開側が同じ局面で `checkFive` / `getFourDefensePosition` を引き直さないために、判定の副産物を返す
+/// （`createsFour(x)` ⇔ `getFourDefensePosition(x) != .not_four` なので四の判定は同じ）。
+fn classifyFourMoveAt(cells: []Cell, r: u8, c: u8, color: Cell) ?FourMove {
+    const idx = @as(u16, r) * BOARD_SIZE + c;
+    std.debug.assert(cells[idx] == .empty);
+    cells[idx] = color;
+    bitboard.placeStone(r, c, color);
+    const is_five = forbidden.checkFive(cells, r, c, color);
+    const defense: quiescence.FourDefense = if (is_five) .not_four else quiescence.getFourDefensePosition(cells, r, c, color);
+    cells[idx] = .empty;
+    bitboard.removeStone(r, c);
+
+    const pos = Position{ .row = r, .col = c };
+    if (is_five) return .{ .pos = pos, .five = true, .defense = .not_four };
+    if (defense == .not_four) return null;
+    if (color == .black and forbidden.checkForbiddenMove(cells, r, c) != .none) return null;
+    return .{ .pos = pos, .five = false, .defense = defense };
+}
+
+/// `findFourMoves` の分類つき版（同じ手を同じ順で返す）
+pub fn findFourMovesClassified(cells: []Cell, color: Cell, buf: *[225]FourMove) u16 {
+    var count: u16 = 0;
+    const candidate_rows = fourCandidateRows(color);
+    for (0..BOARD_SIZE) |r_usize| {
+        const r: u8 = @intCast(r_usize);
+        var row_mask = candidate_rows[r_usize];
+        while (row_mask != 0) {
+            const c: u8 = @intCast(@ctz(row_mask));
+            row_mask &= row_mask - 1;
+            const fm = classifyFourMoveAt(cells, r, c, color) orelse continue;
+            buf[count] = fm;
+            count += 1;
+        }
+    }
+    return count;
 }
 
 /// 四を作れる位置を列挙（五連完成手を含む）
@@ -426,14 +530,15 @@ fn hasVCFExpand(
     max_depth: u8,
     hash: u64,
 ) bool {
-    var buf: [225]Position = undefined;
-    const four_count = findFourMoves(cells, color, &buf);
+    var buf: [225]FourMove = undefined;
+    const four_count = findFourMovesClassified(cells, color, &buf);
 
     const opponent = color.opposite();
     const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
 
     for (0..four_count) |i| {
-        const move = buf[i];
+        const fm = buf[i];
+        const move = fm.pos;
         limiter.bump();
 
         // 四を作る（インプレース、bitboard も同期）
@@ -442,7 +547,7 @@ fn hasVCFExpand(
         bitboard.placeStone(move.row, move.col, color);
 
         // 五連チェック
-        if (forbidden.checkFive(cells, move.row, move.col, color)) {
+        if (fm.five) {
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             return true;
@@ -456,7 +561,7 @@ fn hasVCFExpand(
         }
 
         // 相手の応手（四を止める）
-        const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
+        const defense_pos = fm.defense;
 
         // #124: 勝ちは `.unstoppable`（活四）のみ。`.not_four` は四ですらないのでスキップ。
         // 網羅 switch にして、将来 variant が増えたときに黙って保守側へ落ちないようにする。
@@ -602,8 +707,8 @@ fn findVCFMoveRecursive(
     if (depth >= max_depth) return null;
     if (limiter.exceeded()) return null;
 
-    var buf: [225]Position = undefined;
-    const four_count = findFourMoves(cells, color, &buf);
+    var buf: [225]FourMove = undefined;
+    const four_count = findFourMovesClassified(cells, color, &buf);
 
     const opponent = color.opposite();
     const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
@@ -615,7 +720,8 @@ fn findVCFMoveRecursive(
     var recursive_count: u16 = 0;
 
     for (0..four_count) |i| {
-        const move = buf[i];
+        const fm = buf[i];
+        const move = fm.pos;
         limiter.bump();
         if (limiter.exceeded()) return null;
 
@@ -624,7 +730,7 @@ fn findVCFMoveRecursive(
         bitboard.placeStone(move.row, move.col, color);
 
         // 五連 → 即勝ち
-        if (forbidden.checkFive(cells, move.row, move.col, color)) {
+        if (fm.five) {
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             return move;
@@ -637,7 +743,7 @@ fn findVCFMoveRecursive(
             continue;
         }
 
-        const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
+        const defense_pos = fm.defense;
         cells[idx] = .empty;
         bitboard.removeStone(move.row, move.col);
 
@@ -927,8 +1033,8 @@ fn findVCFSequenceRecursive(
     if (depth >= max_depth) return false;
     if (limiter.exceeded()) return false;
 
-    var buf: [225]Position = undefined;
-    const four_count = findFourMoves(cells, color, &buf);
+    var buf: [225]FourMove = undefined;
+    const four_count = findFourMovesClassified(cells, color, &buf);
 
     const opponent = color.opposite();
     const defender_fives: DefenderFives = if (depth == 0) DefenderFives.of(cells, opponent) else .{ .count = 0, .point = 0 };
@@ -940,7 +1046,8 @@ fn findVCFSequenceRecursive(
     var recursive_count: u16 = 0;
 
     for (0..four_count) |i| {
-        const move = buf[i];
+        const fm = buf[i];
+        const move = fm.pos;
         limiter.bump();
         if (limiter.exceeded()) return false;
 
@@ -949,7 +1056,7 @@ fn findVCFSequenceRecursive(
         bitboard.placeStone(move.row, move.col, color);
 
         // 五連 → 即勝ち
-        if (forbidden.checkFive(cells, move.row, move.col, color)) {
+        if (fm.five) {
             cells[idx] = .empty;
             bitboard.removeStone(move.row, move.col);
             sequence[seq_len.*] = move;
@@ -964,7 +1071,7 @@ fn findVCFSequenceRecursive(
             continue;
         }
 
-        const defense_pos = quiescence.getFourDefensePosition(cells, move.row, move.col, color);
+        const defense_pos = fm.defense;
         cells[idx] = .empty;
         bitboard.removeStone(move.row, move.col);
 
@@ -1736,4 +1843,86 @@ test "searchedNodes: 詰み探索が数えたノードの累計（limiter の入
     const spent = searchedNodes() -% before;
     try testing.expect(spent > 0);
     try testing.expectEqual(result.nodes, spent);
+}
+
+/// 旧版の候補（窓の相手石・盤端を見ない上位集合）。`fourCandidateRows` の絞り込みの検証用
+fn fourCandidateRowsLoose(color: Cell) [BOARD_SIZE]u16 {
+    var rows: [BOARD_SIZE]u16 = .{0} ** BOARD_SIZE;
+    const own_lines = if (color == .black) &bitboard.global_bb.black else &bitboard.global_bb.white;
+    const opp_lines = if (color == .black) &bitboard.global_bb.white else &bitboard.global_bb.black;
+    for (0..bitboard.LINE_COUNT) |line| {
+        const own = own_lines[line];
+        if (@popCount(own) < 3) continue;
+        const valid: u16 = (@as(u16, 1) << bitboard.LINE_LENGTHS[line]) - 1;
+        var cand = ll.lineFourCandidateMask(own) & valid & ~(own | opp_lines[line]);
+        while (cand != 0) {
+            const bit: u4 = @intCast(@ctz(cand));
+            cand &= cand - 1;
+            const idx = bitboard.LINE_CELLS[line][bit];
+            rows[idx / BOARD_SIZE] |= @as(u16, 1) << @intCast(idx % BOARD_SIZE);
+        }
+    }
+    return rows;
+}
+
+test "fourCandidateRows: 絞り込んだ候補でも、旧候補から四の手を選んだ結果と一致する（乱数盤面）" {
+    var prng = std.Random.DefaultPrng.init(0xF0F0);
+    const rnd = prng.random();
+    for (0..2000) |_| {
+        var cells = [_]Cell{.empty} ** CELL_COUNT;
+        const n = rnd.intRangeAtMost(u8, 10, 90);
+        for (0..n) |_| {
+            const idx = rnd.uintLessThan(u8, CELL_COUNT);
+            cells[idx] = if (rnd.boolean()) .black else .white;
+        }
+        bitboard.initFromCells(&cells);
+        ll.init();
+        for ([_]Cell{ .black, .white }) |color| {
+            const tight = fourCandidateRows(color);
+            const loose = fourCandidateRowsLoose(color);
+            for (0..BOARD_SIZE) |r| {
+                // 絞り込みは旧候補の部分集合
+                try std.testing.expectEqual(@as(u16, 0), tight[r] & ~loose[r]);
+                var m = loose[r];
+                while (m != 0) {
+                    const c: u8 = @intCast(@ctz(m));
+                    m &= m - 1;
+                    const is_four = isFourMoveAt(&cells, @intCast(r), c, color);
+                    const kept = tight[r] & (@as(u16, 1) << @intCast(c)) != 0;
+                    if (is_four) try std.testing.expect(kept);
+                }
+            }
+        }
+    }
+}
+
+
+test "findFourMovesClassified: findFourMoves と同じ手を同じ順で返し、分類は打った局面の判定と一致する" {
+    ll.init();
+    var prng = std.Random.DefaultPrng.init(0xC1A5);
+    const rand = prng.random();
+    var cells: [CELL_COUNT]Cell = undefined;
+    var total: u32 = 0;
+    for (0..2000) |_| {
+        threats.randomDenseBoard(rand, &cells);
+        for ([_]Cell{ .black, .white }) |color| {
+            var plain: [225]Position = undefined;
+            var classified: [225]FourMove = undefined;
+            const n = findFourMoves(&cells, color, &plain);
+            try testing.expectEqual(n, findFourMovesClassified(&cells, color, &classified));
+            for (0..n) |i| {
+                const fm = classified[i];
+                try testing.expectEqual(plain[i], fm.pos);
+                const idx = @as(u16, fm.pos.row) * BOARD_SIZE + fm.pos.col;
+                cells[idx] = color;
+                bitboard.placeStone(fm.pos.row, fm.pos.col, color);
+                try testing.expectEqual(forbidden.checkFive(&cells, fm.pos.row, fm.pos.col, color), fm.five);
+                if (!fm.five) try testing.expectEqual(quiescence.getFourDefensePosition(&cells, fm.pos.row, fm.pos.col, color), fm.defense);
+                cells[idx] = .empty;
+                bitboard.removeStone(fm.pos.row, fm.pos.col);
+            }
+            total += n;
+        }
+    }
+    try testing.expect(total > 2000);
 }
