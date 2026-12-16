@@ -1008,6 +1008,12 @@ pub fn findBestMoveIterative(
 
         // タイムアウトチェック
         if (ctx.timeout_flag or ctx.node_count_exceeded or ctx.absolute_deadline_exceeded) {
+            // 打ち切られた深さでも、前の最善を読み終えたうえで上回る手が見つかっていれば採る。
+            // 候補一覧（振り返りの上位 K 手）は前の深さのものを使うので、対局（exact_top_k == 0）だけ
+            if (result.partial_better and params.exact_top_k == 0) {
+                best_result.position = result.position;
+                best_result.score = result.score;
+            }
             interrupted = true;
             break;
         }
