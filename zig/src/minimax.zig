@@ -1062,7 +1062,24 @@ pub const MinimaxResult = struct {
     score: i32,
     candidates: [move_gen.MAX_MOVES]MoveScoreEntry = undefined,
     candidate_count: u16 = 0,
+    /// 打ち切られた深さで、読み終えた手の中に初手（前の深さの最善）を上回る手があった。
+    /// `position` / `score` はその手（`partialBestIndex`）。打ち切られていなければ false
+    partial_better: bool = false,
 };
+
+/// 打ち切られた深さの根の結果から、採ってよい手の添字を返す。
+/// `entries[0..clean_count]` は打ち切り前に読み終えた手（探索順。`entries[0]` は前の深さの最善）。
+/// 初手を読み終え、後の手が初手と窓の下限 `alpha_init` の両方を上回るとき、その中で最大の手を返す
+/// （その値は下界なので、この深さでは初手より良いと言える）。
+fn partialBestIndex(entries: []const MoveScoreEntry, clean_count: usize, alpha_init: i32) ?usize {
+    if (clean_count < 2) return null;
+    var best: usize = 0;
+    for (1..clean_count) |i| {
+        if (entries[i].score > entries[best].score) best = i;
+    }
+    if (best == 0 or entries[best].score <= alpha_init) return null;
+    return best;
+}
 
 /// Aspiration Windowsの段階的拡大幅
 pub const ASPIRATION_WIDTHS = [3]i32{ 75, 200, 500 };
@@ -1125,6 +1142,8 @@ pub fn findBestMoveWithTT(
 
     var move_scores: [move_gen.MAX_MOVES]MoveScoreEntry = undefined;
     var move_score_count: u16 = 0;
+    // 打ち切り前に読み終えた手の数（`move_scores` の先頭から）
+    var clean_count: u16 = 0;
 
     // Aspiration Windows
     const window_size = aspiration_window_size;
@@ -1148,8 +1167,15 @@ pub fn findBestMoveWithTT(
         const exact = !ctx.isAborted() and alpha_before < score and score < beta;
         move_scores[move_score_count] = .{ .move = move, .score = score, .exact = exact };
         move_score_count += 1;
+        if (!ctx.isAborted()) clean_count = move_score_count;
         alpha = @max(alpha, score);
     }
+
+    const alpha_init: i32 = if (aspiration_prev_score) |prev| prev - window_size else -scores.INFINITY;
+    const partial: ?MoveScoreEntry = if (ctx.isAborted())
+        (if (partialBestIndex(move_scores[0..move_score_count], clean_count, alpha_init)) |i| move_scores[i] else null)
+    else
+        null;
 
     // スコア降順ソート
     sortMoveScores(move_scores[0..move_score_count]);
@@ -1167,6 +1193,11 @@ pub fn findBestMoveWithTT(
         .candidate_count = move_score_count,
     };
     @memcpy(result.candidates[0..move_score_count], move_scores[0..move_score_count]);
+    if (partial) |pe| {
+        result.position = pe.move;
+        result.score = pe.score;
+        result.partial_better = true;
+    }
     return result;
 }
 
@@ -1893,4 +1924,37 @@ test "minimaxWithTT 深さ0: 相手の活四を前にした手番は負け（sta
     const hash = zobrist.computeBoardHash(&cells);
     const score = minimaxWithTT(&cells, hash, 0, false, .white, -scores.INFINITY, scores.INFINITY, .{ .row = 7, .col = 7 }, &ctx, true, 0);
     try testing.expectEqual(scores.FIVE, score);
+}
+
+test "partialBestIndex: 初手（前の深さの最善）が終わり、後の手がそれを上回れば後の手を選ぶ" {
+    const p = Position{ .row = 0, .col = 0 };
+    const q = Position{ .row = 0, .col = 1 };
+    const r = Position{ .row = 0, .col = 2 };
+    const entries = [_]MoveScoreEntry{
+        .{ .move = p, .score = 100 },
+        .{ .move = q, .score = 50 },
+        .{ .move = r, .score = 180 },
+    };
+    try std.testing.expectEqual(@as(?usize, 2), partialBestIndex(&entries, 3, -scores.INFINITY));
+}
+
+test "partialBestIndex: 打ち切り中の手（clean でない手）は選ばない" {
+    const p = Position{ .row = 0, .col = 0 };
+    const q = Position{ .row = 0, .col = 1 };
+    const entries = [_]MoveScoreEntry{
+        .{ .move = p, .score = 100 },
+        .{ .move = q, .score = 900 },
+    };
+    try std.testing.expectEqual(@as(?usize, null), partialBestIndex(&entries, 1, -scores.INFINITY));
+}
+
+test "partialBestIndex: 初手を上回らない、または窓の下限以下（上界でしかない）なら選ばない" {
+    const p = Position{ .row = 0, .col = 0 };
+    const q = Position{ .row = 0, .col = 1 };
+    const tie = [_]MoveScoreEntry{ .{ .move = p, .score = 100 }, .{ .move = q, .score = 100 } };
+    try std.testing.expectEqual(@as(?usize, null), partialBestIndex(&tie, 2, -scores.INFINITY));
+    // 窓 (200, …) で両方 fail-low: 値は上界なので比べられない
+    const low = [_]MoveScoreEntry{ .{ .move = p, .score = 120 }, .{ .move = q, .score = 190 } };
+    try std.testing.expectEqual(@as(?usize, null), partialBestIndex(&low, 2, 200));
+    try std.testing.expectEqual(@as(?usize, null), partialBestIndex(&low, 0, -scores.INFINITY));
 }
