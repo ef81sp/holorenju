@@ -212,6 +212,31 @@ const Children = struct {
 };
 
 /// `idx` を含む 5 マスの窓のうち、`color` の石が `min_own` 個以上あり相手の石が無いものがあるか
+const CellSet = std.bit_set.IntegerBitSet(CELL_COUNT);
+
+/// `inLiveWindow(cells, i, color, min_own)` が真になる空点・石の集合をまとめて求める。
+/// 各ラインの 5 マス窓のうち、相手の石がなく自分の石が `min_own` 個以上ある窓の全マス。
+/// `bitboard.global_bb` が盤と同期していること（`Board.place/remove` が保つ）。
+fn liveWindowSet(color: Cell, min_own: u8) CellSet {
+    const own_lines = if (color == .black) &bitboard.global_bb.black else &bitboard.global_bb.white;
+    const opp_lines = if (color == .black) &bitboard.global_bb.white else &bitboard.global_bb.black;
+    var set = CellSet.initEmpty();
+    for (0..bitboard.LINE_COUNT) |li| {
+        const len: u8 = bitboard.LINE_LENGTHS[li];
+        if (len < 5) continue;
+        const own = own_lines[li];
+        const opp = opp_lines[li];
+        var s: u8 = 0;
+        while (s + 5 <= len) : (s += 1) {
+            const w: u16 = @as(u16, 0b11111) << @intCast(s);
+            if (opp & w != 0) continue;
+            if (@popCount(own & w) < min_own) continue;
+            for (s..s + 5) |b| set.set(bitboard.LINE_CELLS[li][b]);
+        }
+    }
+    return set;
+}
+
 fn inLiveWindow(cells: []const Cell, idx: u8, color: Cell, min_own: u8) bool {
     const r: i16 = idx / BOARD_SIZE;
     const c: i16 = idx % BOARD_SIZE;
@@ -278,11 +303,12 @@ const ThreatStage = enum { four_three, mise };
 fn genOrThreats(ctx: *Ctx, out: *Children, stage: ThreatStage) void {
     const cells = ctx.board.cells;
     const a = ctx.attacker;
+    const live = liveWindowSet(a, 2);
     var idx: u16 = 0;
     while (idx < CELL_COUNT) : (idx += 1) {
         const i: u8 = @intCast(idx);
         if (cells[i] != .empty) continue;
-        if (!inLiveWindow(cells, i, a, 2)) continue;
+        if (!live.isSet(i)) continue;
         if (!playable(cells, i, a)) continue;
         ctx.board.place(i, a);
         // 受けの少ない脅威ほど証明しやすいので、証明数の初期値を軽くする（四 < 三 < ミセ手）
@@ -842,3 +868,25 @@ test "受けの側に五点があれば、四追いの手順を打ち直せな�
     try testing.expectEqualSlices(Cell, &before, &cells);
 }
 
+
+test "liveWindowSet: 各点の inLiveWindow と一致する（乱数盤面）" {
+    var prng = std.Random.DefaultPrng.init(0x5eed);
+    const rnd = prng.random();
+    for (0..300) |_| {
+        var cells = [_]Cell{.empty} ** CELL_COUNT;
+        const n = rnd.intRangeAtMost(u8, 0, 80);
+        for (0..n) |_| {
+            const idx = rnd.uintLessThan(u8, CELL_COUNT);
+            cells[idx] = if (rnd.boolean()) .black else .white;
+        }
+        bitboard.initFromCells(&cells);
+        for ([_]Cell{ .black, .white }) |color| {
+            for ([_]u8{ 1, 2, 3 }) |min_own| {
+                const set = liveWindowSet(color, min_own);
+                for (0..CELL_COUNT) |i| {
+                    try testing.expectEqual(inLiveWindow(&cells, @intCast(i), color, min_own), set.isSet(i));
+                }
+            }
+        }
+    }
+}
