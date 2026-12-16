@@ -174,7 +174,9 @@ export const DIFFICULTY_PARAMS: Record<CpuDifficulty, DifficultyParams> = {
     // 平均思考時間 0.38s→0.73s。docs/plans/cpu-cleanup-and-strength-2026-12-14.md）。
     // 2026-12-16: λ2/VCF 高速化の後、深さ 8→9・ノード 2.5M→5M に引き上げ
     // （時間モード 600 局で +52.5 [+13.7, +92.7] / +90 [+51.5, +130.8] Elo、
-    // 平均思考時間 0.65s→1.43s）。
+    // 平均思考時間 0.65s→1.43s）。ただし 1 割の手が 5 秒を超え、10 秒の上限に
+    // 当たる手もあったため持ち時間を 10s→5s に縮めた（深さ 8 比で 600 局
+    // +40.7 [+10.7, +71.4] / +50.1 [+18.8, +82.3] Elo、最長 5.5s）。
     depth: 9,
     timeLimit: 5000,
     randomFactor: 0,
