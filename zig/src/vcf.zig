@@ -204,8 +204,24 @@ fn fourCandidateRows(color: Cell) [BOARD_SIZE]u16 {
     for (0..bitboard.LINE_COUNT) |line| {
         const own = own_lines[line];
         if (@popCount(own) < 3) continue;
-        const valid: u16 = (@as(u16, 1) << bitboard.LINE_LENGTHS[line]) - 1;
-        var cand = ll.lineFourCandidateMask(own) & valid & ~(own | opp_lines[line]);
+        const opp = opp_lines[line];
+        const len: u8 = bitboard.LINE_LENGTHS[line];
+        if (len < 5) continue;
+        // 四（または五）になる点は、ライン内に収まり相手の石がなく自石が 3 個以上ある 5 マス窓に入る。
+        // ただし四の判定（`threats.isFourInDirection`）は置いた点を含まない五点でもライン上にあれば
+        // 真にするので、自石 4 個の窓（既存の四）があるラインは従来の広い候補に戻す。
+        var win_mask: u16 = 0;
+        var has_four_window = false;
+        var s: u8 = 0;
+        while (s + 5 <= len) : (s += 1) {
+            const w: u16 = @as(u16, 0x1F) << @intCast(s);
+            if (opp & w != 0) continue;
+            const n = @popCount(own & w);
+            if (n >= 3) win_mask |= w;
+            if (n >= 4) has_four_window = true;
+        }
+        if (has_four_window) win_mask = ll.lineFourCandidateMask(own) & ((@as(u16, 1) << @intCast(len)) - 1);
+        var cand = win_mask & ~(own | opp);
         while (cand != 0) {
             const bit: u4 = @intCast(@ctz(cand));
             cand &= cand - 1;
@@ -1737,3 +1753,55 @@ test "searchedNodes: 詰み探索が数えたノードの累計（limiter の入
     try testing.expect(spent > 0);
     try testing.expectEqual(result.nodes, spent);
 }
+
+/// 旧版の候補（窓の相手石・盤端を見ない上位集合）。`fourCandidateRows` の絞り込みの検証用
+fn fourCandidateRowsLoose(color: Cell) [BOARD_SIZE]u16 {
+    var rows: [BOARD_SIZE]u16 = .{0} ** BOARD_SIZE;
+    const own_lines = if (color == .black) &bitboard.global_bb.black else &bitboard.global_bb.white;
+    const opp_lines = if (color == .black) &bitboard.global_bb.white else &bitboard.global_bb.black;
+    for (0..bitboard.LINE_COUNT) |line| {
+        const own = own_lines[line];
+        if (@popCount(own) < 3) continue;
+        const valid: u16 = (@as(u16, 1) << bitboard.LINE_LENGTHS[line]) - 1;
+        var cand = ll.lineFourCandidateMask(own) & valid & ~(own | opp_lines[line]);
+        while (cand != 0) {
+            const bit: u4 = @intCast(@ctz(cand));
+            cand &= cand - 1;
+            const idx = bitboard.LINE_CELLS[line][bit];
+            rows[idx / BOARD_SIZE] |= @as(u16, 1) << @intCast(idx % BOARD_SIZE);
+        }
+    }
+    return rows;
+}
+
+test "fourCandidateRows: 絞り込んだ候補でも、旧候補から四の手を選んだ結果と一致する（乱数盤面）" {
+    var prng = std.Random.DefaultPrng.init(0xF0F0);
+    const rnd = prng.random();
+    for (0..2000) |_| {
+        var cells = [_]Cell{.empty} ** CELL_COUNT;
+        const n = rnd.intRangeAtMost(u8, 10, 90);
+        for (0..n) |_| {
+            const idx = rnd.uintLessThan(u8, CELL_COUNT);
+            cells[idx] = if (rnd.boolean()) .black else .white;
+        }
+        bitboard.initFromCells(&cells);
+        ll.init();
+        for ([_]Cell{ .black, .white }) |color| {
+            const tight = fourCandidateRows(color);
+            const loose = fourCandidateRowsLoose(color);
+            for (0..BOARD_SIZE) |r| {
+                // 絞り込みは旧候補の部分集合
+                try std.testing.expectEqual(@as(u16, 0), tight[r] & ~loose[r]);
+                var m = loose[r];
+                while (m != 0) {
+                    const c: u8 = @intCast(@ctz(m));
+                    m &= m - 1;
+                    const is_four = isFourMoveAt(&cells, @intCast(r), c, color);
+                    const kept = tight[r] & (@as(u16, 1) << @intCast(c)) != 0;
+                    if (is_four) try std.testing.expect(kept);
+                }
+            }
+        }
+    }
+}
+
