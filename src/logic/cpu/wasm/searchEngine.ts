@@ -7,7 +7,11 @@
 
 import type { BoardState, Position } from "@/types/game";
 
-import { DIFFICULTY_PARAMS, type CpuDifficulty } from "@/types/cpu";
+import {
+  DIFFICULTY_PARAMS,
+  type CpuDifficulty,
+  type SearchBudgets,
+} from "@/types/cpu";
 
 import type { EvaluationOptions } from "../evaluation/patternScores";
 import type { VCFSequenceResult, VCTSequenceResult } from "../search/types";
@@ -26,6 +30,7 @@ import {
   type Lambda2Result,
 } from "./lambda2";
 import { type NodeClock, nodeClockLimits } from "./nodeClock";
+import { searchBudgetArgs } from "./searchBudgets";
 
 /* eslint-disable no-bitwise -- WASM オプションビットフィールドエンコード */
 
@@ -252,13 +257,15 @@ export class WasmSearchEngine {
     difficulty: CpuDifficulty,
   ): WasmSearchResult {
     const params = DIFFICULTY_PARAMS[difficulty];
-    return this.findBestMoveWithParams(
+    return this.search(
       board,
       color,
       params.depth,
       params.timeLimit,
       params.maxNodes,
       encodeEvalOptions(params.evaluationOptions),
+      true,
+      params.searchBudgets,
     );
   }
 
@@ -309,12 +316,13 @@ export class WasmSearchEngine {
     maxNodes: number,
     evalOptionsFlags: number,
     clearTT: boolean,
+    budgets?: SearchBudgets,
   ): WasmSearchResult {
     boardStateToWasm(this.wasm, board);
     if (clearTT) {
       this.wasm.ttClear();
     }
-    this.wasm.findBestMove(
+    const args = [
       colorToWasm(color),
       maxDepth,
       timeLimitMs,
@@ -322,7 +330,19 @@ export class WasmSearchEngine {
       0,
       0,
       evalOptionsFlags,
-    );
+    ] as const;
+    if (budgets) {
+      // 振り返り用の 3 引数は既定（exact_top_k = 0）のまま、難易度の予算を末尾に足す
+      this.wasm.findBestMove(
+        ...args,
+        0,
+        WASM_NO_FORCED_MOVE,
+        WASM_NO_FORCED_MOVE,
+        ...searchBudgetArgs(budgets),
+      );
+    } else {
+      this.wasm.findBestMove(...args);
+    }
     return this.readResult();
   }
 

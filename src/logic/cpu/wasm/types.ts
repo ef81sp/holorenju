@@ -81,6 +81,11 @@ export interface WasmModuleContext {
     forcedRow?: number,
     /** 同 col（255 = なし） */
     forcedCol?: number,
+    /** 以下 4 つは難易度ごとの探索予算の上書き（0/省略 = 既定。`searchBudgets.ts`） */
+    walkinLambda2Nodes?: number,
+    walkinTimeReserveMs?: number,
+    preLambda2Nodes?: number,
+    preLambda2TimeMs?: number,
   ) => void;
   getResultBuffer: () => number;
   ttClear: () => void;
