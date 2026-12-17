@@ -83,7 +83,7 @@ pub const BudgetPolicy = struct {
     /// 消費は `stats.nodes` に計上しない）
     probe_vct_nodes: u32,
     /// 根の最善手の「自ら追い詰めに入る手」検証（search.zig `avoidWalkInIfNeeded`）。
-    /// 主探索の `max_nodes` から**予約**する額（時間モードは 0＝`search.WALKIN_TIME_RESERVE` のみ）
+    /// 主探索の `max_nodes` から**予約**する額（時間モードは 0＝`walkin_time_reserve_ms` のみ）
     walkin_nodes: u32,
     /// 事前探索 λ2（ミセ手を挟む追い詰め、`dfpn.zig`）。両モード共通で `search.LAMBDA2_PRE_NODES`。
     /// `findBestMoveIterative` が難易度と総ノード予算で絞る（`search.lambda2PreNodes`）。0 = 使わない
@@ -91,6 +91,11 @@ pub const BudgetPolicy = struct {
     /// 自ら追い詰めに入る手の検証で、相手の λ2 に使うノード（1 回あたり。`walkin_nodes` の内数）。
     /// 0 = 使わない
     walkin_lambda2_nodes: u32,
+    /// 自ら追い詰めに入る手の検証の時間予約（ms、時間モードのみ。主探索の動的時間の
+    /// `search.WALKIN_TIME_RESERVE_MAX_PERCENT` % で頭打ち）
+    walkin_time_reserve_ms: u32,
+    /// 事前探索 λ2 の時間上限（ms、時間モードのみ）
+    pre_lambda2_time_ms: u32,
 
     /// 時間モード（従来挙動）
     pub const TIME_MODE = BudgetPolicy{
@@ -104,6 +109,8 @@ pub const BudgetPolicy = struct {
         .walkin_nodes = 0,
         .pre_lambda2_nodes = search.LAMBDA2_PRE_NODES,
         .walkin_lambda2_nodes = search.WALKIN_LAMBDA2_NODES_TIME,
+        .walkin_time_reserve_ms = search.WALKIN_TIME_RESERVE,
+        .pre_lambda2_time_ms = search.LAMBDA2_PRE_TIME_LIMIT,
     };
 
     /// 決定的モード
@@ -118,6 +125,8 @@ pub const BudgetPolicy = struct {
         .walkin_nodes = search.WALKIN_NODES_RESERVE,
         .pre_lambda2_nodes = search.LAMBDA2_PRE_NODES,
         .walkin_lambda2_nodes = search.WALKIN_LAMBDA2_NODES,
+        .walkin_time_reserve_ms = search.WALKIN_TIME_RESERVE,
+        .pre_lambda2_time_ms = search.LAMBDA2_PRE_TIME_LIMIT,
     };
 
     /// グローバルトグルから導出する
@@ -125,6 +134,24 @@ pub const BudgetPolicy = struct {
         return if (deterministic_mode) DETERMINISTIC else TIME_MODE;
     }
 };
+
+/// 難易度ごとの探索予算の上書き（TS `DifficultyParams.searchBudgets` → `findBestMove` の末尾引数）。
+/// 0 の項目は既定（`BudgetPolicy` の値）のまま。難易度の強さをエンジンの既定値の変更から切り離す
+pub const BudgetOverrides = struct {
+    walkin_lambda2_nodes: u32 = 0,
+    walkin_time_reserve_ms: u32 = 0,
+    pre_lambda2_nodes: u32 = 0,
+    pre_lambda2_time_ms: u32 = 0,
+};
+
+pub fn applyOverrides(base: BudgetPolicy, o: BudgetOverrides) BudgetPolicy {
+    var p = base;
+    if (o.walkin_lambda2_nodes != 0) p.walkin_lambda2_nodes = o.walkin_lambda2_nodes;
+    if (o.walkin_time_reserve_ms != 0) p.walkin_time_reserve_ms = o.walkin_time_reserve_ms;
+    if (o.pre_lambda2_nodes != 0) p.pre_lambda2_nodes = o.pre_lambda2_nodes;
+    if (o.pre_lambda2_time_ms != 0) p.pre_lambda2_time_ms = o.pre_lambda2_time_ms;
+    return p;
+}
 
 // === Tests ===
 
@@ -157,4 +184,28 @@ test "BudgetPolicy.derive: 既定は時間モード、トグルで決定的モ�
 
 test "時間モードの相手 VCF ノード予算は従来の 3000" {
     try testing.expectEqual(@as(u32, 3000), BudgetPolicy.TIME_MODE.pre_opp_vcf_nodes);
+}
+
+test "applyOverrides: 0 の項目は既定のまま、0 以外は置き換える" {
+    const base = BudgetPolicy.TIME_MODE;
+    const same = applyOverrides(base, .{});
+    try testing.expectEqual(base.walkin_lambda2_nodes, same.walkin_lambda2_nodes);
+    try testing.expectEqual(base.walkin_time_reserve_ms, same.walkin_time_reserve_ms);
+    try testing.expectEqual(base.pre_lambda2_nodes, same.pre_lambda2_nodes);
+    try testing.expectEqual(base.pre_lambda2_time_ms, same.pre_lambda2_time_ms);
+
+    const o = applyOverrides(base, .{ .walkin_lambda2_nodes = 50_000, .walkin_time_reserve_ms = 400 });
+    try testing.expectEqual(@as(u32, 50_000), o.walkin_lambda2_nodes);
+    try testing.expectEqual(@as(u32, 400), o.walkin_time_reserve_ms);
+    try testing.expectEqual(base.pre_lambda2_nodes, o.pre_lambda2_nodes);
+    try testing.expectEqual(base.pre_lambda2_time_ms, o.pre_lambda2_time_ms);
+
+    const p = applyOverrides(base, .{ .pre_lambda2_nodes = 200_000, .pre_lambda2_time_ms = 300 });
+    try testing.expectEqual(@as(u32, 200_000), p.pre_lambda2_nodes);
+    try testing.expectEqual(@as(u32, 300), p.pre_lambda2_time_ms);
+}
+
+test "時間の予算の既定は search の定数と一致する" {
+    try testing.expectEqual(search.WALKIN_TIME_RESERVE, BudgetPolicy.TIME_MODE.walkin_time_reserve_ms);
+    try testing.expectEqual(search.LAMBDA2_PRE_TIME_LIMIT, BudgetPolicy.TIME_MODE.pre_lambda2_time_ms);
 }

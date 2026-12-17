@@ -182,9 +182,12 @@ fn boardEvalOptionsFromFlags(eval_options_flags: u32) evaluate.EvalOptions {
 ///   exact_top_k: root の上位 K 手を真値にする（0=従来どおり。振り返り用。設計メモ review-multipv §2.4）
 ///   forced_row / forced_col: 必ず真値で返す手（255=なし）。exact_top_k == 0 のときは無視
 ///
-/// 末尾 3 引数は後付け。wasm の JS 呼び出しでは不足引数が 0 になるので既存呼び出しは
-/// `exact_top_k = 0` として従来どおり動く（forced_row = 0 も無視される）。
-export fn findBestMove(color: u8, max_depth: u8, time_limit_ms: u32, max_nodes: u32, absolute_time_limit_ms: u32, aspiration_mode: u8, eval_options_flags: u32, exact_top_k: u8, forced_row: u8, forced_col: u8) void {
+///   walkin_lambda2_nodes / walkin_time_reserve_ms / pre_lambda2_nodes / pre_lambda2_time_ms:
+///     難易度ごとの探索予算の上書き（0 = 既定のまま。`budget.BudgetOverrides`）
+///
+/// 末尾の引数は後付け。wasm の JS 呼び出しでは不足引数が 0 になるので既存呼び出しは
+/// `exact_top_k = 0`・予算は既定として従来どおり動く（forced_row = 0 も無視される）。
+export fn findBestMove(color: u8, max_depth: u8, time_limit_ms: u32, max_nodes: u32, absolute_time_limit_ms: u32, aspiration_mode: u8, eval_options_flags: u32, exact_top_k: u8, forced_row: u8, forced_col: u8, walkin_lambda2_nodes: u32, walkin_time_reserve_ms: u32, pre_lambda2_nodes: u32, pre_lambda2_time_ms: u32) void {
     const cell_color: board.Cell = switch (color) {
         1 => .black,
         2 => .white,
@@ -225,6 +228,12 @@ export fn findBestMove(color: u8, max_depth: u8, time_limit_ms: u32, max_nodes: 
         .forced_move = forced_move,
         .eval_options = eval_options,
         .board_eval_options = board_eval_options,
+        .budget_overrides = .{
+            .walkin_lambda2_nodes = walkin_lambda2_nodes,
+            .walkin_time_reserve_ms = walkin_time_reserve_ms,
+            .pre_lambda2_nodes = pre_lambda2_nodes,
+            .pre_lambda2_time_ms = pre_lambda2_time_ms,
+        },
     });
 
     writeResult(result.position.row, result.position.col, result.score, result.completed_depth, &result.top_candidates, result.top_candidate_count, result.exact_mask);

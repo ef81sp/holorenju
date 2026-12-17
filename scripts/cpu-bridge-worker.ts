@@ -27,6 +27,7 @@ import type { BoardState, Position } from "../src/types/game.ts";
 import type { BridgeCustomParams } from "./lib/match.ts";
 import type { EngineParamsSnapshot } from "./lib/workerTelemetry.ts";
 
+import { searchBudgetArgs } from "../src/logic/cpu/wasm/searchBudgets.ts";
 import { TTContinuity } from "../src/logic/cpu/wasm/ttContinuity.ts";
 import { fingerprintEvalWeights } from "./lib/bridgeWorkerProtocol.ts";
 import {
@@ -179,6 +180,14 @@ interface WasmModuleExports {
     absoluteTimeLimitMs: number,
     aspirationMode: number,
     evalOptionsFlags?: number,
+    exactTopK?: number,
+    forcedRow?: number,
+    forcedCol?: number,
+    // 難易度ごとの探索予算（古い wasm は余った引数を無視する）
+    walkinLambda2Nodes?: number,
+    walkinTimeReserveMs?: number,
+    preLambda2Nodes?: number,
+    preLambda2TimeMs?: number,
   ) => void;
   getResultBuffer: () => number;
   getStatsBuffer?: () => number;
@@ -314,6 +323,11 @@ function createWasmSearchHandler(
         0, // absoluteTimeLimitMs
         0, // aspirationMode
         evalFlags,
+        0, // exactTopK
+        255, // forcedRow（なし。searchEngine.ts WASM_NO_FORCED_MOVE）
+        255, // forcedCol
+        // 難易度ごとの探索予算（対象 commit の cpu.ts に無ければ 0 = 既定）
+        ...searchBudgetArgs(params.searchBudgets),
       );
 
       // 結果バッファから読み取り

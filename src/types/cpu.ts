@@ -50,6 +50,22 @@ export function isCpuDifficulty(value: string): value is CpuDifficulty {
 }
 
 /**
+ * 難易度ごとの探索予算の上書き（未指定の項目は wasm 側の既定）。
+ * 難易度の強さをエンジンの既定値の変更から切り離すために使う
+ * （wasm findBestMove の末尾引数。Zig `budget.BudgetOverrides`）。
+ */
+export interface SearchBudgets {
+  /** 自ら追い詰めに入る手の検証で、相手の λ2 に使うノード（1 回あたり） */
+  walkinLambda2Nodes?: number;
+  /** 同じ検証の時間予約（ms。主探索の動的時間の 20% で頭打ち） */
+  walkinTimeReserveMs?: number;
+  /** 事前探索の λ2 のノード上限（深さ 4 未満では使われない） */
+  preLambda2Nodes?: number;
+  /** 事前探索の λ2 の時間上限（ms） */
+  preLambda2TimeMs?: number;
+}
+
+/**
  * 難易度パラメータ
  */
 export interface DifficultyParams {
@@ -72,6 +88,8 @@ export interface DifficultyParams {
   evaluationOptions: EvaluationOptions;
   /** スコア閾値（ランダム選択時の許容スコア差） */
   scoreThreshold: number;
+  /** 探索予算の上書き（未指定は wasm 側の既定。エンジンを強くしても難易度の強さを保つ） */
+  searchBudgets?: SearchBudgets;
 }
 
 /**
@@ -167,6 +185,13 @@ export const DIFFICULTY_PARAMS: Record<CpuDifficulty, DifficultyParams> = {
       enableForbiddenVulnerability: false,
     },
     scoreThreshold: 150, // ランダム選択幅
+    // 2026-12-17: hard 向けに walk-in 検証を広げた #266（λ2 5 万→100 万ノード）・
+    // #268（予約 400→800ms）が medium にも効き、medium が +32.5 Elo [+1.4, +64.2]
+    // 強くなったため、変更前の値に固定する（事前探索の λ2 は深さ 4 未満では走らない）。
+    searchBudgets: {
+      walkinLambda2Nodes: 50_000,
+      walkinTimeReserveMs: 400,
+    },
   },
   hard: {
     // 2026-12-14: 9〜12 月の高速化で持ち時間が大きく余ったため、深さ 7→8・

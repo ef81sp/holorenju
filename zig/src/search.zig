@@ -231,7 +231,7 @@ pub fn findPreSearchMove(
     if (policy.pre_lambda2_nodes > 0 and !pre_limiter.exceeded()) {
         const l2 = dfpn.solve(cells, color, .{
             .max_nodes = policy.pre_lambda2_nodes,
-            .time_limit = if (policy.deterministic) 0 else LAMBDA2_PRE_TIME_LIMIT,
+            .time_limit = if (policy.deterministic) 0 else policy.pre_lambda2_time_ms,
             .max_attacks = 12,
         });
         pre_limiter.charge(l2.nodes);
@@ -419,7 +419,7 @@ const WalkInCheck = struct {
 
 /// `move` に `color` を仮置きし、相手の lenient 追い詰め（`vct.VCT_MAX_DEPTH`）を探す。
 ///
-/// 子 limiter の時間は `WALKIN_TIME_RESERVE`（絶対デッドラインとの min。検証ごとに立て直す＝
+/// 子 limiter の時間は `time_reserve`（`policy.walkin_time_reserve_ms`。絶対デッドラインとの min。検証ごとに立て直す＝
 /// 間に挟まる除外再探索で予約時間が食われないように）、ノードは `parent` の残り全部
 /// （決定的モードの予約 `policy.walkin_nodes` を K 回で共有）。消費は親へ charge する。
 /// stats には触らない（呼び出し側が `WalkInCheck.nodes` を集計する）。
@@ -435,9 +435,10 @@ fn verifyWalkIn(
     no_time_limit: bool,
     absolute_deadline: u32,
     lambda2_nodes: u32,
+    time_reserve: u32,
 ) WalkInCheck {
     const outer = vcf_mod.TimeLimiter.untilDeadline(if (no_time_limit) 0 else absolute_deadline);
-    var child = outer.child(if (no_time_limit) 0 else WALKIN_TIME_RESERVE, 0);
+    var child = outer.child(if (no_time_limit) 0 else time_reserve, 0);
     if (parent.max_nodes != 0) {
         child.max_nodes = parent.remainingNodes();
         if (child.max_nodes == 0) child.exhausted = true;
@@ -554,7 +555,7 @@ fn researchExcluded(
 /// - 勝ち筋・負け確定（`|score| >= WINNING_SCORE_THRESHOLD`）は触らない。
 /// - 主探索が深さ 2 までしか完了していなければ再探索の深さが取れないので、検証もしない
 ///   （skip には数えない）。
-/// - 相手の追い詰め検証は主探索から予約した予算（時間 `WALKIN_TIME_RESERVE` /
+/// - 相手の追い詰め検証は主探索から予約した予算（時間 `policy.walkin_time_reserve_ms` /
 ///   ノード `policy.walkin_nodes`）を親として最大 `WALKIN_MAX_CHECKS` 回で共有する。
 /// - 除外再探索は発火時のみの追加予算（`WALKIN_RESEARCH_NODES` / `WALKIN_RESEARCH_TIME`）。
 ///   深さは 2 〜 `completed_depth − 1`。
@@ -594,7 +595,7 @@ fn avoidWalkInIfNeeded(
     const opponent: Cell = if (color == .black) .white else .black;
 
     // 検証（VCT）の親 ＝ 予約したノード予算（時間モードは 0 ＝ 無制限。時間は検証ごとに
-    // `verifyWalkIn` が `WALKIN_TIME_RESERVE` で立てる）。`nodes` は VCT の消費合計
+    // `verifyWalkIn` が `policy.walkin_time_reserve_ms` で立てる）。`nodes` は VCT の消費合計
     var parent = vcf_mod.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = policy.walkin_nodes };
     const nodes_at_entry = stats.nodes;
     var checks: u32 = 0;
@@ -608,7 +609,7 @@ fn avoidWalkInIfNeeded(
         ctx.root_excluded = @TypeOf(ctx.root_excluded).initEmpty();
     }
 
-    const first = verifyWalkIn(cells, result.position, color, opponent, &parent, no_time_limit, absolute_deadline, policy.walkin_lambda2_nodes);
+    const first = verifyWalkIn(cells, result.position, color, opponent, &parent, no_time_limit, absolute_deadline, policy.walkin_lambda2_nodes, policy.walkin_time_reserve_ms);
     checks += 1;
     switch (first.verdict) {
         .undecided => {
@@ -640,7 +641,7 @@ fn avoidWalkInIfNeeded(
         ctx.root_excluded.set(@as(u16, alt.move.row) * BOARD_SIZE + alt.move.col);
         // 負け確定への切り替えは無意味（検証予算も使わない）
         if (alt.score <= -WINNING_SCORE_THRESHOLD) return;
-        const check = verifyWalkIn(cells, alt.move, color, opponent, &parent, no_time_limit, absolute_deadline, policy.walkin_lambda2_nodes);
+        const check = verifyWalkIn(cells, alt.move, color, opponent, &parent, no_time_limit, absolute_deadline, policy.walkin_lambda2_nodes, policy.walkin_time_reserve_ms);
         checks += 1;
         switch (check.verdict) {
             .undecided => return,
@@ -694,6 +695,8 @@ pub const IterativeDeepeningParams = struct {
         .single_four_penalty_multiplier = 100,
         .connectivity_bonus = scores.CONNECTIVITY_BONUS,
     },
+    /// 難易度ごとの探索予算の上書き（0 の項目は既定のまま。`budget.applyOverrides`）
+    budget_overrides: budget_mod.BudgetOverrides = .{},
 };
 
 /// 空点 `m` に `color` を置くと四（五の一歩手前）になるか（盤面は元に戻す）
@@ -736,6 +739,7 @@ pub fn findBestMoveIterative(
     // `time_limit` は 0 として扱う（`no_time_limit`）。安全弁（§2.6）として
     // `absolute_time_limit > 0` なら絶対デッドラインだけは立てる（ベンチは 0 を渡す＝無効）。
     var policy = budget_mod.BudgetPolicy.derive();
+    policy = budget_mod.applyOverrides(policy, params.budget_overrides);
     policy.pre_lambda2_nodes = lambda2PreNodes(policy.pre_lambda2_nodes, params);
     const no_time_limit = params.time_limit == 0 or policy.deterministic;
     const absolute_deadline = if (policy.deterministic)
@@ -894,7 +898,7 @@ pub fn findBestMoveIterative(
 
     // 自ら追い詰めに入る手の検証（`avoidWalkInIfNeeded`）の予算を主探索から**予約**する
     // （設計メモ opp-vct-walkin §5.2）。適用範囲は `walkInApplies`（浅い難易度・振り返り経路では
-    // 予約しない）。時間: 締切を `WALKIN_TIME_RESERVE` 分だけ手前に立てる（比率で頭打ち）。
+    // 予約しない）。時間: 締切を `policy.walkin_time_reserve_ms` 分だけ手前に立てる（比率で頭打ち）。
     // ノード（決定的モード）: `max_nodes` から `policy.walkin_nodes` を引く。`max_nodes` が
     // 予約額以下なら引かず、検証も走らせない（`walkin_reserved == false` → skip に計上。
     // 小予算の N スイープ較正で主探索 50k に検証 100k が乗らないように）。
@@ -904,7 +908,7 @@ pub fn findBestMoveIterative(
     const walkin_time_reserve: u32 = if (no_time_limit or !walkin_applies)
         0
     else
-        @min(WALKIN_TIME_RESERVE, dynamic_time_limit * WALKIN_TIME_RESERVE_MAX_PERCENT / 100);
+        @min(policy.walkin_time_reserve_ms, dynamic_time_limit * WALKIN_TIME_RESERVE_MAX_PERCENT / 100);
     const main_time_limit = dynamic_time_limit - walkin_time_reserve;
     const main_max_nodes: u32 = if (walkin_reserved and params.max_nodes > policy.walkin_nodes)
         params.max_nodes - policy.walkin_nodes
@@ -1424,12 +1428,12 @@ test "verifyWalkIn: 相手のミセ手を挟む詰み（λ2）に入る手を wa
     dfpn.setupKifu(&cells, "H8 G8 L8 G7 H7 I7 I5 H9 I10 G9 G10 H10 K7 J6 F9 J8 K9 J7 J5 E7");
     const move = dfpn.kifuPos("I11");
     var parent = vcf_mod.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = WALKIN_NODES_RESERVE };
-    const r = verifyWalkIn(&cells, move, .black, .white, &parent, true, 0, WALKIN_LAMBDA2_NODES);
+    const r = verifyWalkIn(&cells, move, .black, .white, &parent, true, 0, WALKIN_LAMBDA2_NODES, WALKIN_TIME_RESERVE);
     try testing.expectEqual(WalkInVerdict.walks_in, r.verdict);
     try testing.expectEqual(Cell.empty, cells[@as(u16, move.row) * BOARD_SIZE + move.col]);
     // λ2 を使わなければ VCT だけでは見つからない
     var parent0 = vcf_mod.TimeLimiter{ .start_time = 0, .time_limit = 0, .nodes = 0, .max_nodes = WALKIN_NODES_RESERVE };
-    const r0 = verifyWalkIn(&cells, move, .black, .white, &parent0, true, 0, 0);
+    const r0 = verifyWalkIn(&cells, move, .black, .white, &parent0, true, 0, 0, WALKIN_TIME_RESERVE);
     try testing.expectEqual(WalkInVerdict.safe, r0.verdict);
 }
 
