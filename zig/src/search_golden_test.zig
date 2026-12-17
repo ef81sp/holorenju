@@ -295,6 +295,8 @@ test "決定的モード: 事前探索の各段が予算内で打ち切られる
         .walkin_nodes = 5,
         .pre_lambda2_nodes = 5,
         .walkin_lambda2_nodes = 5,
+        .walkin_time_reserve_ms = search.WALKIN_TIME_RESERVE,
+        .pre_lambda2_time_ms = search.LAMBDA2_PRE_TIME_LIMIT,
     };
     const r_tiny = search.findPreSearchMove(&cells, color, tiny);
     errdefer std.debug.print("pre-search budget: tiny.nodes={d}\n", .{r_tiny.nodes});
